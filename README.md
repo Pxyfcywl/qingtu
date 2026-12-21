@@ -4,7 +4,7 @@
 
 **把灵感展开，让知识连接。**
 
-本地桌面思维导图 · 富媒体内容卡片 · Windows x64
+本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
 [下载 v0.1.24](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
@@ -76,11 +76,12 @@
 
 ## 下载与安装
 
-前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24)，下载 `qingtu-0.1.24-windows-x64-setup.exe`，按向导完成安装。首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
+前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 下载对应系统的安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
 
-需要 Windows x64 和 WebView2。安装器在缺少 WebView2 时需要联网下载运行时。应用尚未进行商业代码签名。
+- **Windows x64**：下载 `qingtu-0.1.24-windows-x64-setup.exe`，按向导完成安装；需要 WebView2（缺少时安装器会联网下载运行时）。已有旧版的用户可下载 `qingtu-0.1.24-update.zip`，解压后运行 `覆盖更新.cmd`，选择原程序目录。
+- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.24-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
 
-已有旧版的用户可下载 `qingtu-0.1.24-update.zip`，解压后运行 `覆盖更新.cmd`，选择原程序目录。更新前保存编辑并备份重要资料；程序目录与资料库分开存放。[详细安装与更新说明](docs/release/0.1.24-install.md)。
+更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.24-install.md)。
 
 ## 从第一张导图开始
 
@@ -90,9 +91,9 @@
 4. 在内容卡片中插入公式、代码、表格、图片或视频；正文里的 Tab 用于列表缩进。
 5. 用顶部“布局”整理画布，通过“导出”保存 `.qmap` 项目或 PNG 图片。
 
-需要更大的正文空间时，使用卡片右上角“全页编辑卡片”。全页编辑中 `Ctrl+/` 切换即时编辑与源码，Esc 返回导图；“分屏”用于同时查看源码与排版。
+需要更大的正文空间时，使用卡片右上角“全页编辑卡片”。全页编辑中 `Ctrl+/`（macOS 为 `Cmd+/`）切换即时编辑与源码，Esc 返回导图；“分屏”用于同时查看源码与排版。
 
-正文中按 **Alt+A** 可根据鼠标位置选择内容：鼠标停在代码块内时选择该代码块，停在其余正文时选择整篇正文；阅读与编辑均可使用。
+正文中按 **Alt+A**（macOS 为 **Option+A**）可根据鼠标位置选择内容：鼠标停在代码块内时选择该代码块，停在其余正文时选择整篇正文；阅读与编辑均可使用。
 
 ![内容卡片中的代码与表格](docs/media/code-table.png)
 
@@ -117,23 +118,29 @@ flowchart TD
 
 技术栈：Tauri 2、Rust、SQLite、React、TypeScript、React Flow、Tiptap、KaTeX、Pele、Vite。
 
-准备 Node.js 22 LTS（或满足 Vite 7 要求的版本）、npm、Rust stable、Visual Studio C++ Build Tools、Windows SDK 和 WebView2。依赖版本由 `package-lock.json` 与 `src-tauri/Cargo.lock` 固定。
+准备 Node.js 22 LTS（或满足 Vite 7 要求的版本）、npm 与 Rust stable：
 
-```powershell
+- **Windows**：Visual Studio C++ Build Tools、Windows SDK 和 WebView2。
+- **macOS**：Xcode Command Line Tools（`xcode-select --install`）。
+
+依赖版本由 `package-lock.json` 与 `src-tauri/Cargo.lock` 固定。
+
+```bash
 npm ci
 npm run tauri -- dev
 ```
 
 前端开发预览：`npm run dev`。浏览器预览使用独立的开发数据，桌面保存、项目文件和 PNG 导出需在桌面版使用。
 
-```powershell
+```bash
 npm test
 npm run test:ui
 cargo test --manifest-path src-tauri/Cargo.toml --lib
-npm run tauri -- build
+npm run tauri -- build        # 当前系统默认打包
+npm run build:mac             # macOS 打包 .app 与 .dmg
 ```
 
-`scripts/toolchain.ps1` 和 `tauri.tools.conf.json` 用于原开发机的便携工具链；其他电脑使用自己安装的标准工具链即可。
+`scripts/toolchain.ps1`、`scripts/toolchain.sh` 和 `tauri.tools.conf.json` 用于便携工具链环境；其他电脑使用自己安装的标准工具链即可。
 
 ## 发布与验证
 

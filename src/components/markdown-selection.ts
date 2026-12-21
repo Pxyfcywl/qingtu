@@ -1,3 +1,5 @@
+import { isMarkdownSelectShortcut } from '../domain/platform';
+
 type SelectBody = (codeBlock: HTMLElement | null) => void;
 const editors = new Map<HTMLElement, SelectBody>();
 
@@ -14,7 +16,7 @@ export function installMarkdownSelection(unavailable: () => boolean) {
   const clear = () => { pointer = null; };
   const leave = (event: PointerEvent) => { if (!event.relatedTarget) clear(); };
   const select = (event: KeyboardEvent) => {
-    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== 'a' || event.isComposing) return;
+    if (!isMarkdownSelectShortcut(event)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!pointer || unavailable() || document.querySelector('dialog[open],.modal-backdrop')) return;

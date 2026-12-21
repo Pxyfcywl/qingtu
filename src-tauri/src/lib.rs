@@ -9,12 +9,12 @@ mod tests;
 #[cfg(all(test,windows))]
 mod fault_tests;
 
-use std::{path::PathBuf,sync::Mutex};
+use std::{path::PathBuf,sync::{atomic::{AtomicBool,Ordering},Mutex}};
 use serde_json::{json,Value};
 use store::{err,Result,Store};
 use tauri::{Emitter,Manager};
 
-pub struct AppState(pub Mutex<Store>,pub Mutex<Option<String>>);
+pub struct AppState(pub Mutex<Store>,pub Mutex<Option<String>>,pub AtomicBool);
 async fn task<T:Send+'static>(app:tauri::AppHandle,work:impl FnOnce(&mut Store)->Result<T>+Send+'static)->Result<T> {
     tauri::async_runtime::spawn_blocking(move|| {
         let state=app.state::<AppState>();
@@ -119,7 +119,10 @@ async fn save_png(request:tauri::ipc::Request<'_>)->Result<()> {
 }
 #[tauri::command]
 fn pending_project(app:tauri::AppHandle)->Result<Option<String>> {
-    Ok(app.state::<AppState>().1.lock().map_err(err)?.take())
+    let state=app.state::<AppState>();
+    let pending=state.1.lock().map_err(err)?.take();
+    state.2.store(true,Ordering::Release);
+    Ok(pending)
 }
 #[tauri::command]
 fn ready(app:tauri::AppHandle)->Result<Value> {
@@ -144,11 +147,30 @@ pub fn run() {
             let config_path=config_dir.join("settings.json");
             let store=Store::new(config_path.clone()).unwrap_or_else(|error|Store {config_path,settings:None,connection:None,startup_error:Some(error)});
             let pending=std::env::args().skip(1).find(|x|x.to_lowercase().ends_with(".qmap"));
-            app.manage(AppState(Mutex::new(store),Mutex::new(pending)));
+            app.manage(AppState(Mutex::new(store),Mutex::new(pending),AtomicBool::new(false)));
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,import_asset,import_clipboard_image,import_clipboard_video,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready])
-        .run(tauri::generate_context!())
-        .expect("无法启动轻图");
+        .build(tauri::generate_context!())
+        .expect("无法启动轻图")
+        .run(|app,event| {
+            #[cfg(target_os="macos")]
+            match event {
+                tauri::RunEvent::Opened{urls}=>{
+                    if let Some(path)=urls.into_iter().filter_map(|url|url.to_file_path().ok()).find(|path|path.extension().and_then(|s|s.to_str()).is_some_and(|ext|ext.eq_ignore_ascii_case("qmap"))).map(|path|path.to_string_lossy().into_owned()) {
+                        if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}
+                        let state=app.state::<AppState>();
+                        if state.2.load(Ordering::Acquire) {let _=app.emit("open-project",path);}
+                        else if let Ok(mut pending)=state.1.lock() {*pending=Some(path);}
+                    }
+                }
+                tauri::RunEvent::Reopen{..}=>{
+                    if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}
+                }
+                _=>{}
+            }
+            #[cfg(not(target_os="macos"))]
+            let _=(app,event);
+        });
 }

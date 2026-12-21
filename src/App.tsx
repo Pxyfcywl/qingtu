@@ -9,6 +9,7 @@ import {mediaFileKind} from './media-import';
 import LibraryHome from './components/LibraryHome';
 import type { LibraryInfo,MindDocument,MindNode,NodeKind } from './domain/types';
 import {kindLabels,planKindChange} from './domain/conversion';
+import {resolveStorageDirectory} from './domain/platform';
 import { registerDraft,commitDrafts,openMarkdownCard } from './editing';
 import {cancelOperations,hasOperation} from './operations';
 import {version as appVersion} from '../package.json';
@@ -106,7 +107,7 @@ export default function App() {
       const info=await call<LibraryInfo>('initialize_storage',{directory:storage});setOnboarding(false);await openInitial(info);patchState({busy:''});
     }catch(error){showError(error);}
   };
-  const selectStorage=async()=>{try{const directory=await chooseDirectory('选择存储位置或已有的轻图资料库');if(directory){const existing=await call<boolean>('storage_exists',{directory});setStorage(existing?directory:directory.replace(/[\\/]$/,'')+'\\轻图资料库');}}catch(error){showError(error);}};
+  const selectStorage=async()=>{try{const directory=await chooseDirectory('选择存储位置或已有的轻图资料库');if(directory){const existing=await call<boolean>('storage_exists',{directory});setStorage(resolveStorageDirectory(directory,existing));}}catch(error){showError(error);}};
   const migrate=async()=>{
     try{const directory=await chooseDirectory('选择一个空文件夹作为新存储位置');if(!directory)return;cancelOperations();await flushSave();
       patchState({busy:'正在复制并校验资料库，请勿关闭…'});
