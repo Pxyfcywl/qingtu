@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {getSchema,type Editor} from '@tiptap/core';
 import {ArrowLeft,ListTree,Columns2,Code2,BookOpen,Presentation} from 'lucide-react';
 import BodyEditor,{bodyExtensions} from './Editor';
-import {RichContent} from './RichContent';
+import {RichContent,toggleBodyTaskAtPath} from './RichContent';
 import type {MindNode,RichNode} from '../domain/types';
 import {parseMarkdownDocument,serializeMarkdownDocument} from '../domain/markdown-document';
 import {commitDrafts,registerDraft} from '../editing';
@@ -80,11 +80,11 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
       {outlineVisible&&<aside className="markdown-outline"><h2>本文大纲</h2>{outline.length?outline.map((heading,index)=><button key={index} style={{paddingLeft:12+Math.min(heading.level-1,4)*12}} onClick={()=>jump(index)}>{heading.text}</button>):<p>输入标题后会显示在这里</p>}</aside>}
       <div className="markdown-workspace-document">
         {mode==='rich'?<BodyEditor id={node.id} body={node.body} fullPage onFinish={onReturn} onEditorReady={editorReady}/>:<>
-          <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>双栏使用 <code>:::columns 3:2</code>，用两个 <code>:::column</code> 分隔左右栏，末尾用 <code>:::</code> 结束。比例也可设为 1:1。图片、视频和复杂格式保存在 <code>qingtu-node-json</code> 块中，切换视图会保留这些内容。</div></details></div>
+          <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>支持 Typora / GFM 常用语法：<code>- [ ]</code> 待办列表、<code>==高亮==</code>、<code>&lt;u&gt;下划线&lt;/u&gt;</code>、<code>~下标~</code> / <code>^上标^</code>、<code>&gt; [!NOTE]</code>（及 TIP / IMPORTANT / WARNING / CAUTION）提示块、<code>$$</code> 公式块与 <code>```mermaid</code> 图表。双栏使用 <code>:::columns 3:2</code> 与两个 <code>:::column</code> 分隔，末尾 <code>:::</code> 结束。</div></details></div>
           {error&&<div className="markdown-source-error" role="status">{error}。草稿保留在当前页，补全后自动同步。</div>}
           <div className={`markdown-source-layout ${mode==='split'?'is-split':''}`}>
             <textarea ref={sourceField} aria-label="Markdown 源码" spellCheck={false} value={source} onChange={event=>changeSource(event.target.value)} onCompositionStart={()=>composing.current=true} onCompositionEnd={event=>{composing.current=false;changeSource(event.currentTarget.value);}} onKeyDown={event=>{if(event.key==='Tab'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){event.preventDefault();const field=event.currentTarget,start=field.selectionStart,end=field.selectionEnd;changeSource(source.slice(0,start)+'  '+source.slice(end));requestAnimationFrame(()=>field.setSelectionRange(start+2,start+2));}}}/>
-            {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><RichContent body={node.body}/></div>}
+            {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><RichContent body={node.body} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[node.id])toggleBodyTaskAtPath(doc.nodes[node.id].body,path,checked);})}/></div>}
           </div>
         </>}
       </div>

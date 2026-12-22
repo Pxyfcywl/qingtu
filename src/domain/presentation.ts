@@ -48,7 +48,7 @@ export function presentationParts(blocks:RichNode[]):PresentationPart[]{
         result.push({source,kind:'code',node:{...node,content:[{type:'text',text:value.slice(start,end).join('')}]}});start=end;}
       return result.length?result:[{source,kind:'atomic',node}];
     }
-    if((node.type==='bulletList'||node.type==='orderedList')&&node.content?.length)return node.content.map((item,index)=>({source,kind:'list',node:{...node,attrs:node.type==='orderedList'?{...node.attrs,start:Number(node.attrs?.start??1)+index}:node.attrs,content:[item]}}));
+    if((node.type==='bulletList'||node.type==='orderedList'||node.type==='taskList')&&node.content?.length)return node.content.map((item,index)=>({source,kind:'list',node:{...node,attrs:node.type==='orderedList'?{...node.attrs,start:Number(node.attrs?.start??1)+index}:node.attrs,content:[item]}}));
     if(node.type==='table'&&node.content&&node.content.length>1&&node.content[0].content?.every(cell=>cell.type==='tableHeader')&&node.content.every(row=>row.content?.every(cell=>Number(cell.attrs?.rowspan??1)===1)))return node.content.slice(1).map(row=>({source,kind:'table',node:{...node,content:[node.content![0],row]}}));
     return [{source,kind:'atomic',node,keepNext:node.type==='heading'}];
   });

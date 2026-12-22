@@ -114,7 +114,7 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
         if(old&&old.data===data&&old.position.x===pos.x&&old.position.y===pos.y&&old.selected===(selectedId===item.id))return old;
         const size=sizes.current[item.id]??estimateRenderSize(item,root);
         return { ...old,id:item.id,type:'mind' as const,position:pos,data,selected:selectedId===item.id,
-          dragHandle:item.kind==='image'||item.kind==='video'?undefined:'.drag-handle',
+          dragHandle:item.kind==='image'||item.kind==='video'||item.kind==='pdf'?undefined:'.drag-handle',
           initialWidth:size.width,initialHeight:size.height,measured:old?.measured??size,handles:initialHandles(size,root,direction) };
       });
     });

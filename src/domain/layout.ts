@@ -16,6 +16,14 @@ function blockHeight(block: RichNode, renderBounds=false): number {
 export function estimateSize(node: MindNode, root = false): Size {
   if (root) return { width: Math.max(190, Math.min(320,node.title.length * 22 + 65)), height: 68 };
   if (node.kind === 'text') return { width: Math.max(100,Math.min(320,node.title.length * 15 + 48)), height: 48 + Math.floor(node.title.length / 18)*22 };
+  if (node.kind === 'pdf') {
+    const width = node.preferredWidth ?? 300;
+    return { width, height: node.contentCollapsed ? 56 : Math.round(width * 1.15) + 55 };
+  }
+  if (node.kind === 'image') {
+    const width = node.preferredWidth ?? 280;
+    return { width, height: node.contentCollapsed ? 56 : width * .67 };
+  }
   if (node.kind !== 'card') return { width: node.preferredWidth ?? 280, height: (node.preferredWidth ?? 280)*.67 };
   return { width: node.preferredWidth ?? 432, height: node.contentCollapsed ? 56 : 90 + blockHeight(node.body) };
 }

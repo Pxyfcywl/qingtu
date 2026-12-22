@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.24](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.25](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.25) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -14,9 +14,24 @@
 
 </div>
 
-轻图把思维导图和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把图片、公式与本地视频连接到你的思路里。
+轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.24 · 单卡片 Markdown 演示（2026-10-28）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.25 · PDF 论文阅读、Typora 级即时 Markdown 与资源自动清理（2026-12-22）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.25：PDF 论文阅读、Typora 级 Markdown 书写与资源空间管理
+
+本版围绕读论文与深度知识整理，补齐了本地 PDF 内置阅读标签页、卡片式图片/PDF 顶栏、Typora 风格即时 Markdown 语法，以及资料库磁盘资源自动回收：
+
+- **PDF 论文节点与顶部阅读标签页**：支持选择或从访达/资源管理器拖入本地 PDF（单文件最高 100 MiB，按 SHA-256 去重存入资料库，导出 `.qmap` 随项目一起打包）。画布节点自动提取首页高清预览图与页数角标；双击节点即可在顶部导航栏打开独立 `· PDF` 阅读标签页，支持连续滚动、缩放/适应页宽、目录书签与页码双栏跳转、文字直接选中复制、`Cmd/Ctrl + F` 全文关键词搜索高亮，且在导图与多篇论文标签间切换自动保留阅读位置。
+- **卡片式图片/PDF 顶栏与单双击分离**：图片与 PDF 节点均升级为带可写字标题栏与折叠开关的面板（双击标题即可备注论文核心结论或图注）；统一采用“单击选中节点（方便移动、连线或删除）、双击放大图片或打开 PDF 阅读”的防误触交互。
+- **Typora 级即时 Markdown 书写全家桶**：在完整保留原有 Pele（Obsidian 风格）Mermaid 图表、双栏与幻灯片演示的基础上，新增：
+  - **待办任务列表（Todo）**：输入 `[] `、`[ ] `、`[x] `、`- [ ] ` 自动变成同行对齐的复选框，支持 `Tab / Shift+Tab` 多级子任务；在导图画布阅读态无需双击进入编辑，**直接单击复选框即可打钩/取消并自动保存**。
+  - **五色提示块（Callouts）**：输入 `> [!NOTE]`（及 `TIP` / `IMPORTANT` / `WARNING` / `CAUTION`，兼容 Obsidian `QUESTION` / `INFO` / `BUG` 等别名，支持自定义标题）自动渲染彩色提示框，点击左上角徽章可一键切换类型。
+  - **行内标记与回车块触发**：支持 `==荧光笔高亮==`（`Cmd/Ctrl + Shift + H`）、`<u>下划线</u>`（`Cmd/Ctrl + U`）、`~下标~` / `^上标^`、`~~删除线~~`；支持单独一行输入 `$$` 回车直接展开公式框、```` ```mermaid ```` 或 ```` ```python ```` 回车直接展开实时图表/语法高亮代码块、`| 表头1 | 表头2 |` 回车直接生成表格、`---` 回车生成分隔线，以及 `Cmd/Ctrl + 1~6` 切换标题。
+  - **代码块阅读增强与双向源码同步**：阅读态代码块右上角显示语言标签与一键复制按钮（PNG 导出自动隐藏）；上述全部扩展语法在全页「源码 / 分屏」及外部 Markdown 粘贴中均双向无损同步。
+- **节点删除二次确认与未引用磁盘资源自动清理**：所有节点删除均弹出二次确认框，自动统计节点及子分支内包含的媒体文件数量与预计释放空间；确认删除节点或删除导图后，按全库引用计数自动从磁盘 `assets/` 与 `thumbs/` 彻底移除不再被引用的文件（跨节点/跨导图共用文件安全保留），并在「设置」面板提供本地媒体占用统计与「清理未引用资源」一键回收按钮。
+
+[v0.1.25 安装与新功能说明](docs/release/0.1.25-install.md)
 
 ## v0.1.24：把当前 Markdown 卡片作为幻灯片播放
 
@@ -62,26 +77,27 @@
 | 功能 | 用法 |
 | --- | --- |
 | 思维导图 | Tab 添加子节点，Enter 添加同级节点，自动整理布局或自由拖动 |
-| 内容卡片 | 富文本、Markdown 粘贴、列表、公式、代码高亮和表格 |
-| Markdown 全页编辑 | 当前卡片独立标签页，即时编辑、源码、分屏和大纲，正文自动同步回卡片 |
+| 内容卡片（Typora 级） | 即时渲染 `[] ` 待办（阅读态直点打钩）、`==高亮==`、`> [!NOTE]` 五色提示块、上下标、下划线、公式、一键复制代码块与 `|a|b|` 快捷表格 |
+| PDF 论文阅读 | 导入或拖入 PDF 生成带可编辑顶栏的首页预览节点；双击在顶部打开 `· PDF` 标签页，支持缩放、目录、复制、`Cmd/Ctrl+F` 搜索与阅读位置记忆 |
+| Markdown 全页编辑 | 当前卡片独立标签页，即时编辑、源码、分屏和大纲，所有扩展语法双向无损同步回卡片 |
 | Markdown 演示 | 当前卡片按标题和内容高度分页播放，支持续页、目录、键盘翻页和全屏 |
-| Mermaid 图表 | 在代码块中绘制流程图、时序图、饼图、思维导图、甘特图等，源码可继续编辑 |
-| 图片与视频 | 插入图片和本地 MP4；原图预览支持按鼠标位置缩放、拖动查看 |
-| 多级列表 | 正文 Tab / Shift+Tab 调整层级，显示 `1.`、`1.1`、`1.1.1` |
-| 灵活组织 | 正文与后代分别折叠；更换父节点，或让一个节点连接多个父节点 |
-| 资料管理 | 首页文件夹、名称搜索、多导图标签与重启后恢复 |
-| 保存与分享 | 自动保存、撤销重做、`.qmap` 项目导入导出、PNG 图片导出 |
+| Mermaid 图表 | 输入 ```` ```mermaid ```` 回车或在代码块中选择 Mermaid，由本地 Pele 实时绘制流程图、时序图、饼图、甘特图等 |
+| 图片与视频 | 带可编辑标题栏与折叠开关的图片面板（单击选中、双击全屏缩放预览）及本地 MP4 视频节点 |
+| 多级列表与待办 | 正文 Tab / Shift+Tab 调整层级，有序列表显示 `1.`、`1.1`、`1.1.1`，待办列表支持多级子任务 |
+| 灵活组织 | 正文/媒体与后代分别折叠；更换父节点，或让一个节点连接多个父节点 |
+| 资料与空间管理 | 首页文件夹与搜索、节点删除二次确认、无引用磁盘媒体自动清理与设置页一键空间回收 |
+| 保存与分享 | 自动保存、撤销重做、含 PDF/图片/视频的 `.qmap` 项目导入导出、PNG 图片导出 |
 
 ![轻图的导图、公式、图片与视频节点](docs/media/overview.png)
 
 ## 下载与安装
 
-前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 下载对应系统的安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
+前往 [v0.1.25 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.25) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
 
-- **Windows x64**：下载 `qingtu-0.1.24-windows-x64-setup.exe`，按向导完成安装；需要 WebView2（缺少时安装器会联网下载运行时）。已有旧版的用户可下载 `qingtu-0.1.24-update.zip`，解压后运行 `覆盖更新.cmd`，选择原程序目录。
-- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.24-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
+- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.25-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
+- **Windows x64**：v0.1.25 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
 
-更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.24-install.md)。
+更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.25-install.md)。
 
 ## 从第一张导图开始
 
@@ -116,7 +132,7 @@ flowchart TD
 
 ## 从源码运行
 
-技术栈：Tauri 2、Rust、SQLite、React、TypeScript、React Flow、Tiptap、KaTeX、Pele、Vite。
+技术栈：Tauri 2、Rust、SQLite、React、TypeScript、React Flow、Tiptap 3、PDF.js、KaTeX、Pele、Vite。
 
 准备 Node.js 22 LTS（或满足 Vite 7 要求的版本）、npm 与 Rust stable：
 
@@ -144,13 +160,9 @@ npm run build:mac             # macOS 打包 .app 与 .dmg
 
 ## 发布与验证
 
-v0.1.24 通过 **71 项单元测试、40 项相关界面回归和 20 项独立桌面检查**，覆盖当前卡片范围、分页与标题连续性、跨页代码与表格保留、双栏、图表、公式、媒体、全屏和退出后原文不变。相关界面回归范围见本版验证记录，未宣称全部历史界面用例通过。
+v0.1.25 通过 **81 项前端单元测试（17 个测试文件）与 27 项 Rust 后端单元测试**，覆盖 PDF 素材哈希入库与封面页数提取、`.qmap` 含 PDF 项目导入导出、节点删除二次确认与跨导图共享素材保留/独占文件物理清理、Typora 级待办/提示块/行内标记的 Markdown 双向无损序列化与粘贴，以及 macOS 路径分隔符和快捷键兼容。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
 
-上一公开版 0.1.23 的完整浏览器回归仍有顶部拖线用例断言超时；本版未重新执行完整历史回归，详见[既有回归记录](docs/release/0.1.23-regressions.json)。
-
-桌面验证使用独立应用标识与隔离资料库的调试构建；其 **84 个前端文件与正式构建逐一核对 SHA256，全部一致**。GitHub 安装程序沿用本次已验证的本地生产构建。
-
-[本版验证记录](docs/release/0.1.24-verification.json) · [本版生产源码指纹](docs/release/0.1.24-source-fingerprint.json) · [更新记录](CHANGELOG.md)
+历史版本验证记录见 [v0.1.24 验证记录](docs/release/0.1.24-verification.json) · [v0.1.24 生产源码指纹](docs/release/0.1.24-source-fingerprint.json) · [更新记录](CHANGELOG.md)。
 
 完整性能、长期内存和干净系统安装验收仍沿用既有未完成状态。宣传片来自 0.1.18 的演示资料，新版截图来自隔离桌面验证。
 

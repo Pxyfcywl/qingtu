@@ -48,7 +48,7 @@ impl Store {
             let relative=data["relativePath"].as_str().ok_or("素材路径缺失")?;
             if !self.root()?.join(relative).is_file() { return Err("素材文件缺失，保存已取消".into()); }
         }
-        if total>200*1024*1024 { return Err("当前文档媒体总量不能超过 200 MiB".into()); }
+        if total>500*1024*1024 { return Err("当前文档媒体总量不能超过 500 MiB".into()); }
         crate::store::checkpoint("save_before_transaction");
         let db=self.connection.as_mut().ok_or("资料库未打开")?;
         let tx=db.transaction().map_err(err)?;
@@ -72,6 +72,14 @@ impl Store {
         Ok(json!({"revision":revision+1,"warning":warning}))
     }
     pub fn delete_document(&mut self,id:&str)->Result<()> {
+        let mut doc_assets=HashSet::new();
+        {
+            let db=self.db()?;
+            let mut stmt=db.prepare("SELECT data FROM nodes WHERE doc_id=?1").map_err(err)?;
+            for row in stmt.query_map([id],|r|r.get::<_,String>(0)).map_err(err)? {
+                if let Ok(v)=serde_json::from_str::<Value>(&row.map_err(err)?){asset_ids(&v,&mut doc_assets);}
+            }
+        }
         let mut workspace=self.workspace()?;
         if let Some(tabs)=workspace["openIds"].as_array_mut(){tabs.retain(|tab|tab.as_str()!=Some(id));}
         if let Some(folders)=workspace["documentFolders"].as_object_mut(){folders.remove(id);}
@@ -81,6 +89,81 @@ impl Store {
         tx.execute("INSERT INTO workspace(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data",[workspace.to_string()]).map_err(err)?;
         tx.commit().map_err(err)?;
         if let Some(settings)=&mut self.settings {if settings.recent_id.as_deref()==Some(id){settings.recent_id=None;let _=self.write_settings();}}
+        if !doc_assets.is_empty() { let _=self.purge_unused_assets(Some(doc_assets.into_iter().collect())); }
         Ok(())
+    }
+    pub fn referenced_asset_ids(&self)->Result<HashSet<String>> {
+        let mut used=HashSet::new();
+        let db=self.db()?;
+        let mut stmt=db.prepare("SELECT data FROM nodes").map_err(err)?;
+        for row in stmt.query_map([],|r|r.get::<_,String>(0)).map_err(err)? {
+            let v:Value=serde_json::from_str(&row.map_err(err)?).map_err(err)?;
+            asset_ids(&v,&mut used);
+        }
+        Ok(used)
+    }
+    pub fn unused_assets_summary(&self)->Result<Value> {
+        let used=self.referenced_asset_ids()?;
+        let root=self.root()?;
+        let mut stmt=self.db()?.prepare("SELECT id,data FROM assets").map_err(err)?;
+        let mut total_count=0u64; let mut total_bytes=0u64;
+        let mut unused_count=0u64; let mut unused_bytes=0u64;
+        for row in stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(err)? {
+            let (id,raw)=row.map_err(err)?;
+            let asset:Value=serde_json::from_str(&raw).map_err(err)?;
+            let mut size=asset["byteSize"].as_u64().unwrap_or(0);
+            if let Some(rel)=asset["relativePath"].as_str(){if let Ok(m)=std::fs::metadata(root.join(rel)){size=m.len();}}
+            if let Some(thumb)=asset["thumbnailPath"].as_str(){if let Ok(m)=std::fs::metadata(root.join(thumb)){size+=m.len();}}
+            total_count+=1; total_bytes+=size;
+            if !used.contains(&id){unused_count+=1;unused_bytes+=size;}
+        }
+        Ok(json!({"unusedCount":unused_count,"unusedBytes":unused_bytes,"totalCount":total_count,"totalBytes":total_bytes}))
+    }
+    pub fn purge_unused_assets(&mut self,candidate_ids:Option<Vec<String>>)->Result<Value> {
+        let used=self.referenced_asset_ids()?;
+        let filter:Option<HashSet<String>>=candidate_ids.map(|items|items.into_iter().collect());
+        let root=self.root()?.to_path_buf();
+        let mut to_remove:Vec<(String,Option<String>,Option<String>,u64)>=Vec::new();
+        {
+            let mut stmt=self.db()?.prepare("SELECT id,data FROM assets").map_err(err)?;
+            for row in stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(err)? {
+                let (id,raw)=row.map_err(err)?;
+                if used.contains(&id){continue;}
+                if let Some(allowed)=&filter {if !allowed.contains(&id){continue;}}
+                let asset:Value=serde_json::from_str(&raw).unwrap_or(Value::Null);
+                let rel=asset["relativePath"].as_str().map(str::to_owned);
+                let thumb=asset["thumbnailPath"].as_str().map(str::to_owned);
+                let recorded_size=asset["byteSize"].as_u64().unwrap_or(0);
+                to_remove.push((id,rel,thumb,recorded_size));
+            }
+        }
+        if to_remove.is_empty() {
+            return Ok(json!({"purgedIds":[],"purgedCount":0,"freedBytes":0}));
+        }
+        let tx=self.connection.as_mut().ok_or("资料库未打开")?.transaction().map_err(err)?;
+        for (id,_,_,_) in &to_remove {
+            tx.execute("DELETE FROM assets WHERE id=?1",[id]).map_err(err)?;
+        }
+        tx.commit().map_err(err)?;
+        let mut freed_bytes=0u64;
+        let mut purged_ids=Vec::with_capacity(to_remove.len());
+        for (id,rel,thumb,recorded_size) in to_remove {
+            let mut item_freed=0u64;
+            for (folder,path_opt) in [("assets",rel),("thumbs",thumb)] {
+                if let Some(relative)=path_opt {
+                    if relative.starts_with(&format!("{folder}/")) && !relative.contains("..") && !relative.contains('\\') {
+                        let target=root.join(&relative);
+                        if let Ok(meta)=std::fs::metadata(&target) {
+                            let len=meta.len();
+                            if std::fs::remove_file(&target).is_ok(){item_freed+=len;}
+                        }
+                    }
+                }
+            }
+            if item_freed==0 { item_freed=recorded_size; }
+            freed_bytes+=item_freed;
+            purged_ids.push(id);
+        }
+        Ok(json!({"purgedIds":purged_ids,"purgedCount":purged_ids.len(),"freedBytes":freed_bytes}))
     }
 }

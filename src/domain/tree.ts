@@ -42,7 +42,7 @@ export function validateDocument(doc: MindDocument): void {
     const node = doc.nodes[id];
     if (!node || node.id !== id || seen.has(id)) throw new Error('存在重复、循环或缺失节点');
     seen.add(id);
-    if (!['text', 'card', 'image', 'video'].includes(node.kind)) throw new Error('节点类型无效');
+    if (!['text', 'card', 'image', 'video', 'pdf'].includes(node.kind)) throw new Error('节点类型无效');
     if(node.kind==='card')validateBody(node.body);
     if (!Number.isFinite(node.position.x) || !Number.isFinite(node.position.y)) throw new Error('位置无效');
     for (const child of node.childIds) {

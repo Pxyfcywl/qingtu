@@ -1,7 +1,7 @@
 import { useEditor,EditorContent } from '@tiptap/react';
 import { Node,mergeAttributes,type Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold,Italic,List,ListOrdered,Columns2,Sigma,ImagePlus,Film,Link,Check,Code2,Table2,Maximize } from 'lucide-react';
+import { Bold,Italic,Underline as UnderlineIcon,Strikethrough,Highlighter,Code,List,ListOrdered,ListTodo,Quote,Info,Minus,Columns2,Sigma,ImagePlus,Film,Link,Check,Code2,Table2,Maximize,AlignLeft,AlignCenter,AlignRight } from 'lucide-react';
 import { useEffect,useRef,useState } from 'react';
 import {TableKit} from '@tiptap/extension-table';
 import {DiagramCodeBlock} from './DiagramCodeBlock';
@@ -25,6 +25,7 @@ import '../styles-editor.css';
 import {revealEditorCaret} from './editor-scroll';
 import {ListNumbers} from './ListNumbers';
 import {registerMarkdownSelection} from './markdown-selection';
+import {CalloutNode,HighlightMark,SubscriptMark,SuperscriptMark,TaskList,TyporaShortcuts,TyporaTaskItem} from './TyporaExtensions';
 
 const Columns=Node.create({name:'columns',group:'block',content:'column{2}',isolating:true,
   addAttributes(){return {ratio:{default:'1:1'}};},
@@ -42,7 +43,7 @@ const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,
     assetUrl(String(node.attrs.assetId),true).then(src=>{if(live)img.src=src;}).catch(()=>{dom.textContent='图片暂不可用';});
     return {dom,destroy(){live=false;}};};}});
 
-export const bodyExtensions=()=>[StarterKit.configure({undoRedo:false,codeBlock:false}),DiagramCodeBlock.configure({lowlight,enableTabIndentation:true}),TableKit.configure({table:{resizable:false},tableCell:false,tableHeader:false}),AlignedCell,AlignedHeader,FormattedPaste,ListNumbers,Columns,Column,math('mathBlock',false),math('mathInline',true),MathClipboard,AssetImage,Video];
+export const bodyExtensions=()=>[StarterKit.configure({undoRedo:false,codeBlock:false}),TaskList,TyporaTaskItem,HighlightMark,SubscriptMark,SuperscriptMark,CalloutNode,TyporaShortcuts,DiagramCodeBlock.configure({lowlight,enableTabIndentation:true}),TableKit.configure({table:{resizable:false},tableCell:false,tableHeader:false}),AlignedCell,AlignedHeader,FormattedPaste,ListNumbers,Columns,Column,math('mathBlock',false),math('mathInline',true),MathClipboard,AssetImage,Video];
 
 function InlineEditorTools({children}:{id:string;children:React.ReactNode}){return <div className="editor-tools markdown-format-tools" aria-label="正文格式工具栏" onMouseDown={event=>{if(!(event.target instanceof HTMLSelectElement))event.preventDefault();}}>{children}</div>;}
 export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,onEditorReady}:{id:string;body:RichNode;scrollTop?:number;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void}) {
@@ -75,6 +76,8 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
         if(current.isActive('table')){
           if(event.shiftKey)current.commands.goToPreviousCell();
           else if(!current.commands.goToNextCell())current.chain().addRowAfter().goToNextCell().run();
+        }else if(current.isActive('taskItem')){
+          if(event.shiftKey)current.commands.liftListItem('taskItem');else current.commands.sinkListItem('taskItem');
         }else if(current.isActive('listItem')){
           if(event.shiftKey)current.commands.liftListItem('listItem');else current.commands.sinkListItem('listItem');
         }else if(!event.shiftKey&&current.isActive('paragraph')){
@@ -167,18 +170,26 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   }
   const button=(label:string,icon:React.ReactNode,action:()=>void,active=false)=><button type="button" title={label} aria-label={label} className={active?'active':''} onClick={action}>{icon}</button>;
   const Tools=fullPage?InlineEditorTools:FloatingEditorTools;
-  return <div className="body-editor nodrag nopan nowheel" onKeyDown={e=>{if(!(e.ctrlKey||e.metaKey))e.stopPropagation();}} onPointerDown={e=>e.stopPropagation()}>
+  return <div className="body-editor nodrag nopan nowheel" onKeyDown={e=>{if(!((e.ctrlKey||e.metaKey)&&['s','z','/'].includes(e.key.toLowerCase())))e.stopPropagation();}} onPointerDown={e=>e.stopPropagation()}>
     <Tools id={id}>
-      {fullPage&&<select aria-label="段落格式" value={editor.isActive('heading')?editor.getAttributes('heading').level:0} onChange={event=>{const level=Number(event.target.value);if(level)editor.chain().focus().setHeading({level:level as 1|2|3|4|5|6}).run();else editor.chain().focus().setParagraph().run();}}><option value="0">正文</option>{[1,2,3,4,5,6].map(level=><option key={level} value={level}>标题 {level}</option>)}</select>}
+      <select aria-label="段落格式" value={editor.isActive('heading')?editor.getAttributes('heading').level:0} onChange={event=>{const level=Number(event.target.value);if(level)editor.chain().focus().setHeading({level:level as 1|2|3|4|5|6}).run();else editor.chain().focus().setParagraph().run();}}><option value="0">正文</option>{[1,2,3,4,5,6].map(level=><option key={level} value={level}>标题 {level}</option>)}</select>
       {button('粗体',<Bold size={15}/>,()=>editor.chain().focus().toggleBold().run(),editor.isActive('bold'))}
-      {button('斜体',<Italic size={15}/>,()=>editor.chain().focus().toggleItalic().run())}
-      {button('无序列表',<List size={16}/>,()=>editor.chain().focus().toggleBulletList().run())}
-      {button('有序列表',<ListOrdered size={16}/>,()=>editor.chain().focus().toggleOrderedList().run())}
+      {button('斜体',<Italic size={15}/>,()=>editor.chain().focus().toggleItalic().run(),editor.isActive('italic'))}
+      {button('下划线',<UnderlineIcon size={15}/>,()=>editor.chain().focus().toggleUnderline().run(),editor.isActive('underline'))}
+      {button('删除线',<Strikethrough size={15}/>,()=>editor.chain().focus().toggleStrike().run(),editor.isActive('strike'))}
+      {button('荧光笔高亮 (==文字==)',<Highlighter size={15}/>,()=>editor.chain().focus().toggleHighlight().run(),editor.isActive('highlight'))}
+      {button('行内代码',<Code size={15}/>,()=>editor.chain().focus().toggleCode().run(),editor.isActive('code'))}
+      {button('无序列表',<List size={16}/>,()=>editor.chain().focus().toggleBulletList().run(),editor.isActive('bulletList'))}
+      {button('有序列表',<ListOrdered size={16}/>,()=>editor.chain().focus().toggleOrderedList().run(),editor.isActive('orderedList'))}
+      {button('待办任务列表 ([] 空格)',<ListTodo size={16}/>,()=>editor.chain().focus().toggleTaskList().run(),editor.isActive('taskList'))}
+      {button('引用 (> 空格)',<Quote size={15}/>,()=>editor.chain().focus().toggleBlockquote().run(),editor.isActive('blockquote'))}
+      {button('提示块 (> [!NOTE])',<Info size={15}/>,()=>editor.chain().focus().toggleCallout('note').run(),editor.isActive('callout'))}
+      {button('分隔线 (---)',<Minus size={15}/>,()=>editor.chain().focus().setHorizontalRule().run())}
       {button('代码块',<Code2 size={16}/>,()=>editor.chain().focus().toggleCodeBlock().run(),editor.isActive('codeBlock'))}
       {editor.isActive('codeBlock')&&<select aria-label="代码语言" value={editor.getAttributes('codeBlock').language??''} onChange={event=>editor.chain().focus().updateAttributes('codeBlock',{language:event.target.value||null}).run()}><option value="">自动识别语言</option><option value="mermaid">Mermaid 图表</option>{lowlight.listLanguages().map(language=><option key={language} value={language}>{language}</option>)}</select>}
       {button('插入表格',<Table2 size={16}/>,()=>editor.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
-      {editor.isActive('table')&&<><button onClick={()=>editor.chain().focus().addRowAfter().run()}>加行</button><button onClick={()=>editor.chain().focus().addColumnAfter().run()}>加列</button><button onClick={()=>editor.chain().focus().deleteTable().run()}>移除表格</button></>}
-      {button('插入公式',<Sigma size={16}/>,()=>editor.chain().focus().insertContent({type:'mathBlock',attrs:{latex:''}}).run())}
+      {editor.isActive('table')&&<><button type="button" onClick={()=>editor.chain().focus().addRowAfter().run()}>加行</button><button type="button" onClick={()=>editor.chain().focus().deleteRow().run()}>删行</button><button type="button" onClick={()=>editor.chain().focus().addColumnAfter().run()}>加列</button><button type="button" onClick={()=>editor.chain().focus().deleteColumn().run()}>删列</button>{button('左对齐',<AlignLeft size={14}/>,()=>editor.chain().focus().setCellAttribute('align','left').run())}{button('居中对齐',<AlignCenter size={14}/>,()=>editor.chain().focus().setCellAttribute('align','center').run())}{button('右对齐',<AlignRight size={14}/>,()=>editor.chain().focus().setCellAttribute('align','right').run())}<button type="button" onClick={()=>editor.chain().focus().deleteTable().run()}>移除表格</button></>}
+      {button('插入公式 ($$ 回车)',<Sigma size={16}/>,()=>editor.chain().focus().insertContent({type:'mathBlock',attrs:{latex:''}}).run())}
       {button('插入双栏',<Columns2 size={16}/>,()=>editor.chain().focus().insertContent({type:'columns',attrs:{ratio:'3:2'},content:[{type:'column',content:[{type:'paragraph'}]},{type:'column',content:[{type:'paragraph'}]}]}).run())}
       {button('切换双栏比例',<span className="ratio-label">1:1</span>,()=>{if(editor.isActive('columns'))editor.chain().focus().updateAttributes('columns',{ratio:editor.getAttributes('columns').ratio==='1:1'?'3:2':'1:1'}).run();else showError('请先把光标放入双栏');})}
       {button('插入图片',<ImagePlus size={16}/>,()=>void insertMedia('image'))}
@@ -188,6 +199,6 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
       {button('完成编辑',<Check size={16}/>,finishEditing)}
     </Tools>
     <EditorContent editor={editor}/>
-    {!fullPage&&<div className="editor-hint">代码块可选择 Mermaid 图表，或粘贴 ```mermaid 围栏代码 · 列表 Tab 缩进 / Shift+Tab 提升 · Esc 完成编辑</div>}
+    {!fullPage&&<div className="editor-hint">支持 Typora 语法：[] 待办 · ==高亮== · &gt; [!NOTE] 提示块 · $$ 回车公式 · ```mermaid 回车图表 · |a|b| 回车建表 · Esc 完成</div>}
   </div>;
 }

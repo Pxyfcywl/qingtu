@@ -1,7 +1,7 @@
 {
   "name": "qingtu",
   "private": true,
-  "version": "0.1.24",
+  "version": "0.1.25",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -30,6 +30,7 @@
     "lowlight": "3.3.0",
     "lucide-react": "^0.468.0",
     "marked": "18.1.1",
+    "pdfjs-dist": "^5.4.149",
     "pele": "1.6.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

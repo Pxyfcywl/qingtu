@@ -9,7 +9,7 @@ for(const [kind,next] of [['image','text'],['video','image']] as const){
    const state:typeof import('../../src/state')=await import('/src/state.ts' as string);
    return state.getState().doc!.nodes[id!];
   },id);expect(before.assetId).toBeTruthy();
-  await node.click({position:{x:12,y:12}});if(kind==='image')await page.getByLabel('关闭图片预览').click();await page.getByRole('button',{name:'节点属性',exact:true}).click();
+  await node.click({position:{x:12,y:12}});await page.getByRole('button',{name:'节点属性',exact:true}).click();
   await page.getByLabel('节点类型').selectOption(next);
   const dialog=page.getByRole('alertdialog');await expect(dialog).toContainText(/图片媒体|视频媒体/);await expect(dialog.getByRole('button',{name:'保留原类型'})).toBeFocused();
   await dialog.getByRole('button',{name:'保留原类型'}).click();
@@ -38,7 +38,7 @@ test('文字可无损转为卡片，已有正文的卡片转为文字时给出�
 
 test('纯图片转为卡片时无损嵌入媒体，根节点转卡片只出现一个标题',async({page})=>{
  await page.goto('/');await expect(page.locator('.startup')).toHaveCount(0);const image=page.locator('.node-image').first(),id=await image.getAttribute('data-node-id');
- await image.click({position:{x:12,y:12}});await page.getByLabel('关闭图片预览').click();await page.getByRole('button',{name:'节点属性',exact:true}).click();await page.getByLabel('节点类型').selectOption('card');
+ await image.click({position:{x:12,y:12}});await page.getByRole('button',{name:'节点属性',exact:true}).click();await page.getByLabel('节点类型').selectOption('card');
  await expect(page.getByRole('alertdialog')).toHaveCount(0);await expect(page.locator(`[data-node-id="${id}"] .card-body img`)).toBeVisible();
  await page.locator('.root-node .node-label').click();await page.getByLabel('节点类型').selectOption('card');await expect(page.locator('.root-node .node-label')).toHaveCount(1);
 });

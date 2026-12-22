@@ -26,7 +26,7 @@ test('共享节点从展开的父分支可见，删除一个父节点仍保留�
  await parentA.getByRole('button',{name:'收起所有子分支',exact:true}).click();await expect(node).toBeVisible();
  await parentB.getByRole('button',{name:'收起所有子分支',exact:true}).click();await expect(node).toHaveCount(0);
  await parentB.getByRole('button',{name:/展开 .* 个后代/}).click();await expect(node).toBeVisible();
- await parentA.locator('.node-label').click();await page.getByRole('button',{name:'节点属性',exact:true}).click();await page.getByRole('button',{name:'删除节点及后代',exact:true}).click();
+ await parentA.locator('.node-label').click();await page.getByRole('button',{name:'节点属性',exact:true}).click();await page.getByRole('button',{name:'删除节点及后代',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'确认删除',exact:true}).click();
  await expect(parentA).toHaveCount(0);await expect(node).toBeVisible();await expect(node).toContainText('只保存一份的共用正文');
  const parent=await page.evaluate(async id=>{const state=await import('/src/state.ts' as string);return state.getState().doc.nodes[id].parentId;},shared);expect(parent).toBe(b);
  await page.getByRole('button',{name:'撤销 Ctrl+Z',exact:true}).click();await expect(parentA).toBeVisible();await expect(node).toBeVisible();

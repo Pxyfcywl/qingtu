@@ -5,6 +5,21 @@
 
 .node-card{container-type:inline-size}
 .exporting .mind-node.is-selected{outline:0!important}
-.node-image>.media-placeholder{max-height:500px}.asset-image{object-fit:contain}
+.node-image>.media-placeholder,.node-image .media-card-body>.media-placeholder{max-height:500px}.asset-image{object-fit:contain}
 .card-fullpage-button{display:grid;place-items:center;min-height:30px;min-width:30px;border-radius:6px;color:#62758a;padding:0;flex-shrink:0}.card-fullpage-button:hover{background:color-mix(in srgb,var(--branch) 15%,white)}
+.card-header:last-child{border-radius:11px}
+.node-pdf{overflow:visible}
+.media-card-body{border-top:1px solid color-mix(in srgb,var(--border) 55%,white);border-radius:0 0 11px 11px;background:#fff;overflow:hidden}
+.media-card-body>.asset-image{max-height:500px;object-fit:contain;display:block;border-radius:0 0 11px 11px;cursor:pointer}
+.media-card-body>.image-empty,.media-card-body>.pdf-empty{border-radius:0 0 11px 11px}
+.pdf-empty{width:100%;min-height:180px;display:flex;gap:10px;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(155deg,#f4f9f8,#eef5f7);color:#5d8881;font-size:12px;padding:20px}
+.pdf-empty strong{font-size:13px;font-weight:600;color:#395f5a}
+.pdf-empty span{font-size:11px;color:#829da0}
+.pdf-card-preview{position:relative;background:#f7f9fa;cursor:pointer;user-select:none}
+.pdf-cover-image{width:100%;max-height:460px;height:auto;object-fit:contain;object-position:top;display:block;background:#fff}
+.pdf-cover-fallback{width:100%;min-height:200px;max-height:380px;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:24px;color:#688986;background:linear-gradient(160deg,#f7fbfa,#eef4f6);text-align:center;font-size:12px}
+.pdf-cover-fallback span{max-width:90%;overflow-wrap:anywhere;color:#486273;font-weight:500}
+.pdf-card-badge{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 13px;border-top:1px solid #edf2f4;background:#fbfdfd;font-size:11px;color:#5c7485}
+.pdf-card-badge span{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--strong)}
+.pdf-card-badge small{font-size:10px;color:#93a2ae}
 .editor-content .math-inline.editor-math{padding:1px 3px;border-radius:3px}.editor-content .math-block.editor-math{margin:8px 0}.editor-math .katex-display{margin:.35em 0}.editor-math.ProseMirror-selectednode{outline:2px solid #65b7a6;outline-offset:2px}

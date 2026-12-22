@@ -1,13 +1,19 @@
 import {Marked,type Token,type Tokens} from 'marked';
 import type {RichNode} from './types';
 import {validateBody} from './body';
+import {normalizeCalloutKind} from './callout';
 
-type ExtendedToken=Token&{node?:RichNode;columns?:Token[][];ratio?:string};
+type ExtendedToken=Token&{node?:RichNode;columns?:Token[][];ratio?:string;markType?:string;tokens?:Token[]};
 const plain=(value:string):RichNode[]=>value?[{type:'text',text:value}]:[];
 const empty=():RichNode=>({type:'paragraph'});
 function inlines(tokens:Token[]):RichNode[]{
   return tokens.flatMap(token=>{
-    if((token as ExtendedToken).node)return [(token as ExtendedToken).node!];
+    const ext=token as ExtendedToken;
+    if(ext.node)return [ext.node];
+    if(ext.markType&&ext.tokens){
+      const mark={type:ext.markType};
+      return inlines(ext.tokens).map(node=>({...node,marks:[...(node.marks??[]),mark]}));
+    }
     switch(token.type){
       case 'strong':case 'em':case 'del':case 'link':{
         const t=token as Tokens.Strong|Tokens.Link,link=token as Tokens.Link;
@@ -19,6 +25,35 @@ function inlines(tokens:Token[]):RichNode[]{
       case 'image':return plain(token.raw);
       default:return plain('text' in token?String(token.text):token.raw);
     }
+  });
+}
+function convertListItems(t:Tokens.List):RichNode[]{
+  if(t.ordered){
+    return [{type:'orderedList',attrs:{start:t.start||1},content:t.items.map(item=>{
+      const filtered=item.tokens.filter(tk=>tk.type!=='checkbox');
+      const content=blocks(filtered);
+      return {type:'listItem',content:content.length?content:[empty()]};
+    })}];
+  }
+  const groups:{task:boolean;items:Tokens.ListItem[]}[]=[];
+  for(const item of t.items){
+    const isTask=Boolean(item.task);
+    const last=groups.at(-1);
+    if(last&&last.task===isTask)last.items.push(item);
+    else groups.push({task:isTask,items:[item]});
+  }
+  return groups.map(group=>{
+    if(group.task){
+      return {type:'taskList',content:group.items.map(item=>{
+        const filtered=item.tokens.filter(tk=>tk.type!=='checkbox');
+        const content=blocks(filtered);
+        return {type:'taskItem',attrs:{checked:Boolean(item.checked)},content:content.length?content:[empty()]};
+      })};
+    }
+    return {type:'bulletList',content:group.items.map(item=>{
+      const content=blocks(item.tokens);
+      return {type:'listItem',content:content.length?content:[empty()]};
+    })};
   });
 }
 function blocks(tokens:Token[]):RichNode[]{
@@ -38,8 +73,21 @@ function blocks(tokens:Token[]):RichNode[]{
       }
       case 'heading':{const t=token as Tokens.Heading;return [{type:'heading',attrs:{level:t.depth},content:inlines(t.tokens)}];}
       case 'paragraph':case 'text':{const t=token as Tokens.Paragraph;return [{type:'paragraph',content:t.tokens?inlines(t.tokens):plain(t.text)}];}
-      case 'blockquote':return [{type:'blockquote',content:blocks((token as Tokens.Blockquote).tokens)}];
-      case 'list':{const t=token as Tokens.List;return [{type:t.ordered?'orderedList':'bulletList',...(t.ordered?{attrs:{start:t.start||1}}:{}),content:t.items.map(item=>({type:'listItem',content:blocks(item.tokens).length?blocks(item.tokens):[empty()]}))}];}
+      case 'blockquote':{
+        const bq=token as Tokens.Blockquote;
+        const unquoted=bq.raw.split('\n').map(line=>line.replace(/^ {0,3}> ?/,'')).join('\n').trim();
+        const header=/^\[!([a-zA-Z]+)\](?:[ \t]+([^\n]+))?(?:\n|$)/.exec(unquoted);
+        const kind=header?normalizeCalloutKind(header[1]):null;
+        if(header&&kind){
+          const customTitle=header[2]?.trim()||null;
+          const rest=unquoted.slice(header[0].length).trim();
+          const inner=rest?blocks(parser.lexer(rest)):[];
+          return [{type:'callout',attrs:{kind,...(customTitle?{title:customTitle}:{})},content:inner.length?inner:[empty()]}];
+        }
+        const inner=blocks(bq.tokens);
+        return [{type:'blockquote',content:inner.length?inner:[empty()]}];
+      }
+      case 'list':return convertListItems(token as Tokens.List);
       case 'hr':return [{type:'horizontalRule'}];
       case 'table':{
         const t=token as Tokens.Table;
@@ -62,8 +110,6 @@ const parser=new Marked({gfm:true,extensions:[
       if(marker){if(!fence)fence=marker;else if(marker[0]===fence[0]&&marker.length>=fence.length)fence='';}
       if(!fence&&line===':::'){
         if(parts.length!==2)throw Error('双栏需要两个 :::column 段落');
-        // Keep child tokens on the same lexer. Inline queues are resolved after
-        // block tokenization; starting another lexer here would orphan the tail.
         const columns=parts.map(part=>this.lexer.blockTokens(part.join('\n')));
         return {type:'qingtuColumns',raw:source.slice(0,Math.min(length,source.length)),ratio:header[1],columns};
       }
@@ -81,6 +127,23 @@ const parser=new Marked({gfm:true,extensions:[
     const match=/^\$([^$\n]+)\$/.exec(source);
     if(match)return {type:'qingtuMathInline',raw:match[0],node:{type:'mathInline',attrs:{latex:match[1]}}};
   }},
+  {name:'qingtuHighlight',level:'inline',start:source=>source.indexOf('=='),tokenizer(source){
+    const match=/^==(?=\S)([^=\n]*?\S)==/.exec(source)||/^==([^=\s\n])==/.exec(source);
+    if(match)return {type:'qingtuHighlight',raw:match[0],markType:'highlight',tokens:this.lexer.inlineTokens(match[1])};
+  }},
+  {name:'qingtuUnderline',level:'inline',start:source=>source.indexOf('<u>'),tokenizer(source){
+    const match=/^<u>([^\n]+?)<\/u>/.exec(source);
+    if(match)return {type:'qingtuUnderline',raw:match[0],markType:'underline',tokens:this.lexer.inlineTokens(match[1])};
+  }},
+  {name:'qingtuSubscript',level:'inline',start:source=>{const i=source.search(/(?<!~)~(?!~)/);return i<0?undefined:i;},tokenizer(source){
+    if(source.startsWith('~~'))return;
+    const match=/^~([^~\s\n]+)~(?!~)/.exec(source);
+    if(match)return {type:'qingtuSubscript',raw:match[0],markType:'subscript',tokens:this.lexer.inlineTokens(match[1])};
+  }},
+  {name:'qingtuSuperscript',level:'inline',start:source=>source.indexOf('^'),tokenizer(source){
+    const match=/^\^([^^\s\n]+)\^(?!\^)/.exec(source);
+    if(match)return {type:'qingtuSuperscript',raw:match[0],markType:'superscript',tokens:this.lexer.inlineTokens(match[1])};
+  }},
 ]});
 export function parseMarkdownDocument(source:string):RichNode{
   if(source.length>150000)throw Error('正文较长，请拆分为多个节点');
@@ -88,7 +151,7 @@ export function parseMarkdownDocument(source:string):RichNode{
   validateBody(body);return body;
 }
 
-const escape=(text:string)=>text.replace(/([\\`*_[\]<>~$#!|])/g,'\\$1').replace(/^(\s*\d+)([.)]) /gm,'$1\\$2 ').replace(/^(\s*)([-+>]) /gm,'$1\\$2 ').replace(/^(:{3})/gm,'\\$1');
+const escape=(text:string)=>text.replace(/([\\`*_[\]<>~$^#!|])/g,'\\$1').replace(/==/g,'\\=\\=').replace(/^(\s*\d+)([.)]) /gm,'$1\\$2 ').replace(/^(\s*)([-+>]) /gm,'$1\\$2 ').replace(/^(:{3})/gm,'\\$1');
 const ticks=(text:string,min=1)=>'`'.repeat(Math.max(min,...Array.from(text.matchAll(/`+/g),match=>match[0].length+1)));
 function preserved(node:RichNode){const value=JSON.stringify(node,null,2),fence=ticks(value,3);return `${fence}qingtu-node-json\n${value}\n${fence}`;}
 function inline(node:RichNode):string{
@@ -100,15 +163,20 @@ function inline(node:RichNode):string{
     else if(mark.type==='bold')value=`**${value}**`;
     else if(mark.type==='italic')value=`*${value}*`;
     else if(mark.type==='strike')value=`~~${value}~~`;
+    else if(mark.type==='highlight')value=`==${value}==`;
+    else if(mark.type==='underline')value=`<u>${value}</u>`;
+    else if(mark.type==='subscript')value=`~${value}~`;
+    else if(mark.type==='superscript')value=`^${value}^`;
     else if(mark.type==='link')value=`[${value}](<${String(mark.attrs?.href??'').replace(/>/g,'%3E')}>)`;
   }
   return value;
 }
 const children=(node:RichNode)=>node.content?.map(inline).join('')??'';
 const sequence=(nodes:RichNode[])=>nodes.map(serializeSafely).join('\n\n');
+const allowedInlineMarks=new Set(['bold','italic','strike','code','link','highlight','underline','subscript','superscript']);
 function complexInline(node:RichNode):boolean{
   if(node.type==='mathInline'&&(node.marks?.length||/\$|\n/.test(String(node.attrs?.latex))))return true;
-  if(node.type==='text'&&node.marks?.some(mark=>!['bold','italic','strike','code','link'].includes(mark.type)||mark.type==='link'&&mark.attrs?.title))return true;
+  if(node.type==='text'&&node.marks?.some(mark=>!allowedInlineMarks.has(mark.type)||mark.type==='link'&&mark.attrs?.title))return true;
   if(node.type==='text'&&node.marks?.length&&(/^\s|\s$/.test(node.text??'')||node.marks.length>1&&node.marks.some(mark=>mark.type==='code')))return true;
   return node.content?.some(complexInline)??false;
 }
@@ -120,7 +188,27 @@ function serialize(node:RichNode):string{
     case 'horizontalRule':return '---';
     case 'codeBlock':{const value=node.content?.map(child=>child.text??'').join('')??'',fence=ticks(value,3),lang=String(node.attrs?.language??'');return lang==='qingtu-node-json'?preserved(node):`${fence}${lang}\n${value}\n${fence}`;}
     case 'mathBlock':return String(node.attrs?.latex??'').includes('$$')?preserved(node):`$$\n${node.attrs?.latex??''}\n$$`;
-    case 'blockquote':return sequence(node.content??[]).split('\n').map(line=>'> '+line).join('\n');
+    case 'blockquote':return sequence(node.content??[]).split('\n').map(line=>line?'> '+line:'>').join('\n');
+    case 'callout':{
+      const tag=String(node.attrs?.kind??'note').toUpperCase();
+      const title=node.attrs?.title?' '+String(node.attrs.title).trim():'';
+      const bodyLines=sequence(node.content??[]).split('\n').map(line=>line?'> '+line:'>');
+      return [`> [!${tag}]${title}`,'>',...bodyLines].join('\n');
+    }
+    case 'taskList':return (node.content??[]).map(item=>{
+      const marker=item.attrs?.checked?'- [x] ':'- [ ] ';
+      const childrenNodes=item.content??[];
+      const parts=childrenNodes.map(serializeSafely);
+      let body='';
+      for(let i=0;i<parts.length;i++){
+        if(i>0){
+          const isList=['taskList','bulletList','orderedList'].includes(childrenNodes[i].type);
+          body+=isList?'\n':'\n\n';
+        }
+        body+=parts[i];
+      }
+      return marker+body.split('\n').join('\n  ');
+    }).join('\n');
     case 'bulletList':case 'orderedList':return (node.content??[]).map((item,index)=>{const marker=node.type==='orderedList'?`${Number(node.attrs?.start??1)+index}. `:'- ',body=sequence(item.content??[]);return marker+body.split('\n').join('\n'+' '.repeat(marker.length));}).join('\n');
     case 'columns':return `:::columns ${node.attrs?.ratio??'1:1'}\n:::column\n${sequence(node.content?.[0].content??[])}\n:::column\n${sequence(node.content?.[1].content??[])}\n:::`;
     case 'table':{
@@ -132,7 +220,7 @@ function serialize(node:RichNode):string{
     default:return preserved(node);
   }
 }
-const defaults:Record<string,Record<string,unknown>>={heading:{level:1},orderedList:{start:1,type:null},codeBlock:{language:null},tableCell:{colspan:1,rowspan:1,colwidth:null,align:null},tableHeader:{colspan:1,rowspan:1,colwidth:null,align:null},link:{target:'_blank',rel:'noopener noreferrer nofollow',class:null,title:null}};
+const defaults:Record<string,Record<string,unknown>>={heading:{level:1},orderedList:{start:1,type:null},taskItem:{checked:false},callout:{kind:'note',title:null},codeBlock:{language:null},tableCell:{colspan:1,rowspan:1,colwidth:null,align:null},tableHeader:{colspan:1,rowspan:1,colwidth:null,align:null},link:{target:'_blank',rel:'noopener noreferrer nofollow',class:null,title:null}};
 function ordered(value:unknown):unknown{if(Array.isArray(value))return value.map(ordered);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,ordered(item)]));return value;}
 function canonical(node:RichNode):RichNode{
   const attrs=Object.fromEntries(Object.entries(node.attrs??{}).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(defaults[node.type]?.[key])));
@@ -142,8 +230,6 @@ function canonical(node:RichNode):RichNode{
 }
 function serializeSafely(node:RichNode):string{
   const source=serialize(node);
-  // Prefer readable Markdown, but never silently discard custom attributes or
-  // ambiguous adjacent marks when a user edits another part of the source.
   try{const parsed=parseMarkdownDocument(source);if(parsed.content?.length===1&&JSON.stringify(canonical(node))===JSON.stringify(canonical(parsed.content[0])))return source;}catch{/* Retain the original node below. */}
   return preserved(node);
 }

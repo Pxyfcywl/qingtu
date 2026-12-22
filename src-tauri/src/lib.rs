@@ -63,6 +63,10 @@ async fn save_document(app:tauri::AppHandle,patch:Value)->Result<Value> {task(ap
 #[tauri::command]
 async fn delete_document(app:tauri::AppHandle,id:String)->Result<()> {task(app,move|s|s.delete_document(&id)).await}
 #[tauri::command]
+async fn unused_assets_summary(app:tauri::AppHandle)->Result<Value> {task(app,|s|s.unused_assets_summary()).await}
+#[tauri::command]
+async fn purge_unused_assets(app:tauri::AppHandle,candidate_ids:Option<Vec<String>>)->Result<Value> {task(app,move|s|s.purge_unused_assets(candidate_ids)).await}
+#[tauri::command]
 async fn import_asset(app:tauri::AppHandle,path:String)->Result<Value> {task(app,move|s|s.import_asset(&PathBuf::from(path))).await}
 #[tauri::command]
 async fn import_clipboard_image(app:tauri::AppHandle,request:tauri::ipc::Request<'_>)->Result<Value> {
@@ -81,6 +85,15 @@ async fn import_clipboard_video(app:tauri::AppHandle,request:tauri::ipc::Request
     if encoded.len()>4096{return Err("视频名称过长".into());}
     let name=String::from_utf8(hex::decode(encoded).map_err(err)?).map_err(err)?;let bytes=bytes.clone();
     task(app,move|s|s.import_video_bytes(&bytes,&name)).await
+}
+#[tauri::command]
+async fn import_clipboard_pdf(app:tauri::AppHandle,request:tauri::ipc::Request<'_>)->Result<Value> {
+    let tauri::ipc::InvokeBody::Raw(bytes)=request.body() else{return Err("PDF 必须使用二进制数据传输".into());};
+    if bytes.is_empty()||bytes.len()>100*1024*1024{return Err("PDF 为空或超过 100 MiB".into());}
+    let encoded=request.headers().get("x-qingtu-pdf-name").and_then(|value|value.to_str().ok()).unwrap_or("");
+    if encoded.len()>4096{return Err("PDF 名称过长".into());}
+    let name=String::from_utf8(hex::decode(encoded).map_err(err)?).map_err(err)?;let bytes=bytes.clone();
+    task(app,move|s|s.import_pdf_bytes(&bytes,&name)).await
 }
 #[tauri::command]
 async fn set_asset_metadata(app:tauri::AppHandle,id:String,metadata:Value)->Result<Value> {task(app,move|s|s.set_asset_metadata(&id,metadata)).await}
@@ -151,7 +164,7 @@ pub fn run() {
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,import_asset,import_clipboard_image,import_clipboard_video,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready])
+        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready])
         .build(tauri::generate_context!())
         .expect("无法启动轻图")
         .run(|app,event| {

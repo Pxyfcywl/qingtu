@@ -1,7 +1,9 @@
 import { lazy,memo,Suspense,type ReactNode } from 'react';
+import { AlertOctagon,AlertTriangle,Flame,Info,Lightbulb } from 'lucide-react';
 import { ImageAsset,VideoAsset } from './Media';
 import type { RichNode } from '../domain/types';
 import {orderedListNumbers,orderedStart} from '../domain/list-numbers';
+import {CALLOUT_META,normalizeCalloutKind,type CalloutKind} from './TyporaExtensions';
 
 const TypesetFormula=lazy(()=>import('./Formula'));
 const CodeBlock=lazy(()=>import('./CodeBlock'));
@@ -9,8 +11,22 @@ export function Formula({latex,inline=false}:{latex:string;inline?:boolean}) {
   return <Suspense fallback={<span className={inline?'math-inline':'math-block'}>{latex}</span>}><TypesetFormula latex={latex} inline={inline}/></Suspense>;
 }
 function safeLink(href: string) {try{const url=new URL(href);return ['http:','https:','mailto:'].includes(url.protocol)?href:undefined;}catch{return undefined;}}
-function render(node: RichNode,key: string,numbers:Record<string,string>): ReactNode {
-  const children=node.content?.map((x,i)=>render(x,key+'.'+i,numbers));
+const calloutIcons:Record<CalloutKind,ReactNode>={
+  note:<Info size={16}/>,
+  tip:<Lightbulb size={16}/>,
+  important:<Flame size={16}/>,
+  warning:<AlertTriangle size={16}/>,
+  caution:<AlertOctagon size={16}/>,
+};
+export function toggleBodyTaskAtPath(body: RichNode, path: number[], checked: boolean): void {
+  let cursor: RichNode | undefined = body;
+  for (const idx of path) cursor = cursor?.content?.[idx];
+  if (cursor && cursor.type === 'taskItem') {
+    cursor.attrs = { ...(cursor.attrs ?? {}), checked };
+  }
+}
+function render(node: RichNode,key: string,path: number[],numbers:Record<string,string>,onToggleTask?:(path:number[],checked:boolean)=>void): ReactNode {
+  const children=node.content?.map((x,i)=>render(x,key+'.'+i,[...path,i],numbers,onToggleTask));
   switch(node.type) {
     case 'doc':return <div key={key} className="rich-doc">{children}</div>;
     case 'text': {
@@ -18,7 +34,11 @@ function render(node: RichNode,key: string,numbers:Record<string,string>): React
       for(const mark of node.marks??[]) {
         if(mark.type==='bold')text=<strong>{text}</strong>;
         if(mark.type==='italic')text=<em>{text}</em>;
+        if(mark.type==='underline')text=<u>{text}</u>;
         if(mark.type==='strike')text=<s>{text}</s>;
+        if(mark.type==='highlight')text=<mark className="rich-highlight">{text}</mark>;
+        if(mark.type==='subscript')text=<sub>{text}</sub>;
+        if(mark.type==='superscript')text=<sup>{text}</sup>;
         if(mark.type==='code')text=<code>{text}</code>;
         if(mark.type==='link') {const href=safeLink(String(mark.attrs?.href??''));text=href?<a href={href} onClick={event=>{event.preventDefault();void import('@tauri-apps/plugin-opener').then(m=>m.openUrl(href));}}>{text}</a>:text;}
       }
@@ -29,6 +49,31 @@ function render(node: RichNode,key: string,numbers:Record<string,string>): React
     case 'bulletList':return <ul key={key}>{children}</ul>;
     case 'orderedList':return <ol key={key} start={orderedStart(node.attrs?.start)}>{children}</ol>;
     case 'listItem':return <li key={key} data-list-number={numbers[key]}>{children}</li>;
+    case 'taskList':return <ul key={key} className="task-list" data-type="taskList">{children}</ul>;
+    case 'taskItem':{
+      const checked=Boolean(node.attrs?.checked);
+      return <li key={key} className="task-item" data-type="taskItem" data-checked={String(checked)}>
+        <label className="nodrag" onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={!onToggleTask}
+            aria-label="切换待办完成状态"
+            onChange={e=>{e.stopPropagation();onToggleTask?.(path,e.currentTarget.checked);}}
+          />
+        </label>
+        <div>{children}</div>
+      </li>;
+    }
+    case 'callout':{
+      const kind=(normalizeCalloutKind(String(node.attrs?.kind??'note'))??'note') as CalloutKind;
+      const meta=CALLOUT_META[kind];
+      const customTitle=node.attrs?.title?String(node.attrs.title):'';
+      return <aside key={key} className={`rich-callout callout-${kind}`} data-callout={kind}>
+        <div className="callout-header">{calloutIcons[kind]}<strong>{customTitle||meta.label}</strong></div>
+        <div className="callout-content">{children}</div>
+      </aside>;
+    }
     case 'blockquote':return <blockquote key={key}>{children}</blockquote>;
     case 'codeBlock':{const code=node.content?.map(n=>n.text??'').join('')??'';return <Suspense key={key} fallback={<pre data-content-loading="true"><code>{code}</code></pre>}><CodeBlock code={code} language={typeof node.attrs?.language==='string'?node.attrs.language:undefined}/></Suspense>;}
     case 'table':return <div key={key} className="tableWrapper nodrag nowheel"><table><tbody>{children}</tbody></table></div>;
@@ -44,4 +89,4 @@ function render(node: RichNode,key: string,numbers:Record<string,string>): React
     default:return <span key={key}>{children}</span>;
   }
 }
-export const RichContent=memo(function RichContent({body}:{body:RichNode}) {return <>{render(body,'root',orderedListNumbers(body))}</>;});
+export const RichContent=memo(function RichContent({body,onToggleTask}:{body:RichNode;onToggleTask?:(path:number[],checked:boolean)=>void}) {return <>{render(body,'root',[],orderedListNumbers(body),onToggleTask)}</>;});

@@ -1,16 +1,16 @@
 import { lazy,Suspense,useCallback,useEffect,useState,useRef } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2 } from 'lucide-react';
+import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,FileText,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2 } from 'lucide-react';
 import { Canvas,canvasAction } from './components/Canvas';
 import { desktop,call,chooseDirectory,clearAssetUrls } from './bridge';
-import { useApp,patchState,showError,refreshLibrary,activateDocument,flushSave,createDocument,openDocument,showHome,closeDocumentTab,editDocument,undoCommand,redoCommand,getState,setDefaultNodeKind } from './state';
-import { addNode,deleteSelected,replaceMedia,importProject,exportProject,exportPng,moveToParent,importFiles } from './actions';
-import {mediaFileKind} from './media-import';
+import { useApp,patchState,showError,refreshLibrary,activateDocument,flushSave,createDocument,openDocument,showHome,closeDocumentTab,editDocument,undoCommand,redoCommand,getState,setDefaultNodeKind,prunePurgedAssetsFromState } from './state';
+import { addNode,deleteSelected,confirmNodeDeletion,formatBytes,type PendingNodeDeletion,replaceMedia,importProject,exportProject,exportPng,moveToParent,importFiles } from './actions';
+import {cleanAssetTitle,mediaFileKind} from './media-import';
 import LibraryHome from './components/LibraryHome';
 import type { LibraryInfo,MindDocument,MindNode,NodeKind } from './domain/types';
 import {kindLabels,planKindChange} from './domain/conversion';
 import {resolveStorageDirectory} from './domain/platform';
-import { registerDraft,commitDrafts,openMarkdownCard } from './editing';
+import { registerDraft,commitDrafts,openMarkdownCard,openPdfNode } from './editing';
 import {cancelOperations,hasOperation} from './operations';
 import {version as appVersion} from '../package.json';
 import DefaultNodeKind from './components/DefaultNodeKind';
@@ -18,7 +18,9 @@ import ParentsEditor from './components/ParentsEditor';
 import ImageViewer from './components/ImageViewer';
 import {installMarkdownSelection} from './components/markdown-selection';
 const MarkdownWorkspace=lazy(()=>import('./components/MarkdownWorkspace'));
+const PdfWorkspace=lazy(()=>import('./components/PdfWorkspace'));
 type MarkdownTab={documentId:string;nodeId:string;title:string};
+type PdfTab={documentId:string;nodeId:string;title:string};
 
 function Button({title,children,onClick,disabled=false,className=''}:{title:string;children:React.ReactNode;onClick:()=>void;disabled?:boolean;className?:string}) {
   return <button className={`tool-button ${className}`} title={title} aria-label={title} onClick={onClick} disabled={disabled}>{children}</button>;
@@ -30,24 +32,73 @@ export default function App() {
   const [onboarding,setOnboarding]=useState(false);const [search,setSearch]=useState('');
   const [starting,setStarting]=useState(true);
   const [markdownTabs,setMarkdownTabs]=useState<MarkdownTab[]>([]),[activeMarkdown,setActiveMarkdown]=useState<MarkdownTab|null>(null);
+  const [pdfTabs,setPdfTabs]=useState<PdfTab[]>([]),[activePdf,setActivePdf]=useState<PdfTab|null>(null);
   const [markdownToolbarContainer,setMarkdownToolbarContainer]=useState<HTMLDivElement|null>(null);
   const markdownNode=activeMarkdown?.documentId===doc?.id?doc?.nodes[activeMarkdown!.nodeId]:undefined;
   const markdownActive=markdownNode?.kind==='card';
-  const returnToMap=()=>{try{commitDrafts();setActiveMarkdown(null);patchState({selectedId:markdownNode?.id??getState().selectedId,editingId:null});}catch(error){showError(error);}};
-  const switchMarkdownTab=async(tab:MarkdownTab)=>{try{await flushSave();await openDocument(tab.documentId);if(getState().doc?.nodes[tab.nodeId]?.kind==='card')setActiveMarkdown(tab);}catch(error){showError(error);}};
+  const pdfNode=activePdf?.documentId===doc?.id?doc?.nodes[activePdf!.nodeId]:undefined;
+  const pdfActive=pdfNode?.kind==='pdf'&&!!pdfNode.assetId;
+  const subpageActive=markdownActive||pdfActive;
+  const returnToMap=()=>{try{commitDrafts();const focusId=markdownNode?.id??pdfNode?.id??getState().selectedId;setActiveMarkdown(null);setActivePdf(null);patchState({selectedId:focusId,editingId:null});}catch(error){showError(error);}};
+  const switchMarkdownTab=async(tab:MarkdownTab)=>{try{await flushSave();await openDocument(tab.documentId);if(getState().doc?.nodes[tab.nodeId]?.kind==='card'){setActivePdf(null);setActiveMarkdown(tab);}}catch(error){showError(error);}};
+  const switchPdfTab=async(tab:PdfTab)=>{try{commitDrafts();await flushSave();await openDocument(tab.documentId);const target=getState().doc?.nodes[tab.nodeId];if(target?.kind==='pdf'&&target.assetId){setActiveMarkdown(null);setActivePdf(tab);}}catch(error){showError(error);}};
   useEffect(()=>{
     const open=(event:Event)=>{try{commitDrafts();const current=getState().doc,id=(event as CustomEvent<string>).detail;if(!current||current.nodes[id]?.kind!=='card')return;
-      const tab={documentId:current.id,nodeId:id,title:current.nodes[id].title};setMarkdownTabs(tabs=>tabs.some(item=>item.documentId===current.id&&item.nodeId===id)?tabs:[...tabs,tab]);setActiveMarkdown(tab);setFiles(false);setInspector(false);patchState({selectedId:id,editingId:null,titleEditing:null});
+      const tab={documentId:current.id,nodeId:id,title:current.nodes[id].title};setMarkdownTabs(tabs=>tabs.some(item=>item.documentId===current.id&&item.nodeId===id)?tabs:[...tabs,tab]);setActivePdf(null);setActiveMarkdown(tab);setFiles(false);setInspector(false);patchState({selectedId:id,editingId:null,titleEditing:null});
     }catch(error){showError(error);}};
-    window.addEventListener('qingtu-open-markdown',open);return()=>window.removeEventListener('qingtu-open-markdown',open);
+    const openPdf=(event:Event)=>{try{commitDrafts();const current=getState().doc,id=(event as CustomEvent<string>).detail,target=current?.nodes[id];if(!current||target?.kind!=='pdf')return;
+      if(!target.assetId){void replaceMedia(id);return;}
+      const label=target.title||(target.altText?cleanAssetTitle(target.altText,'PDF 文档'):'PDF 文档');
+      const tab={documentId:current.id,nodeId:id,title:label};setPdfTabs(tabs=>tabs.some(item=>item.documentId===current.id&&item.nodeId===id)?tabs:[...tabs,tab]);setActiveMarkdown(null);setActivePdf(tab);setFiles(false);setInspector(false);patchState({selectedId:id,editingId:null,titleEditing:null});
+    }catch(error){showError(error);}};
+    window.addEventListener('qingtu-open-markdown',open);window.addEventListener('qingtu-open-pdf',openPdf);
+    return()=>{window.removeEventListener('qingtu-open-markdown',open);window.removeEventListener('qingtu-open-pdf',openPdf);};
   },[]);
   useEffect(()=>{
     if(activeMarkdown&&(activeMarkdown.documentId!==doc?.id||!markdownActive))setActiveMarkdown(null);
     setMarkdownTabs(tabs=>{const next=tabs.filter(tab=>library?.workspace?.openIds.includes(tab.documentId)&&(tab.documentId!==doc?.id||doc.nodes[tab.nodeId]?.kind==='card'));return next.length===tabs.length?tabs:next;});
-  },[doc?.id,doc?.nodes,library?.workspace?.openIds,activeMarkdown,markdownActive]);
+    if(activePdf&&(activePdf.documentId!==doc?.id||!pdfActive))setActivePdf(null);
+    setPdfTabs(tabs=>{const next=tabs.filter(tab=>library?.workspace?.openIds.includes(tab.documentId)&&(tab.documentId!==doc?.id||(doc.nodes[tab.nodeId]?.kind==='pdf'&&!!doc.nodes[tab.nodeId]?.assetId)));return next.length===tabs.length?tabs:next;});
+  },[doc?.id,doc?.nodes,library?.workspace?.openIds,activeMarkdown,markdownActive,activePdf,pdfActive]);
   const [pendingConversion,setPendingConversion]=useState<{documentId:string;source:MindNode;plan:ReturnType<typeof planKindChange>}|null>(null);
   const conversionDialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const dialog=conversionDialog.current;if(!pendingConversion||!dialog)return;dialog.showModal();dialog.querySelector<HTMLButtonElement>('.secondary-button')?.focus();return()=>{if(dialog.open)dialog.close();};},[pendingConversion]);
+  const [pendingNodeDelete,setPendingNodeDelete]=useState<PendingNodeDeletion|null>(null),[nodeDeleting,setNodeDeleting]=useState(false);
+  const nodeDeleteDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const onReq=(event:Event)=>{setPendingNodeDelete((event as CustomEvent<PendingNodeDeletion>).detail);};
+    window.addEventListener('qingtu-request-delete-node',onReq);
+    return()=>window.removeEventListener('qingtu-request-delete-node',onReq);
+  },[]);
+  useEffect(()=>{
+    const dialog=nodeDeleteDialog.current;if(!pendingNodeDelete||!dialog)return;
+    dialog.showModal();dialog.querySelector<HTMLButtonElement>('.delete-confirm-button')?.focus();
+    return()=>{if(dialog.open)dialog.close();};
+  },[pendingNodeDelete]);
+  const executePendingNodeDelete=async()=>{
+    if(!pendingNodeDelete||nodeDeleting)return;
+    setNodeDeleting(true);
+    try{await confirmNodeDeletion(pendingNodeDelete);setPendingNodeDelete(null);}catch(error){showError(error);}finally{setNodeDeleting(false);}
+  };
+  const [assetSummary,setAssetSummary]=useState<{unusedCount:number;unusedBytes:number;totalCount:number;totalBytes:number}|null>(null),[purgingAssets,setPurgingAssets]=useState(false);
+  useEffect(()=>{
+    if(!settings||!library?.initialized){setAssetSummary(null);return;}
+    let live=true;
+    void call<{unusedCount:number;unusedBytes:number;totalCount:number;totalBytes:number}>('unused_assets_summary').then(info=>{if(live)setAssetSummary(info);}).catch(()=>{});
+    return()=>{live=false;};
+  },[settings,library?.initialized,library?.assets.length]);
+  const cleanAllUnusedAssets=async()=>{
+    if(purgingAssets)return;
+    setPurgingAssets(true);
+    try{
+      await flushSave();
+      const res=await call<{purgedIds:string[];purgedCount:number;freedBytes:number}>('purge_unused_assets',{candidateIds:null});
+      if(res.purgedIds.length)prunePurgedAssetsFromState(res.purgedIds);
+      const updated=await call<{unusedCount:number;unusedBytes:number;totalCount:number;totalBytes:number}>('unused_assets_summary');
+      setAssetSummary(updated);
+      patchState({notice:res.purgedCount>0?`已清理 ${res.purgedCount} 个未引用资源，释放 ${formatBytes(res.freedBytes)}`:'资料库很干净，没有未引用的资源'});
+    }catch(error){showError(error);}finally{setPurgingAssets(false);}
+  };
   const compositionActive=useRef(false);
   useEffect(()=>installMarkdownSelection(()=>!!getState().busy||compositionActive.current),[]);
   useEffect(()=>registerDraft('window-input',{commit:()=>{},composing:()=>compositionActive.current}),[]);
@@ -83,7 +134,7 @@ export default function App() {
       if(event.isComposing)return;
       if(document.querySelector('dialog[open]')){if((event.ctrlKey||event.metaKey)&&['s','z'].includes(event.key.toLowerCase()))event.preventDefault();return;}
       if(getState().busy){if(event.key==='Escape'&&(hasOperation('media-import')||hasOperation('png-export'))){cancelOperations();patchState({busy:'',error:'',notice:'操作已取消'});}event.preventDefault();return;}
-      const interactive=(event.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],.markdown-workspace');
+      const interactive=(event.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],.markdown-workspace,.pdf-workspace');
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();void flushSave().catch(showError);return;}
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();event.shiftKey?redoCommand():undoCommand();return;}
       if(!getState().doc)return;
@@ -135,34 +186,36 @@ export default function App() {
   return <div className="app-shell" onCompositionStartCapture={()=>compositionActive.current=true} onCompositionEndCapture={()=>compositionActive.current=false}>
     <nav className="document-tabs" aria-label="已打开的思维导图" inert={!!state.busy}>
       <button className={`home-tab ${!doc?'active':''}`} onClick={()=>{setFiles(false);void showHome().catch(showError);}}><FolderOpen size={16}/>首页</button>
-      <div className="document-tab-list">{(library?.workspace?.openIds??[]).map(id=>{const item=library?.documents.find(item=>item.id===id);if(!item&&doc?.id!==id)return null;const title=doc?.id===id?doc.title:item!.title;return <div key={id} className={`document-tab ${doc?.id===id&&!markdownActive?'active':''}`}><button aria-label={`切换到 ${title}`} aria-current={doc?.id===id&&!markdownActive?'page':undefined} onClick={()=>{try{commitDrafts();setFiles(false);setActiveMarkdown(null);void openDocument(id).catch(showError);}catch(error){showError(error);}}}><GitBranch size={15}/><span>{title}</span></button><button className="tab-close" aria-label={`关闭标签 ${title}`} title="关闭此标签（保留导图文件）" onClick={()=>void closeDocumentTab(id).catch(showError)}><X size={13}/></button></div>;})}
-      {markdownTabs.map(tab=>{const title=tab.documentId===doc?.id?doc.nodes[tab.nodeId]?.title:tab.title;const active=markdownActive&&activeMarkdown?.documentId===tab.documentId&&activeMarkdown.nodeId===tab.nodeId;return <div key={tab.documentId+':'+tab.nodeId} className={`document-tab markdown-tab ${active?'active':''}`}><button aria-label={`切换 Markdown ${title||'卡片'}`} aria-current={active?'page':undefined} onClick={()=>void switchMarkdownTab(tab)}><FileCode2 size={15}/><span>{title||'卡片'} · Markdown</span></button><button className="tab-close" aria-label={`关闭 Markdown ${title||'卡片'}`} onClick={()=>{try{commitDrafts();if(active)setActiveMarkdown(null);setMarkdownTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}</div>
+      <div className="document-tab-list">{(library?.workspace?.openIds??[]).map(id=>{const item=library?.documents.find(item=>item.id===id);if(!item&&doc?.id!==id)return null;const title=doc?.id===id?doc.title:item!.title;return <div key={id} className={`document-tab ${doc?.id===id&&!subpageActive?'active':''}`}><button aria-label={`切换到 ${title}`} aria-current={doc?.id===id&&!subpageActive?'page':undefined} onClick={()=>{try{commitDrafts();setFiles(false);setActiveMarkdown(null);setActivePdf(null);void openDocument(id).catch(showError);}catch(error){showError(error);}}}><GitBranch size={15}/><span>{title}</span></button><button className="tab-close" aria-label={`关闭标签 ${title}`} title="关闭此标签（保留导图文件）" onClick={()=>void closeDocumentTab(id).catch(showError)}><X size={13}/></button></div>;})}
+      {markdownTabs.map(tab=>{const title=tab.documentId===doc?.id?doc.nodes[tab.nodeId]?.title:tab.title;const active=markdownActive&&activeMarkdown?.documentId===tab.documentId&&activeMarkdown.nodeId===tab.nodeId;return <div key={'md:'+tab.documentId+':'+tab.nodeId} className={`document-tab markdown-tab ${active?'active':''}`}><button aria-label={`切换 Markdown ${title||'卡片'}`} aria-current={active?'page':undefined} onClick={()=>void switchMarkdownTab(tab)}><FileCode2 size={15}/><span>{title||'卡片'} · Markdown</span></button><button className="tab-close" aria-label={`关闭 Markdown ${title||'卡片'}`} onClick={()=>{try{commitDrafts();if(active)setActiveMarkdown(null);setMarkdownTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}
+      {pdfTabs.map(tab=>{const liveNode=tab.documentId===doc?.id?doc.nodes[tab.nodeId]:undefined;const title=liveNode?(liveNode.title||(liveNode.altText?cleanAssetTitle(liveNode.altText,'PDF 文档'):'PDF 文档')):tab.title;const active=pdfActive&&activePdf?.documentId===tab.documentId&&activePdf.nodeId===tab.nodeId;return <div key={'pdf:'+tab.documentId+':'+tab.nodeId} className={`document-tab pdf-tab ${active?'active':''}`}><button aria-label={`切换 PDF ${title||'PDF 文档'}`} aria-current={active?'page':undefined} onClick={()=>void switchPdfTab(tab)}><FileText size={15}/><span>{title||'PDF 文档'} · PDF</span></button><button className="tab-close" aria-label={`关闭 PDF ${title||'PDF 文档'}`} onClick={()=>{try{commitDrafts();if(active)setActivePdf(null);setPdfTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}</div>
       <button className="new-map-tab" title="新建思维导图" aria-label="新建思维导图" onClick={()=>void createDocument().catch(showError)}><Plus size={18}/></button>
     </nav>
-    <header className={`topbar ${markdownActive?'markdown-topbar':''}`}>
+    <header className={`topbar ${subpageActive?'markdown-topbar':''}`}>
       <div className="brand"><GitBranch size={28}/><strong>轻图</strong><span className="brand-divider"/></div>
       <button className="document-button" onClick={()=>{setFiles(!files);void refreshLibrary().catch(showError);}}><span>{doc?.title??'让思路自然展开'}</span><ChevronDown size={16}/></button>
       {doc&&<button className={`save-indicator save-${state.saving}`} onClick={()=>void flushSave().catch(showError)} title="Ctrl+S 保存">{state.saving==='saved'?<Check size={13}/>:state.saving==='error'?<AlertCircle size={14}/>:<LoaderCircle className={state.saving==='saving'?'spin':''} size={14}/>}<span>{({saved:'已保存',dirty:'未保存',saving:'保存中',error:'保存失败'})[state.saving]}</span></button>}
-      {markdownActive?<div ref={setMarkdownToolbarContainer} className="markdown-topbar-controls" inert={!!state.busy}/>:<><div className="topbar-spacer"/><Button disabled={!selected||selected.kind!=='card'} title="Markdown 全页编辑" onClick={()=>{if(selected)try{openMarkdownCard(selected.id);}catch(error){showError(error);}}}><FileCode2 size={18}/><span>Markdown 编辑</span></Button></>}
+      {subpageActive?<div ref={setMarkdownToolbarContainer} className="markdown-topbar-controls" inert={!!state.busy}/>:<><div className="topbar-spacer"/>{selected?.kind==='pdf'?<Button disabled={!selected.assetId} title="在标签页打开 PDF" onClick={()=>{try{openPdfNode(selected.id);}catch(error){showError(error);}}}><FileText size={18}/><span>打开 PDF</span></Button>:<Button disabled={!selected||selected.kind!=='card'} title="Markdown 全页编辑" onClick={()=>{if(selected)try{openMarkdownCard(selected.id);}catch(error){showError(error);}}}><FileCode2 size={18}/><span>Markdown 编辑</span></Button>}</>}
       <Button title="撤销 Ctrl+Z" onClick={undoCommand} disabled={!doc||!state.canUndo}><Undo2 size={19}/></Button>
       <Button title="重做 Ctrl+Shift+Z" onClick={redoCommand} disabled={!doc||!state.canRedo}><Redo2 size={19}/></Button>
       <span className="toolbar-divider"/>
-      {!markdownActive&&<Button disabled={!doc} title="自动整理布局" onClick={()=>canvasAction('layout')}><LayoutGrid size={18}/><span>布局</span></Button>}
+      {!subpageActive&&<Button disabled={!doc} title="自动整理布局" onClick={()=>canvasAction('layout')}><LayoutGrid size={18}/><span>布局</span></Button>}
       <div className="dropdown-wrap"><Button disabled={!doc} title="导出" onClick={()=>setExportMenu(!exportMenu)}><Download size={18}/><span>导出</span><ChevronDown size={13}/></Button>
-        {exportMenu&&<div className="dropdown-menu"><button onClick={()=>{setExportMenu(false);void exportProject();}}><Folder size={17}/>完整项目 .qmap<span>含原始媒体</span></button><button disabled={markdownActive} onClick={()=>{setExportMenu(false);void exportPng();}}><ImagePlus size={17}/>导图图片 .png<span>{markdownActive?'返回导图后导出':'当前可见结构'}</span></button></div>}
+        {exportMenu&&<div className="dropdown-menu"><button onClick={()=>{setExportMenu(false);void exportProject();}}><Folder size={17}/>完整项目 .qmap<span>含原始媒体</span></button><button disabled={subpageActive} onClick={()=>{setExportMenu(false);void exportPng();}}><ImagePlus size={17}/>导图图片 .png<span>{subpageActive?'返回导图后导出':'当前可见结构'}</span></button></div>}
       </div>
       <Button title="设置" onClick={()=>setSettings(true)}><Settings size={18}/></Button>
     </header>
     {!desktop&&<div className="preview-label">开发预览 · 正式功能请使用桌面安装版</div>}
     <main className="workspace" inert={!!state.busy}>
-      {markdownActive?<Suspense fallback={<div className="startup">正在打开 Markdown 编辑器…</div>}><MarkdownWorkspace key={doc!.id+':'+markdownNode.id} node={markdownNode} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:<ReactFlowProvider>{doc?<Canvas key={doc.id} onMedia={onMedia} onPane={()=>{setExportMenu(false);}} onReady={ready}/>:!starting&&<LibraryHome/>}</ReactFlowProvider>}
-      {doc&&!markdownActive&&<>
+      {markdownActive?<Suspense fallback={<div className="startup">正在打开 Markdown 编辑器…</div>}><MarkdownWorkspace key={doc!.id+':'+markdownNode.id} node={markdownNode} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:pdfActive?<Suspense fallback={<div className="startup">正在打开 PDF 阅读器…</div>}><PdfWorkspace key={doc!.id+':'+pdfNode.id} documentId={doc!.id} node={pdfNode} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:<ReactFlowProvider>{doc?<Canvas key={doc.id} onMedia={onMedia} onPane={()=>{setExportMenu(false);}} onReady={ready}/>:!starting&&<LibraryHome/>}</ReactFlowProvider>}
+      {doc&&!subpageActive&&<>
         <nav className="canvas-toolbar" aria-label="节点工具栏">
           <Button title="选择和拖动" onClick={()=>patchState({editingId:null})} className="active"><MousePointer2 size={20}/></Button>
           <span className="rail-divider"/>
           <Button title={`添加${kindLabels[library?.defaultNodeKind??'text']}节点 Tab`} onClick={()=>addNode()}><Plus size={21}/></Button>
           <Button title="添加内容卡片" onClick={()=>addNode('card')}><PanelTop size={20}/></Button>
           <Button title="添加图片节点" onClick={()=>addNode('image')}><ImagePlus size={20}/></Button>
+          <Button title="添加 PDF 节点" onClick={()=>addNode('pdf')}><FileText size={20}/></Button>
           <Button title="添加视频节点" onClick={()=>addNode('video')}><Film size={20}/></Button>
           <span className="rail-divider"/>
           <Button title="节点属性" onClick={()=>setInspector(!inspector)}><Settings size={19}/></Button>
@@ -180,7 +233,7 @@ export default function App() {
       </aside>}
       {inspector&&selected&&<aside className="inspector"><div className="panel-heading"><h2>节点属性</h2><Button title="关闭节点属性" onClick={()=>setInspector(false)}><X size={18}/></Button></div>
         <label>节点名称<input value={selected.title} onChange={e=>editDocument(d=>{d.nodes[selected.id].title=e.target.value;if(selected.id===d.rootId)d.title=e.target.value||'未命名思维导图';},{group:'title:'+selected.id})}/></label>
-        <label>节点类型<select value={selected.kind} onChange={e=>requestKindChange(e.target.value as NodeKind)}><option value="text">文字</option><option value="card">内容卡片（Markdown）</option><option value="image">图片</option><option value="video">视频</option></select></label>
+        <label>节点类型<select value={selected.kind} onChange={e=>requestKindChange(e.target.value as NodeKind)}><option value="text">文字</option><option value="card">内容卡片（Markdown）</option><option value="image">图片</option><option value="pdf">PDF 文档</option><option value="video">视频</option></select></label>
         <DefaultNodeKind value={library?.defaultNodeKind??null} saving={state.preferenceSaving} onChange={kind=>void setDefaultNodeKind(kind)}/>
         <ParentsEditor doc={doc!} node={selected}/>
         {selected.parentId===doc?.rootId&&<label>主分支方向<select value={selected.side} onChange={e=>{const side=e.target.value as 'left'|'right';editDocument(d=>{d.nodes[selected.id].side=side;});}}><option value="right">向右展开</option><option value="left">向左展开</option></select></label>}
@@ -188,8 +241,9 @@ export default function App() {
         {selected.kind!=='text'&&<label>节点宽度 {selected.preferredWidth??(selected.kind==='card'?432:280)} px<input type="range" min={selected.kind==='card'?240:160} max="640" value={selected.preferredWidth??(selected.kind==='card'?432:280)} onChange={e=>editDocument(d=>{d.nodes[selected.id].preferredWidth=Number(e.target.value);})}/></label>}
         {selected.parentId&&<label>移动到父节点<select value={selected.parentId} onChange={e=>moveToParent(e.target.value)}>{Object.values(doc!.nodes).filter(n=>n.id!==selected.id).map(n=><option value={n.id} key={n.id}>{n.title||'媒体节点'}</option>)}</select></label>}
         {selected.parentId&&<div className="file-actions"><button onClick={()=>editDocument(d=>{const list=d.nodes[selected.parentId!].childIds;const index=list.indexOf(selected.id);if(index>0)[list[index-1],list[index]]=[list[index],list[index-1]];})}>向前排序</button><button onClick={()=>editDocument(d=>{const list=d.nodes[selected.parentId!].childIds;const index=list.indexOf(selected.id);if(index<list.length-1)[list[index+1],list[index]]=[list[index],list[index+1]];})}>向后排序</button></div>}
-        {(selected.kind==='image'||selected.kind==='video')&&<label>媒体说明<input value={selected.altText??''} onChange={e=>editDocument(d=>{d.nodes[selected.id].altText=e.target.value;},{group:'alt:'+selected.id})}/></label>}
-        {(selected.kind==='image'||selected.kind==='video')&&<button className="secondary-button" onClick={()=>void replaceMedia(selected.id)}>选择或替换媒体</button>}
+        {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<label>媒体说明<input value={selected.altText??''} onChange={e=>editDocument(d=>{d.nodes[selected.id].altText=e.target.value;},{group:'alt:'+selected.id})}/></label>}
+        {selected.kind==='pdf'&&selected.assetId&&<button className="secondary-button" onClick={()=>{try{openPdfNode(selected.id);}catch(error){showError(error);}}}>在标签页打开 PDF</button>}
+        {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<button className="secondary-button" onClick={()=>void replaceMedia(selected.id)}>{selected.kind==='pdf'?'选择或替换 PDF':'选择或替换媒体'}</button>}
         {selected.parentId&&<button className="danger-button" onClick={deleteSelected}><Trash2 size={16}/>删除节点及后代</button>}
       </aside>}
     </main>
@@ -198,6 +252,20 @@ export default function App() {
       <p id="kind-change-description">确认后将从当前节点移除：{pendingConversion.plan.affected.join('、')}。转换后可通过撤销恢复。</p>
       <button className="primary-button" onClick={confirmKindChange}>确认转换</button>
       <button className="secondary-button" onClick={()=>setPendingConversion(null)}>保留原类型</button>
+    </dialog>}
+    {pendingNodeDelete&&<dialog ref={nodeDeleteDialog} className="settings-modal delete-node-dialog" role="alertdialog" aria-labelledby="delete-node-title" aria-describedby="delete-node-description" onCancel={event=>{if(nodeDeleting)event.preventDefault();else setPendingNodeDelete(null);}}>
+      <div className="delete-node-symbol"><Trash2 size={26}/></div>
+      <h1 id="delete-node-title">{pendingNodeDelete.assetIds.length>0?'删除节点及关联资源？':'删除节点？'}</h1>
+      <p id="delete-node-description">
+        确定删除「{pendingNodeDelete.title}」{pendingNodeDelete.childCount>0?`及其 ${pendingNodeDelete.childCount} 个子节点`:''}吗？
+        {pendingNodeDelete.assetIds.length>0
+          ?` 该范围内包含 ${pendingNodeDelete.assetIds.length} 个媒体资源（图片 / 视频 / PDF）${pendingNodeDelete.exclusiveAssetCount>0?`，其中约 ${formatBytes(pendingNodeDelete.exclusiveBytes)}（${pendingNodeDelete.exclusiveAssetCount} 个文件）将从本地资料库同步彻底删除，清理后无法通过撤销恢复`:'；这些资源仍被其他节点引用，删除节点后不会误删共用文件'}。`
+          :' 删除后仍可通过撤销（Ctrl/Cmd + Z）恢复。'}
+      </p>
+      <div className="delete-node-actions">
+        <button className="secondary-button" disabled={nodeDeleting} onClick={()=>setPendingNodeDelete(null)}>取消</button>
+        <button className="danger-button delete-confirm-button" disabled={nodeDeleting} onClick={()=>void executePendingNodeDelete()}>{nodeDeleting?'正在删除并清理…':'确认删除'}</button>
+      </div>
     </dialog>}
     {(onboarding||settings)&&<div className="modal-backdrop"><section className="settings-modal" role="dialog" aria-modal="true" aria-label={onboarding?'选择存储位置':'设置'}>
       {!onboarding&&<button className="modal-close" onClick={()=>setSettings(false)}><X size={20}/></button>}
@@ -209,10 +277,17 @@ export default function App() {
         <button className="primary-button" onClick={()=>void initialize()} disabled={!storage||!!state.busy}>开始使用<ArrowRight size={17}/></button></>:
         <><label className="field-label">当前存储位置</label><div className="storage-path"><FolderOpen size={20}/><span>{library?.storagePath}</span></div>
           <button className="secondary-button" onClick={()=>void migrate()}>更改存储位置并迁移数据</button><p className="field-note">迁移会复制并逐个校验文件。原目录保留，完成后可自行备份或清理。目标请选择空文件夹。</p>
+          <div className="asset-cleanup-box">
+            <div className="asset-cleanup-info">
+              <strong>本地媒体资源空间</strong>
+              <span>{assetSummary?`共 ${assetSummary.totalCount} 个媒体文件（${formatBytes(assetSummary.totalBytes)}）· ${assetSummary.unusedCount>0?`可清理 ${assetSummary.unusedCount} 个未引用文件（${formatBytes(assetSummary.unusedBytes)}）`:'无未引用残留文件'}`:'正在统计资料库资源…'}</span>
+            </div>
+            <button className="secondary-button asset-cleanup-button" disabled={purgingAssets||!assetSummary||assetSummary.unusedCount===0} onClick={()=>void cleanAllUnusedAssets()}>{purgingAssets?'清理中…':'清理未引用资源'}</button>
+          </div>
           <DefaultNodeKind value={library?.defaultNodeKind??null} saving={state.preferenceSaving} onChange={kind=>void setDefaultNodeKind(kind)}/>
           <div className="settings-separator"/><div className="preference"><strong>完全本地</strong><span>不需要账号，安装后可离线使用</span></div><div className="preference"><strong>轻图 {appVersion}</strong><span>安装位置和存储位置相互独立</span></div></>}
     </section></div>}
-    {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><section className="help-modal" onClick={e=>e.stopPropagation()}><h2>让操作更顺手</h2>{[['Ctrl + Shift + L','从选中节点连接子节点'],['Ctrl + Shift + M','更换选中节点的父节点'],['连线时靠近画布边缘','自动平移以寻找屏幕外节点'],['点击连线，再按 Delete','断开此连接，保留节点'],['Esc','取消连线'],['Tab','画布添加子节点；正文缩进列表'],['Shift + Tab','正文列表提升一级'],['Enter','画布添加同级节点；列表添加同级条目'],['Delete','删除节点和后代'],['Ctrl + Z','撤销'],['Ctrl + Shift + Z','重做'],['Ctrl + S','立即保存'],['Space + 拖动','平移画布'],['双击','编辑标题或正文']].map(([key,value])=><div className="shortcut" key={key}><span>{value}</span><kbd>{key}</kbd></div>)}<button className="primary-button" onClick={()=>setHelp(false)}>知道了</button></section></div>}
+    {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><section className="help-modal" onClick={e=>e.stopPropagation()}><h2>让操作更顺手</h2>{[['Ctrl + Shift + L','从选中节点连接子节点'],['Ctrl + Shift + M','更换选中节点的父节点'],['连线时靠近画布边缘','自动平移以寻找屏幕外节点'],['点击连线，再按 Delete','断开此连接，保留节点'],['Esc','取消连线'],['Tab','画布添加子节点；正文缩进列表'],['Shift + Tab','正文列表提升一级'],['Enter','画布添加同级节点；列表添加同级条目'],['Delete','删除节点和后代'],['Ctrl + Z','撤销'],['Ctrl + Shift + Z','重做'],['Ctrl + S','立即保存'],['Space + 拖动','平移画布'],['双击标题 / 卡片','编辑标题或正文'],['双击图片 / PDF','放大图片 / 顶部标签页阅读 PDF']].map(([key,value])=><div className="shortcut" key={key}><span>{value}</span><kbd>{key}</kbd></div>)}<button className="primary-button" onClick={()=>setHelp(false)}>知道了</button></section></div>}
     {state.error&&<div className="error-toast" role="alert"><AlertCircle size={19}/><span>{state.error}</span><button onClick={()=>patchState({error:''})}><X size={16}/></button></div>}
     {state.notice&&!state.notice.startsWith('image:')&&<div className="notice-toast"><Check size={17}/>{state.notice}</div>}
     {state.notice.startsWith('image:')&&<ImageViewer key={state.notice} url={state.notice.slice(6)} onClose={()=>patchState({notice:''})}/>}

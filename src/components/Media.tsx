@@ -1,7 +1,8 @@
 import { useCallback,useEffect,useRef,useState,useLayoutEffect } from 'react';
-import { Play, ImageOff, Film, ImagePlus } from 'lucide-react';
+import { Play, ImageOff, Film, ImagePlus, FileText } from 'lucide-react';
 import { assetUrl } from '../bridge';
-import { useAppValue,getState,patchState } from '../state';
+import { useAppValue,getState,patchState,addAsset } from '../state';
+import { enrichPdf } from '../media-import';
 import { createTaskPool } from '../domain/task-pool';
 import {createThumbnailCache,readThumbnail} from '../domain/thumbnail-resource';
 import {claimPlayback,ownsPlayback,releasePlayback} from '../domain/playback-session';
@@ -36,14 +37,15 @@ function useThumbnail(id?:string){
   },[id,storagePath]);
   return {...state,loading:!!id&&!state.src&&!state.failed};
 }
-export function ImageAsset({id,alt = '',onOpen}:{id:string;alt?:string;onOpen?:(url:string)=>void}) {
+export function ImageAsset({id,alt = '',onOpen,openOnSingleClick=true}:{id:string;alt?:string;onOpen?:(url:string)=>void;openOnSingleClick?:boolean}) {
   const asset=useAppValue(s=>s.library?.assets.find(a=>a.id===id));
   const aspectRatio=asset&&Number.isFinite(asset.width)&&Number.isFinite(asset.height)&&asset.width>0&&asset.height>0?`${asset.width} / ${asset.height}`:undefined;
   const {src,failed:loadFailed}=useThumbnail(id);const [failed,setFailed]=useState(false);
   useEffect(()=>setFailed(false),[id,src]);
   if(failed||loadFailed) return <span className="media-error"><ImageOff size={24}/> 图片暂时无法读取</span>;
   const preview=(event:React.MouseEvent)=>{event.stopPropagation();const nodeId=(event.currentTarget as HTMLElement).closest('[data-node-id]')?.getAttribute('data-node-id');if(nodeId)patchState({selectedId:nodeId});const origin=getState();assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){if(onOpen)onOpen(url);else patchState({notice:'image:'+url});}}).catch(()=>setFailed(true));};
-  return src ? <img className="asset-image" src={src} alt={alt} title="点击放大 · 滚轮缩放 · 左键拖动" style={{aspectRatio}} onError={()=>setFailed(true)} onClick={preview} onDoubleClick={preview}/> : <span className="media-placeholder" style={aspectRatio?{aspectRatio,minHeight:0}:undefined}/>;
+  const hint=openOnSingleClick?'点击放大 · 滚轮缩放 · 左键拖动':'单击选中 · 双击放大查看';
+  return src ? <img className="asset-image" src={src} alt={alt} draggable={openOnSingleClick} title={hint} style={{aspectRatio}} onError={()=>setFailed(true)} onClick={openOnSingleClick?preview:undefined} onDoubleClick={preview}/> : <span className="media-placeholder" style={aspectRatio?{aspectRatio,minHeight:0}:undefined}/>;
 }
 export function openImagePreview(id:string){
   const origin=getState();
@@ -89,3 +91,25 @@ export function VideoAsset({id,poster,editable,onAdd}:{id?:string;poster?:string
     onError={event=>{if(event.currentTarget.getAttribute('src')){setFailed(true);stopPlayback();}}} onDoubleClick={event=>event.stopPropagation()} aria-label="本地视频播放器" tabIndex={editable?0:-1}/>;
 }
 export function EmptyImage({onAdd}:{onAdd:()=>void}) {return <button className="image-empty nodrag" onClick={onAdd}><ImagePlus size={30}/><span>添加本地图片</span></button>;}
+export function PdfAsset({id,onOpen,onAdd}:{id?:string;onOpen:()=>void;onAdd:()=>void}) {
+  const asset=useAppValue(s=>id?s.library?.assets.find(a=>a.id===id):undefined);
+  const hasThumb=!!asset?.thumbnailPath;
+  const cover=useThumbnail(id&&hasThumb?id:undefined);
+  const [enriching,setEnriching]=useState(false);
+  const attempted=useRef<string>('');
+  useEffect(()=>{
+    if(!id||!asset||hasThumb||attempted.current===id)return;
+    attempted.current=id;
+    const controller=new AbortController();
+    setEnriching(true);
+    void enrichPdf(asset,controller.signal).then(updated=>{if(!controller.signal.aborted)addAsset(updated);}).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setEnriching(false);});
+    return()=>controller.abort();
+  },[id,asset,hasThumb]);
+  if(!id) return <button className="pdf-empty nodrag" onClick={onAdd} aria-label="添加本地 PDF"><FileText size={30}/><strong>PDF 论文 / 文档</strong><span>选择或拖入本地 PDF</span></button>;
+  const aspectRatio=asset&&Number.isFinite(asset.width)&&Number.isFinite(asset.height)&&asset.width>0&&asset.height>0?`${asset.width} / ${asset.height}`:'1 / 1.38';
+  return <div className="pdf-card-preview" title="单击选中 · 双击在顶部导航栏打开 PDF 阅读" onDoubleClick={event=>{event.stopPropagation();onOpen();}}>
+    {cover.src?<img className="pdf-cover-image" src={cover.src} alt={asset?.name??'PDF 首页预览'} draggable={false} style={{aspectRatio}}/>:
+      <div className="pdf-cover-fallback" style={{aspectRatio}} data-media-loading={(cover.loading||enriching)||undefined}><FileText size={38}/><span>{asset?.name??'PDF 文档'}</span></div>}
+    <div className="pdf-card-badge"><span><FileText size={13}/>PDF{asset?.pageCount?` · ${asset.pageCount} 页`:''}</span><small>双击打开阅读</small></div>
+  </div>;
+}

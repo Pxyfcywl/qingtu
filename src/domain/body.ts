@@ -1,5 +1,5 @@
 import type { RichNode } from './types';
-const allowed=new Set(['doc','paragraph','text','heading','bulletList','orderedList','listItem','blockquote','codeBlock','hardBreak','horizontalRule','columns','column','mathBlock','mathInline','assetImage','video','table','tableRow','tableCell','tableHeader']);
+const allowed=new Set(['doc','paragraph','text','heading','bulletList','orderedList','listItem','taskList','taskItem','callout','blockquote','codeBlock','hardBreak','horizontalRule','columns','column','mathBlock','mathInline','assetImage','video','table','tableRow','tableCell','tableHeader']);
 export function validateBody(root:RichNode) {
   let blocks=0,characters=0;
   const walk=(node:RichNode,depth:number,insideColumns:boolean)=>{
@@ -7,6 +7,12 @@ export function validateBody(root:RichNode) {
     if(node.type!=='text')blocks++;
     characters+=(node.text??'').length+String(node.attrs?.latex??'').length;
     if(blocks>200||characters>20000)throw new Error('正文超过 200 个块或 20000 字符，请拆分卡片');
+    if(node.type==='taskList'&&(!node.content?.length||node.content.some(n=>n.type!=='taskItem')))throw new Error('待办列表项结构无效');
+    if(node.type==='taskItem'&&node.attrs?.checked!==undefined&&typeof node.attrs.checked!=='boolean')throw new Error('待办勾选状态无效');
+    if(node.type==='callout'){
+      if(!['note','tip','important','warning','caution'].includes(String(node.attrs?.kind)))throw new Error('提示块类型无效');
+      if(!node.content?.length)throw new Error('提示块内容无效');
+    }
     if(node.type==='columns') {
       if(insideColumns)throw new Error('双栏不支持嵌套');
       if(node.content?.length!==2||node.content.some(n=>n.type!=='column'))throw new Error('双栏必须包含两栏');

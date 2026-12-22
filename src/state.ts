@@ -147,6 +147,39 @@ export function addAsset(asset: Asset) {
   const library=snapshot.library;
   if(library) patchState({library:{...library,assets:[...library.assets.filter(a=>a.id!==asset.id),asset]}});
 }
+export function collectValueAssetIds(value: unknown, out = new Set<string>()): Set<string> {
+  if (!value || typeof value !== 'object') return out;
+  if (Array.isArray(value)) { value.forEach(item => collectValueAssetIds(item, out)); return out; }
+  const rec = value as Record<string, unknown>;
+  if (typeof rec.assetId === 'string' && rec.assetId && !rec.assetId.startsWith('builtin:')) out.add(rec.assetId);
+  Object.values(rec).forEach(item => collectValueAssetIds(item, out));
+  return out;
+}
+export function prunePurgedAssetsFromState(purgedIds: string[]) {
+  if (!purgedIds.length) return;
+  const purged = new Set(purgedIds);
+  const touchesPurged = (doc: MindDocument) => {
+    for (const id of collectValueAssetIds(doc.nodes)) if (purged.has(id)) return true;
+    return false;
+  };
+  for (let i = undo.length - 1; i >= 0; i--) {
+    if (touchesPurged(undo[i])) {
+      undo.splice(i, 1);
+      historyBytes -= undoWeights.splice(i, 1)[0] ?? 0;
+    }
+  }
+  for (let i = redo.length - 1; i >= 0; i--) {
+    if (touchesPurged(redo[i])) redo.splice(i, 1);
+  }
+  if (historyBytes < 0) historyBytes = 0;
+  lastGroup = '';
+  const library = snapshot.library;
+  patchState({
+    canUndo: undo.length > 0,
+    canRedo: redo.length > 0,
+    ...(library ? { library: { ...library, assets: library.assets.filter(a => !purged.has(a.id)) } } : {}),
+  });
+}
 export function undoCommand() {
   try{commitDrafts();}catch(error){showError(error);return;}
   if(!snapshot.doc||!undo.length) return;

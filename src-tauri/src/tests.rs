@@ -104,7 +104,7 @@ fn invalid_clipboard_images_do_not_create_assets() {
 #[test]
 fn default_node_kind_survives_reopen_and_migration_without_changing_documents() {
     let mut t=TestLibrary::new();let doc=document();t.store.save(patch(&doc,0,"preference")).unwrap();let original=t.store.load("document-1").unwrap();
-    for kind in ["text","card","image","video"] {t.store.set_default_node_kind(Some(kind.into())).unwrap();assert_eq!(t.store.info().unwrap()["defaultNodeKind"],kind);}
+    for kind in ["text","card","image","video","pdf"] {t.store.set_default_node_kind(Some(kind.into())).unwrap();assert_eq!(t.store.info().unwrap()["defaultNodeKind"],kind);}
     t.store.set_default_node_kind(Some("card".into())).unwrap();
     let reopened=Store::new(t.base.join("settings.json")).unwrap();assert_eq!(reopened.info().unwrap()["defaultNodeKind"],"card");drop(reopened);
     t.store.migrate(&t.base.join("moved")).unwrap();assert_eq!(t.store.info().unwrap()["defaultNodeKind"],"card");
@@ -243,4 +243,147 @@ fn detailed_transparent_thumbnails_stay_within_size_and_dimension_limits(){
     let source=image::DynamicImage::ImageRgba8(pixels);let bytes=crate::assets::thumbnail_bytes(&source).unwrap();
     assert!(bytes.len()<=200*1024);let decoded=image::load_from_memory(&bytes).unwrap();assert!(decoded.width()<=512&&decoded.height()<=512);
     assert!(decoded.to_rgba8().pixels().any(|p|p[3]<255));
+}
+
+#[test]
+fn pdf_assets_metadata_and_pdf_nodes_survive_save_and_project_roundtrip() {
+    let mut t=TestLibrary::new();
+    let sample_pdf=b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+    let asset=t.store.import_pdf_bytes(sample_pdf,"Attention Is All You Need.pdf").unwrap();
+    let duplicate=t.store.import_pdf_bytes(sample_pdf,"Attention Is All You Need.pdf").unwrap();
+    assert_eq!(asset["id"],duplicate["id"]);
+    assert_eq!(asset["mime"],"application/pdf");
+    assert_eq!(asset["name"],"Attention Is All You Need.pdf");
+    assert!(t.store.import_pdf_bytes(b"not a pdf","bad.pdf").is_err());
+
+    let poster:Vec<u8>=include_bytes!("../../public/demo/triangle.png").to_vec();
+    let enriched=t.store.set_asset_metadata(asset["id"].as_str().unwrap(),json!({
+        "width":612,"height":792,"pageCount":15,"posterBytes":poster
+    })).unwrap();
+    assert_eq!(enriched["pageCount"],15);
+    assert!(enriched["thumbnailPath"].as_str().unwrap().starts_with("thumbs/"));
+    crate::assets::validate_asset(&enriched).unwrap();
+
+    let mut doc=document();
+    let mut pdf_node=doc["nodes"]["root"].clone();
+    pdf_node["id"]=json!("paper-1");
+    pdf_node["kind"]=json!("pdf");
+    pdf_node["parentId"]=json!("root");
+    pdf_node["title"]=json!("Attention Is All You Need");
+    pdf_node["assetId"]=asset["id"].clone();
+    doc["nodes"]["root"]["childIds"]=json!(["paper-1"]);
+    doc["nodes"]["paper-1"]=pdf_node;
+
+    t.store.save(patch(&doc,0,"save-pdf")).unwrap();
+    let project=t.base.join("papers.qmap");
+    t.store.export_project("document-1",&project).unwrap();
+
+    let mut other=TestLibrary::new();
+    let imported=other.store.import_project(&project).unwrap();
+    assert_eq!(imported["nodes"]["paper-1"]["kind"],"pdf");
+    assert_eq!(imported["nodes"]["paper-1"]["title"],"Attention Is All You Need");
+    assert_eq!(other.store.info().unwrap()["assets"][0]["pageCount"],15);
+}
+
+#[test]
+fn purging_unused_assets_removes_unreferenced_disk_files_and_preserves_shared_ones() {
+    let mut t=TestLibrary::new();
+    let png_a=t.store.import_image_bytes(include_bytes!("../../public/demo/triangle.png"),"a.png").unwrap();
+    let png_shared=t.store.import_image_bytes(include_bytes!("../../public/demo/geometry.png"),"shared.png").unwrap();
+    let pdf_b=t.store.import_pdf_bytes(b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n","paper.pdf").unwrap();
+    let poster:Vec<u8>=include_bytes!("../../public/demo/triangle.png").to_vec();
+    let pdf_b=t.store.set_asset_metadata(pdf_b["id"].as_str().unwrap(),json!({"width":600,"height":800,"pageCount":8,"posterBytes":poster})).unwrap();
+
+    let mut doc1=document();
+    doc1["nodes"]["root"]["kind"]=json!("card");
+    doc1["nodes"]["root"]["body"]=json!({"type":"doc","content":[
+        {"type":"assetImage","attrs":{"assetId":png_a["id"]}},
+        {"type":"assetImage","attrs":{"assetId":png_shared["id"]}}
+    ]});
+    let mut pdf_child=document()["nodes"]["root"].clone();
+    pdf_child["id"]=json!("pdf-1");pdf_child["kind"]=json!("pdf");pdf_child["parentId"]=json!("root");pdf_child["assetId"]=pdf_b["id"].clone();
+    doc1["nodes"]["root"]["childIds"]=json!(["pdf-1"]);
+    doc1["nodes"]["pdf-1"]=pdf_child;
+    t.store.save(patch(&doc1,0,"doc1-init")).unwrap();
+
+    let mut doc2=document();
+    doc2["id"]=json!("document-2");
+    doc2["nodes"]["root"]["kind"]=json!("image");
+    doc2["nodes"]["root"]["assetId"]=png_shared["id"].clone();
+    t.store.save(patch(&doc2,0,"doc2-init")).unwrap();
+
+    assert_eq!(t.store.unused_assets_summary().unwrap()["unusedCount"],0);
+
+    // Simulate deleting card images + pdf child in doc1
+    doc1["nodes"]["root"]["body"]=json!({"type":"doc","content":[{"type":"paragraph"}]});
+    doc1["nodes"]["root"]["childIds"]=json!([]);
+    doc1["nodes"].as_object_mut().unwrap().remove("pdf-1");
+    let update=json!({"document":doc1,"upserts":[doc1["nodes"]["root"]],"removedIds":["pdf-1"],"baseRevision":1,"commandId":"doc1-del"});
+    t.store.save(update).unwrap();
+
+    let summary=t.store.unused_assets_summary().unwrap();
+    assert_eq!(summary["unusedCount"],2);
+
+    let purged=t.store.purge_unused_assets(Some(vec![
+        png_a["id"].as_str().unwrap().into(),
+        pdf_b["id"].as_str().unwrap().into(),
+        png_shared["id"].as_str().unwrap().into(),
+    ])).unwrap();
+    assert_eq!(purged["purgedCount"],2);
+    assert!(purged["freedBytes"].as_u64().unwrap()>0);
+
+    let root=t.store.root().unwrap().to_path_buf();
+    assert!(!root.join(png_a["relativePath"].as_str().unwrap()).exists());
+    assert!(!root.join(png_a["thumbnailPath"].as_str().unwrap()).exists());
+    assert!(!root.join(pdf_b["relativePath"].as_str().unwrap()).exists());
+    assert!(!root.join(pdf_b["thumbnailPath"].as_str().unwrap()).exists());
+    // Shared asset in document-2 must still exist on disk!
+    assert!(root.join(png_shared["relativePath"].as_str().unwrap()).is_file());
+    assert!(root.join(png_shared["thumbnailPath"].as_str().unwrap()).is_file());
+
+    // Deleting document-2 (the last reference to png_shared) automatically removes png_shared from disk
+    t.store.delete_document("document-2").unwrap();
+    assert!(!root.join(png_shared["relativePath"].as_str().unwrap()).exists());
+    assert!(!root.join(png_shared["thumbnailPath"].as_str().unwrap()).exists());
+    assert_eq!(t.store.unused_assets_summary().unwrap()["totalCount"],0);
+}
+
+#[test]
+fn typora_task_lists_callouts_and_marks_survive_save_and_project_roundtrip() {
+    let mut t=TestLibrary::new();
+    let mut doc=document();
+    doc["nodes"]["root"]["kind"]=json!("card");
+    doc["nodes"]["root"]["body"]=json!({
+        "type":"doc",
+        "content":[
+            {
+                "type":"taskList",
+                "content":[
+                    {"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"阅读论文","marks":[{"type":"highlight"}]}]}]},
+                    {"type":"taskItem","attrs":{"checked":true},"content":[{"type":"paragraph","content":[{"type":"text","text":"核对公式","marks":[{"type":"underline"}]}]}]}
+                ]
+            },
+            {
+                "type":"callout",
+                "attrs":{"kind":"important","title":"关键结论"},
+                "content":[{"type":"paragraph","content":[{"type":"text","text":"x"},{"type":"text","text":"2","marks":[{"type":"superscript"}]}]}]
+            }
+        ]
+    });
+    t.store.save(patch(&doc,0,"typora-save")).unwrap();
+    let loaded=t.store.load("document-1").unwrap();
+    assert_eq!(loaded["nodes"]["root"]["body"],doc["nodes"]["root"]["body"]);
+
+    let project=t.base.join("typora.qmap");
+    t.store.export_project("document-1",&project).unwrap();
+    let mut other=TestLibrary::new();
+    assert_eq!(other.store.import_project(&project).unwrap()["nodes"]["root"]["body"],doc["nodes"]["root"]["body"]);
+
+    let mut invalid_callout=doc.clone();
+    invalid_callout["nodes"]["root"]["body"]["content"][1]["attrs"]["kind"]=json!("script");
+    assert!(validate(&invalid_callout).is_err());
+
+    let mut invalid_task=doc.clone();
+    invalid_task["nodes"]["root"]["body"]["content"][0]["content"][0]["attrs"]["checked"]=json!("yes");
+    assert!(validate(&invalid_task).is_err());
 }

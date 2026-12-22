@@ -161,7 +161,7 @@ impl Store {
         Ok(())
     }
     pub fn set_default_node_kind(&mut self,kind:Option<String>)->Result<Value> {
-        if kind.as_deref().is_some_and(|value|!matches!(value,"text"|"card"|"image"|"video")){return Err("默认节点类型无效".into());}
+        if kind.as_deref().is_some_and(|value|!matches!(value,"text"|"card"|"image"|"video"|"pdf")){return Err("默认节点类型无效".into());}
         let mut next=self.settings.clone().ok_or("请先选择资料库存储位置")?;
         next.default_node_kind=kind;
         atomic_write(&self.config_path,&serde_json::to_vec_pretty(&next).map_err(err)?)?;
@@ -196,7 +196,7 @@ pub fn validate(doc: &Value) -> Result<()> {
         if depth>100 || !seen.insert(id.clone()) { return Err("树深度超限或存在循环".into()); }
         let n=nodes.get(&id).ok_or("节点缺失")?;
         if n["id"].as_str()!=Some(&id) { return Err("节点 ID 不一致".into()); }
-        if !matches!(n["kind"].as_str(),Some("text"|"card"|"image"|"video")) { return Err("节点类型无效".into()); }
+        if !matches!(n["kind"].as_str(),Some("text"|"card"|"image"|"video"|"pdf")) { return Err("节点类型无效".into()); }
         if n["title"].as_str().filter(|s|s.chars().count()<=20000).is_none() {return Err("节点标题过长或无效".into());}
         if n["kind"]=="card" {validate_body(&n["body"],0,false,&mut 0,&mut 0)?;}
         for key in ["x","y"] { if !n["position"][key].as_f64().map(|x|x.is_finite()).unwrap_or(false) { return Err("节点位置无效".into()); } }
@@ -234,11 +234,24 @@ pub fn validate(doc: &Value) -> Result<()> {
 fn validate_body(node:&Value,depth:usize,in_columns:bool,blocks:&mut usize,chars:&mut usize)->Result<()> {
     if depth>24 {return Err("正文层级过深".into());}
     let kind=node["type"].as_str().ok_or("正文块类型缺失")?;
-    if !matches!(kind,"doc"|"paragraph"|"text"|"heading"|"bulletList"|"orderedList"|"listItem"|"blockquote"|"codeBlock"|"hardBreak"|"horizontalRule"|"columns"|"column"|"mathBlock"|"mathInline"|"assetImage"|"video"|"table"|"tableRow"|"tableCell"|"tableHeader") {return Err("正文包含未知内容类型".into());}
+    if !matches!(kind,"doc"|"paragraph"|"text"|"heading"|"bulletList"|"orderedList"|"listItem"|"taskList"|"taskItem"|"callout"|"blockquote"|"codeBlock"|"hardBreak"|"horizontalRule"|"columns"|"column"|"mathBlock"|"mathInline"|"assetImage"|"video"|"table"|"tableRow"|"tableCell"|"tableHeader") {return Err("正文包含未知内容类型".into());}
     if kind!="text" { *blocks+=1; }
     *chars+=node["text"].as_str().map(|s|s.chars().count()).unwrap_or(0);
     *chars+=node["attrs"]["latex"].as_str().map(|s|s.chars().count()).unwrap_or(0);
     if *blocks>200||*chars>20000 {return Err("正文超过 200 个块或 20000 字符，请拆分卡片".into());}
+    if kind=="taskList" {
+        let children=node["content"].as_array().filter(|items|!items.is_empty()).ok_or("待办列表内容无效")?;
+        if children.iter().any(|c|c["type"]!="taskItem") {return Err("待办列表项结构无效".into());}
+    }
+    if kind=="taskItem" {
+        if let Some(checked)=node["attrs"].get("checked") {
+            if !checked.is_boolean() {return Err("待办勾选状态无效".into());}
+        }
+    }
+    if kind=="callout" {
+        if !matches!(node["attrs"]["kind"].as_str(),Some("note"|"tip"|"important"|"warning"|"caution")) {return Err("提示块类型无效".into());}
+        if node["content"].as_array().filter(|items|!items.is_empty()).is_none() {return Err("提示块内容无效".into());}
+    }
     if kind=="columns" {
         if in_columns {return Err("不支持嵌套双栏".into());}
         let children=node["content"].as_array().ok_or("双栏内容无效")?;

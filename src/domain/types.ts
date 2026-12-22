@@ -1,4 +1,4 @@
-export type NodeKind = 'text' | 'card' | 'image' | 'video';
+export type NodeKind = 'text' | 'card' | 'image' | 'video' | 'pdf';
 export type Side = 'left' | 'right';
 export interface RichNode {
   type: string;
@@ -45,6 +45,7 @@ export interface Asset {
   relativePath: string;
   thumbnailPath?: string;
   duration?: number;
+  pageCount?: number;
   name: string;
 }
 export interface LibraryInfo {

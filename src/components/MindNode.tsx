@@ -1,11 +1,12 @@
 import { lazy,Suspense,memo,useRef,useEffect,useLayoutEffect,useState } from 'react';
 import { Handle,Position,NodeResizer,type NodeProps,type Node } from '@xyflow/react';
-import { ChevronDown,ChevronUp,GraduationCap,BookOpen,Triangle,Plus,Image as ImageIcon,Film,Sigma,List,Maximize } from 'lucide-react';
+import { ChevronDown,ChevronUp,GraduationCap,BookOpen,Triangle,Plus,Image as ImageIcon,Film,Sigma,List,Maximize,FileText } from 'lucide-react';
 import type { MindNode as Item } from '../domain/types';
 import { editDocument,getState,patchState,useAppValue,showError } from '../state';
-import { registerDraft,commitDrafts,recordBodyEditPoint,openMarkdownCard } from '../editing';
-import { RichContent } from './RichContent';
-import { EmptyImage,ImageAsset,VideoAsset } from './Media';
+import { registerDraft,commitDrafts,recordBodyEditPoint,openMarkdownCard,openPdfNode } from '../editing';
+import { RichContent,toggleBodyTaskAtPath } from './RichContent';
+import { EmptyImage,ImageAsset,PdfAsset,VideoAsset,openImagePreview } from './Media';
+import { cleanAssetTitle } from '../media-import';
 import {beginChildConnection} from './ParentConnector';
 const BodyEditor=lazy(()=>import('./Editor'));
 export type FlowNode = Node<{item:Item;root:boolean;direction:'left'|'right';count:number;onMedia:(id:string)=>void},'mind'>;
@@ -43,11 +44,13 @@ export const MindNode=memo(function MindNode({data,selected}:NodeProps<FlowNode>
     editDocument(doc=>{doc.nodes[item.id].childrenCollapsed=!item.childrenCollapsed;});
   };
   const beginBodyEditing=(point?:{x:number;y:number})=>{try{commitDrafts();const pane=bodyRef.current;setEditingHeight(pane?.offsetHeight??0);setLoadingHeight(pane?.scrollHeight??0);setEditingScroll(pane?.scrollTop??0);if(point)recordBodyEditPoint(item.id,point);patchState({selectedId:item.id,editingId:item.id,titleEditing:null});}catch(error){showError(error);}};
-  const label=<>{root?<GraduationCap size={30}/>:item.kind==='card'?<Triangle size={21}/>:item.parentId===getState().doc?.rootId?<BookOpen size={19}/>:null}
-    {titleEditing?<input ref={input} className="node-title-input nodrag nopan" aria-label="节点标题" value={title} onChange={e=>{titleDraft.current=e.target.value;setTitle(e.target.value);if(!composing.current)persistTitle(e.target.value);}} onCompositionStart={()=>composing.current=true} onCompositionEnd={e=>{composing.current=false;titleDraft.current=e.currentTarget.value;setTitle(e.currentTarget.value);persistTitle(e.currentTarget.value);}}
-      onBlur={commitTitle} onKeyDown={e=>{if(!((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'))e.stopPropagation();if(e.key==='Enter'&&!e.nativeEvent.isComposing)commitTitle();if(e.key==='Escape'&&!e.nativeEvent.isComposing){persistTitle(titleDraft.current);patchState({titleEditing:null});}}}/>:<span className="node-label" onDoubleClick={e=>{e.stopPropagation();try{commitDrafts();patchState({titleEditing:item.id,editingId:null});}catch(error){showError(error);}}}>{item.title||'未命名'}</span>}</>;
+  const fallbackTitle=item.kind==='image'?(item.altText?cleanAssetTitle(item.altText,'图片'):'图片'):item.kind==='pdf'?(item.altText?cleanAssetTitle(item.altText,'PDF 文档'):'PDF 文档'):'未命名';
+  const headerIcon=root?<GraduationCap size={30}/>:item.kind==='card'?<Triangle size={21}/>:item.kind==='image'?<ImageIcon size={19}/>:item.kind==='pdf'?<FileText size={19}/>:item.parentId===getState().doc?.rootId?<BookOpen size={19}/>:null;
+  const label=<>{headerIcon}
+    {titleEditing?<input ref={input} className="node-title-input nodrag nopan" aria-label="节点标题" placeholder={fallbackTitle} value={title} onChange={e=>{titleDraft.current=e.target.value;setTitle(e.target.value);if(!composing.current)persistTitle(e.target.value);}} onCompositionStart={()=>composing.current=true} onCompositionEnd={e=>{composing.current=false;titleDraft.current=e.currentTarget.value;setTitle(e.currentTarget.value);persistTitle(e.currentTarget.value);}}
+      onBlur={commitTitle} onKeyDown={e=>{if(!((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'))e.stopPropagation();if(e.key==='Enter'&&!e.nativeEvent.isComposing)commitTitle();if(e.key==='Escape'&&!e.nativeEvent.isComposing){persistTitle(titleDraft.current);patchState({titleEditing:null});}}}/>:<span className="node-label" onDoubleClick={e=>{e.stopPropagation();try{commitDrafts();patchState({titleEditing:item.id,editingId:null});}catch(error){showError(error);}}}>{item.title||fallbackTitle}</span>}</>;
   return <article className={`mind-node node-${item.kind} color-${item.color} ${root?'root-node':''} ${selected?'is-selected':''} ${editing?'is-editing':''}`}
-    style={{width:item.kind==='card'?item.preferredWidth??432:item.kind==='text'?undefined:item.preferredWidth??280}} data-node-id={item.id}
+    style={{width:item.kind==='card'?item.preferredWidth??432:item.kind==='pdf'?item.preferredWidth??300:item.kind==='text'?undefined:item.preferredWidth??280}} data-node-id={item.id}
     onKeyDown={event=>{if(!event.ctrlKey&&!event.metaKey&&(event.target as HTMLElement).closest('button,a,input,select,textarea,video,audio,[contenteditable="true"]'))event.stopPropagation();}}>
     {item.kind!=='text'&&<NodeResizer isVisible={!!selected&&!editing} minWidth={item.kind==='card'?240:160} maxWidth={640} minHeight={item.contentCollapsed?56:120}
       shouldResize={(_,params)=>params.width>=160} onResizeEnd={(_,params)=>editDocument(doc=>{doc.nodes[item.id].preferredWidth=params.width;})}/>} 
@@ -60,11 +63,18 @@ export const MindNode=memo(function MindNode({data,selected}:NodeProps<FlowNode>
     {item.kind==='card'&&<>
       <header className="card-header drag-handle">{label}<button className="card-fullpage-button nodrag" title="全页编辑卡片" aria-label="全页编辑卡片" onClick={event=>{event.stopPropagation();try{openMarkdownCard(item.id);}catch(error){showError(error);}}}><Maximize size={15}/></button><button className="body-toggle nodrag" onClick={event=>{event.stopPropagation();toggleBody();}} aria-label={item.contentCollapsed?'展开正文':'收起正文'} aria-expanded={!item.contentCollapsed} title="仅展开或收起卡片正文">{item.contentCollapsed?<ChevronDown size={19}/>:<ChevronUp size={19}/>}</button></header>
       {!item.contentCollapsed&&<div ref={bodyRef} className="card-body nodrag nowheel nopan" style={editing?{minHeight:`min(${editingHeight}px,clamp(220px,60vh,560px))`}:undefined} onScroll={event=>{if(!exporting)bodyScroll.current=event.currentTarget.scrollTop;}} onDoubleClick={event=>{event.stopPropagation();if(!editing)beginBodyEditing({x:event.clientX,y:event.clientY});}}>
-        {editing?<Suspense fallback={<div className="editor-loading" style={{minHeight:loadingHeight}}>正在打开编辑器…</div>}><BodyEditor id={item.id} body={item.body} scrollTop={editingScroll}/></Suspense>:<RichContent body={item.body}/>}
+        {editing?<Suspense fallback={<div className="editor-loading" style={{minHeight:loadingHeight}}>正在打开编辑器…</div>}><BodyEditor id={item.id} body={item.body} scrollTop={editingScroll}/></Suspense>:<RichContent body={item.body} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[item.id])toggleBodyTaskAtPath(doc.nodes[item.id].body,path,checked);})}/>}
         {!editing&&<footer className="card-insert-tools"><button title="编辑正文" aria-label="编辑卡片正文" onClick={event=>{event.stopPropagation();beginBodyEditing();}}><ImageIcon size={17}/><Film size={17}/><Sigma size={18}/><List size={18}/><span>双击编辑</span></button></footer>}
       </div>}
     </>}
-    {item.kind==='image'&&(item.assetId?<ImageAsset id={item.assetId} alt={item.altText??'图片节点'} onOpen={url=>patchState({notice:'image:'+url})}/>:<EmptyImage onAdd={()=>onMedia(item.id)}/>)}
+    {item.kind==='image'&&<>
+      <header className="card-header drag-handle">{label}{item.assetId&&<button className="card-fullpage-button nodrag" title="放大查看图片" aria-label="放大查看图片" onClick={event=>{event.stopPropagation();openImagePreview(item.assetId!);}}><Maximize size={15}/></button>}<button className="body-toggle nodrag" onClick={event=>{event.stopPropagation();toggleBody();}} aria-label={item.contentCollapsed?'展开图片':'收起图片'} aria-expanded={!item.contentCollapsed} title="仅展开或收起图片">{item.contentCollapsed?<ChevronDown size={19}/>:<ChevronUp size={19}/>}</button></header>
+      {!item.contentCollapsed&&<div className="media-card-body">{item.assetId?<ImageAsset id={item.assetId} alt={item.altText??(item.title||'图片节点')} openOnSingleClick={false} onOpen={url=>patchState({notice:'image:'+url})}/>:<EmptyImage onAdd={()=>onMedia(item.id)}/>}</div>}
+    </>}
+    {item.kind==='pdf'&&<>
+      <header className="card-header drag-handle">{label}{item.assetId&&<button className="card-fullpage-button nodrag" title="在标签页打开 PDF" aria-label="在标签页打开 PDF" onClick={event=>{event.stopPropagation();try{openPdfNode(item.id);}catch(error){showError(error);}}}><Maximize size={15}/></button>}<button className="body-toggle nodrag" onClick={event=>{event.stopPropagation();toggleBody();}} aria-label={item.contentCollapsed?'展开 PDF 预览':'收起 PDF 预览'} aria-expanded={!item.contentCollapsed} title="仅展开或收起 PDF 预览">{item.contentCollapsed?<ChevronDown size={19}/>:<ChevronUp size={19}/>}</button></header>
+      {!item.contentCollapsed&&<div className="media-card-body"><PdfAsset id={item.assetId} onOpen={()=>{try{openPdfNode(item.id);}catch(error){showError(error);}}} onAdd={()=>onMedia(item.id)}/></div>}
+    </>}
     {item.kind==='video'&&<VideoAsset id={item.assetId} onAdd={()=>onMedia(item.id)}/>}
     {count>0&&<button className={`branch-toggle nodrag side-${direction}`} onClick={event=>{event.stopPropagation();toggleChildren();}} aria-label={item.childrenCollapsed?`展开 ${count} 个后代`:'收起所有子分支'} aria-expanded={!item.childrenCollapsed} title={item.childrenCollapsed?`展开 ${count} 个隐藏后代`:'折叠所有后代节点'}>{item.childrenCollapsed?<span>+{count}</span>:<span className="minus-mark"/>}</button>}
     {selected&&!editing&&<button className={`quick-add nodrag side-${direction}`} aria-label="添加子节点" title="添加子节点 Tab" onClick={event=>{event.stopPropagation();window.dispatchEvent(new CustomEvent('qingtu-add-child',{detail:item.id}));}}><Plus size={14}/></button>}

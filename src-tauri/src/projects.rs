@@ -48,7 +48,7 @@ impl Store {
         crate::store::publish_file(&temporary,destination)
     }
     pub fn import_project(&mut self,path:&Path)->Result<Value> {
-        if fs::metadata(path).map_err(err)?.len()>220*1024*1024 {return Err("项目文件超过 220 MiB".into());}
+        if fs::metadata(path).map_err(err)?.len()>520*1024*1024 {return Err("项目文件超过 520 MiB".into());}
         let mut zip=ZipArchive::new(fs::File::open(path).map_err(err)?).map_err(err)?;
         if zip.len()>10000 {return Err("项目包含过多文件".into());}
         let root=self.root()?.to_path_buf();
@@ -63,10 +63,10 @@ impl Store {
                 let limit=if name.ends_with(".json") {10*1024*1024} else {100*1024*1024};
                 if entry.size()>limit {return Err("项目单个文件过大".into());}
                 total=total.checked_add(entry.size()).ok_or("项目大小无效")?;
-                if total>250*1024*1024 {return Err("项目解包超过 250 MiB".into());}
+                if total>550*1024*1024 {return Err("项目解包超过 550 MiB".into());}
                 let target=stage.join(&name);fs::create_dir_all(target.parent().unwrap()).map_err(err)?;
                 let mut f=fs::OpenOptions::new().create_new(true).write(true).open(target).map_err(err)?;
-                let permitted=limit.min(250*1024*1024-actual);
+                let permitted=limit.min(550*1024*1024-actual);
                 let copied=std::io::copy(&mut entry.by_ref().take(permitted+1),&mut f).map_err(err)?;
                 if copied>permitted||copied!=entry.size() {return Err("项目解包大小异常".into());}actual+=copied;f.sync_all().map_err(err)?;
             }
@@ -96,7 +96,7 @@ impl Store {
                 }
                 available.insert(hash);
             }
-            if media_total>200*1024*1024 {return Err("项目媒体超过 200 MiB".into());}
+            if media_total>500*1024*1024 {return Err("项目媒体超过 500 MiB".into());}
             let mut required=HashSet::new(); asset_ids(&doc,&mut required);
             if !required.is_subset(&available) {return Err("项目缺少引用素材".into());}
             for asset in assets {
