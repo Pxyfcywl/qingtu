@@ -113,16 +113,8 @@ impl Store {
         if final_path.exists() { if hash_file(&final_path)?!=hash{return Err("已有素材文件损坏，请先备份并恢复".into());}fs::remove_file(&temporary).map_err(err)?; }
         else { crate::store::publish_file(&temporary,&final_path)?; }
         crate::store::checkpoint("asset_after_publish");
-        let thumb=if !video&&!pdf {
-            let relative=format!("thumbs/{hash}.png");
-            let destination=root.join(&relative);
-            if !destination.exists()||fs::metadata(&destination).map_err(err)?.len()>200*1024 {
-                crate::store::atomic_write(&destination,&thumbnail_bytes(&image::open(&final_path).map_err(err)?)?)?;
-            }
-            Some(relative)
-        } else { None };
         let asset=json!({"id":hash,"sha256":hash,"mime":mime,"byteSize":copied,"width":width,"height":height,
-            "relativePath":relative,"thumbnailPath":thumb,"name":path.file_name().unwrap_or_default().to_string_lossy()});
+            "relativePath":relative,"thumbnailPath":Value::Null,"name":path.file_name().unwrap_or_default().to_string_lossy()});
         self.db()?.execute("INSERT INTO assets VALUES(?1,?2) ON CONFLICT(id) DO NOTHING",params![hash,asset.to_string()]).map_err(err)?;
         crate::store::checkpoint("asset_after_commit");
         Ok(asset)

@@ -6,7 +6,7 @@ export function validateBody(root:RichNode) {
     if(depth>24||!allowed.has(node.type))throw new Error('正文结构无效或层级过深');
     if(node.type!=='text')blocks++;
     characters+=(node.text??'').length+String(node.attrs?.latex??'').length;
-    if(blocks>200||characters>20000)throw new Error('正文超过 200 个块或 20000 字符，请拆分卡片');
+    if(blocks>500||characters>200000)throw new Error('正文超过 500 个块或 200000 字符，请拆分卡片');
     if(node.type==='taskList'&&(!node.content?.length||node.content.some(n=>n.type!=='taskItem')))throw new Error('待办列表项结构无效');
     if(node.type==='taskItem'&&node.attrs?.checked!==undefined&&typeof node.attrs.checked!=='boolean')throw new Error('待办勾选状态无效');
     if(node.type==='callout'){

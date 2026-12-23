@@ -86,7 +86,8 @@ fn clipboard_image_is_persisted_deduplicated_and_exported() {
     assert_eq!(asset["id"],duplicate["id"]);assert_eq!(asset["name"],"截图.png");
     crate::assets::validate_asset(&asset).unwrap();
     assert!(t.store.root().unwrap().join(asset["relativePath"].as_str().unwrap()).is_file());
-    assert!(t.store.root().unwrap().join(asset["thumbnailPath"].as_str().unwrap()).is_file());
+    assert!(asset["thumbnailPath"].is_null());
+    assert_eq!(t.store.asset_path(asset["id"].as_str().unwrap(),false).unwrap(),t.store.asset_path(asset["id"].as_str().unwrap(),true).unwrap());
     assert!(!fs::read_dir(t.store.root().unwrap().join("assets")).unwrap().any(|entry|entry.unwrap().file_name().to_string_lossy().starts_with(".clipboard-")));
     let mut doc=document();doc["nodes"]["root"]["body"]=json!({"type":"doc","content":[{"type":"assetImage","attrs":{"assetId":asset["id"]}}]});
     t.store.save(patch(&doc,0,"clipboard")).unwrap();let project=t.base.join("clipboard.qmap");t.store.export_project("document-1",&project).unwrap();
@@ -333,18 +334,17 @@ fn purging_unused_assets_removes_unreferenced_disk_files_and_preserves_shared_on
     assert!(purged["freedBytes"].as_u64().unwrap()>0);
 
     let root=t.store.root().unwrap().to_path_buf();
+    assert!(png_a["thumbnailPath"].is_null());
+    assert!(png_shared["thumbnailPath"].is_null());
     assert!(!root.join(png_a["relativePath"].as_str().unwrap()).exists());
-    assert!(!root.join(png_a["thumbnailPath"].as_str().unwrap()).exists());
     assert!(!root.join(pdf_b["relativePath"].as_str().unwrap()).exists());
     assert!(!root.join(pdf_b["thumbnailPath"].as_str().unwrap()).exists());
     // Shared asset in document-2 must still exist on disk!
     assert!(root.join(png_shared["relativePath"].as_str().unwrap()).is_file());
-    assert!(root.join(png_shared["thumbnailPath"].as_str().unwrap()).is_file());
 
     // Deleting document-2 (the last reference to png_shared) automatically removes png_shared from disk
     t.store.delete_document("document-2").unwrap();
     assert!(!root.join(png_shared["relativePath"].as_str().unwrap()).exists());
-    assert!(!root.join(png_shared["thumbnailPath"].as_str().unwrap()).exists());
     assert_eq!(t.store.unused_assets_summary().unwrap()["totalCount"],0);
 }
 
@@ -386,4 +386,32 @@ fn typora_task_lists_callouts_and_marks_survive_save_and_project_roundtrip() {
     let mut invalid_task=doc.clone();
     invalid_task["nodes"]["root"]["body"]["content"][0]["content"][0]["attrs"]["checked"]=json!("yes");
     assert!(validate(&invalid_task).is_err());
+}
+
+#[test]
+fn large_interactive_html_widget_cards_survive_save_and_project_roundtrip() {
+    let mut t=TestLibrary::new();
+    let mut doc=document();
+    let big_widget=format!("<!DOCTYPE html><html><head><style>{}</style></head><body><div id='app'>MTP</div><script>{}</script></body></html>",
+        ".slot{color:#fff;}".repeat(1200),
+        "const step = 1;\n".repeat(1200)
+    );
+    assert!(big_widget.chars().count()>35_000);
+    doc["nodes"]["root"]["kind"]=json!("card");
+    doc["nodes"]["root"]["body"]=json!({
+        "type":"doc",
+        "content":[
+            {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Gemini 交互式组件"}]},
+            {"type":"codeBlock","attrs":{"language":"html-widget"},"content":[{"type":"text","text":big_widget}]}
+        ]
+    });
+    t.store.save(patch(&doc,0,"html-widget-save")).unwrap();
+    let loaded=t.store.load("document-1").unwrap();
+    assert_eq!(loaded["nodes"]["root"]["body"],doc["nodes"]["root"]["body"]);
+
+    let project=t.base.join("widget-demo.qmap");
+    t.store.export_project("document-1",&project).unwrap();
+    let mut other=TestLibrary::new();
+    let imported=other.store.import_project(&project).unwrap();
+    assert_eq!(imported["nodes"]["root"]["body"],doc["nodes"]["root"]["body"]);
 }

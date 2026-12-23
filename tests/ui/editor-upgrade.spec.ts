@@ -19,10 +19,10 @@ for(const event of ['paste','drop'] as const)test(`正文直接${event==='paste'
   const editor=await edit(page);await videoFile(page,event,'[contenteditable=true]');const player=editor.locator('video');await expect(player).toBeVisible();await expect(page.locator('.busy-overlay')).toHaveCount(0);
   await player.evaluate((video:HTMLVideoElement)=>video.play());await expect.poll(()=>player.evaluate((video:HTMLVideoElement)=>video.videoWidth)).toBe(640);
   await editor.press('Escape');await page.keyboard.press('Control+s');await expect(page.locator('.save-indicator')).toContainText('已保存');await page.reload();
-  const card=page.locator('.node-card').filter({has:page.getByText('勾股定理',{exact:true})});await card.getByRole('button',{name:'播放视频',exact:true}).click();await expect.poll(()=>card.locator('video').evaluate((video:HTMLVideoElement)=>video.videoWidth)).toBe(640);await expect(page.getByRole('alert')).toHaveCount(0);
+  const card=page.locator('.node-card').filter({has:page.getByText('勾股定理',{exact:true})});await card.locator('[aria-label="播放视频"]').dblclick();await expect.poll(()=>card.locator('video').evaluate((video:HTMLVideoElement)=>video.videoWidth)).toBe(640);await expect(page.getByRole('alert')).toHaveCount(0);
 });
 test('画布可拖入视频创建节点，选中卡片可粘贴视频到正文',async({page})=>{
   await page.goto('/');await expect(page.locator('.root-node')).toBeVisible();await page.getByText('勾股定理',{exact:true}).click();const before=await page.locator('.node-video').count();await videoFile(page,'drop','.react-flow__pane');await expect(page.locator('.node-video')).toHaveCount(before+1);await expect(page.locator('.busy-overlay')).toHaveCount(0);
   const card=page.locator('.node-card').filter({has:page.getByText('勾股定理',{exact:true})});await card.locator('.card-header').click();const id=await card.getAttribute('data-node-id');
-  await page.evaluate(async id=>{const url='/src/state.ts';const {patchState}=await import(url);patchState({selectedId:id});},id);await videoFile(page,'paste','body');await expect(card.getByRole('button',{name:'播放视频',exact:true})).toHaveCount(1);await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.evaluate(async id=>{const url='/src/state.ts';const {patchState}=await import(url);patchState({selectedId:id});},id);await videoFile(page,'paste','body');await expect(card.locator('[aria-label="播放视频"]')).toHaveCount(1);await expect(page.getByRole('alert')).toHaveCount(0);
 });

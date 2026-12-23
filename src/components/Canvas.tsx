@@ -6,7 +6,7 @@ import ParentEdge from './ParentEdge';
 import { useApp,editDocument,patchState,getState,showError } from '../state';
 import { savePng } from '../bridge';
 import { visibleNodes,descendants } from '../domain/tree';
-import { estimateRenderSize,prepareLayout,type Positions,type Size } from '../domain/layout';
+import { estimateRenderSize,estimateSize,prepareLayout,reorderByVisualPosition,type Positions,type Size,type VisualRect } from '../domain/layout';
 import type { MindDocument } from '../domain/types';
 import { commitDrafts } from '../editing';
 import {startOperation,cancelOperations} from '../operations';
@@ -207,14 +207,25 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
     if(changed){if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>{timer.current=null;setMeasureTick(t=>t+1);},16);}
   },[]);
   useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
+  const collectVisualRects=useCallback((d:MindDocument,dragged?:FlowNode):Record<string,VisualRect>=>{
+    const live=new Map(flow.getNodes().map(n=>[n.id,n]));
+    const rects:Record<string,VisualRect>={};
+    for(const item of visibleNodes(d)){
+      const rendered=dragged?.id===item.id?dragged:live.get(item.id);
+      const pos=rendered?.position??(d.layoutMode==='free'?item.position:positions[item.id]??item.position);
+      const fallback=sizes.current[item.id]??estimateSize(item,item.id===d.rootId);
+      rects[item.id]={x:pos.x,y:pos.y,width:rendered?.measured?.width??fallback.width,height:rendered?.measured?.height??fallback.height};
+    }
+    return rects;
+  },[flow,positions]);
   useEffect(()=>{
     const handle=(event:Event)=>{
       const type=(event as CustomEvent).detail;
       if(type==='fit'&&fitCanvas(.18,1.25,.25)){anchor.current=null;viewportAdjusted.current=getState().doc?.id??'';}
       if(type==='in')void flow.zoomIn({duration:0});if(type==='out')void flow.zoomOut({duration:0});
-      if(type==='layout'){editDocument(d=>{d.layoutMode='auto';});setMeasureTick(n=>n+1);}
+      if(type==='layout'){editDocument(d=>{reorderByVisualPosition(d,collectVisualRects(d));d.layoutMode='auto';});setMeasureTick(n=>n+1);}
     };window.addEventListener('qingtu-canvas',handle);return()=>window.removeEventListener('qingtu-canvas',handle);
-  },[flow,fitCanvas]);
+  },[flow,fitCanvas,collectVisualRects]);
   useEffect(()=>{
     const handler=(event:Event)=>{const current=getState().doc;if(!current)return;const request={path:(event as CustomEvent<string>).detail,docId:current.id,operation:startOperation('png-export')};activeExport.current=request;setExportRequest(request);patchState({busy:'正在生成导图图片…'});};
     window.addEventListener('qingtu-export-png',handler);return()=>window.removeEventListener('qingtu-export-png',handler);
@@ -285,7 +296,7 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
     onNodeClick={(_,node)=>{setSelectedEdge(null);patchState({selectedId:node.id});}} onPaneClick={()=>{try{commitDrafts();anchor.current=null;setSelectedEdge(null);patchState({editingId:null,titleEditing:null});onPane();}catch(error){showError(error);}}}
     onNodeDragStart={()=>{setSelectedEdge(null);dragging.current=true;anchor.current=null;viewportAdjusted.current=doc.id;}}
     onNodeDragStop={(_,node)=>{dragging.current=false;
-      const current=flow.getNodes();editDocument(d=>{d.layoutMode='free';for(const n of current)if(d.nodes[n.id])d.nodes[n.id].position=n.id===node.id?node.position:n.position;});}}
+      const current=flow.getNodes();editDocument(d=>{d.layoutMode='free';for(const n of current)if(d.nodes[n.id])d.nodes[n.id].position=n.id===node.id?node.position:n.position;reorderByVisualPosition(d,collectVisualRects(d,node));});}}
     onMoveStart={event=>{if(event){viewportAdjusted.current=doc.id;anchor.current=null;}}}
     onMoveEnd={(_,viewport)=>{if(!compensatingViewport.current)anchor.current=null;if(getState().doc)editDocument(d=>{d.viewport=viewport;},{history:false});}}
     aria-label="思维导图画布">

@@ -1,7 +1,7 @@
 import { useEditor,EditorContent } from '@tiptap/react';
 import { Node,mergeAttributes,type Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import { Bold,Italic,Underline as UnderlineIcon,Strikethrough,Highlighter,Code,List,ListOrdered,ListTodo,Quote,Info,Minus,Columns2,Sigma,ImagePlus,Film,Link,Check,Code2,Table2,Maximize,AlignLeft,AlignCenter,AlignRight } from 'lucide-react';
+import { Bold,Italic,Underline as UnderlineIcon,Strikethrough,Highlighter,Code,List,ListOrdered,ListTodo,Quote,Info,Minus,Columns2,Sigma,ImagePlus,Film,Link,Check,Code2,Sparkles,Table2,Maximize,AlignLeft,AlignCenter,AlignRight } from 'lucide-react';
 import { useEffect,useRef,useState } from 'react';
 import {TableKit} from '@tiptap/extension-table';
 import {DiagramCodeBlock} from './DiagramCodeBlock';
@@ -20,7 +20,7 @@ import {startOperation} from '../operations';
 import {importLocalMedia,importMediaFile,mediaFileKind} from '../media-import';
 import {math,MathClipboard} from './MathExtension';
 import {Video} from './VideoExtension';
-import {AllSelection,TextSelection} from '@tiptap/pm/state';
+import {AllSelection,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import '../styles-editor.css';
 import {revealEditorCaret} from './editor-scroll';
 import {ListNumbers} from './ListNumbers';
@@ -34,14 +34,33 @@ const Columns=Node.create({name:'columns',group:'block',content:'column{2}',isol
   addProseMirrorPlugins(){return [new Plugin({filterTransaction(transaction){if(!transaction.docChanged)return true;try{validateBody(transaction.doc.toJSON());return true;}catch(error){queueMicrotask(()=>showError(error));return false;}}})];}});
 const Column=Node.create({name:'column',content:'block+',isolating:true,
   parseHTML(){return [{tag:'div[data-column]'}];},renderHTML(){return ['div',{'data-column':'','class':'rich-column'},0];}});
-const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,
+const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,selectable:true,draggable:false,
   addAttributes(){return {assetId:{default:'',parseHTML:element=>element.getAttribute('data-asset-id')},alt:{default:'',parseHTML:element=>element.getAttribute('data-alt')??''}};},
   parseHTML(){return [{tag:'div[data-asset-image]'}];},
   renderHTML({HTMLAttributes}){return ['div',{'data-asset-image':'','data-asset-id':HTMLAttributes.assetId,'data-alt':HTMLAttributes.alt,class:'editor-asset'},'图片'];},
-  addNodeView(){return ({node})=>{const dom=document.createElement('figure');dom.className='editor-asset';const img=document.createElement('img');img.alt=String(node.attrs.alt);dom.append(img);let live=true;
-    img.title='点击放大图片';img.onclick=img.ondblclick=event=>{event.preventDefault();event.stopPropagation();openImagePreview(String(node.attrs.assetId));};
-    assetUrl(String(node.attrs.assetId),true).then(src=>{if(live)img.src=src;}).catch(()=>{dom.textContent='图片暂不可用';});
-    return {dom,destroy(){live=false;}};};}});
+  addNodeView(){return ({node,getPos,editor})=>{const dom=document.createElement('figure');dom.className='editor-asset';dom.contentEditable='false';
+    const img=document.createElement('img');const assetId=String(node.attrs.assetId);img.alt=String(node.attrs.alt);img.draggable=false;
+    const meta=getState().library?.assets.find(a=>a.id===assetId);
+    if(meta&&Number.isFinite(meta.width)&&Number.isFinite(meta.height)&&meta.width>0&&meta.height>0)img.style.aspectRatio=`${meta.width} / ${meta.height}`;
+    dom.append(img);let live=true;
+    img.title='单击选中（按 Delete / Backspace 删除） · 双击放大查看';
+    dom.onclick=event=>{
+      event.preventDefault();event.stopPropagation();
+      const pos=typeof getPos==='function'?getPos():undefined;
+      if(typeof pos==='number'&&!editor.isDestroyed){
+        editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc,pos)));
+        editor.view.focus();
+      }
+    };
+    dom.ondblclick=event=>{event.preventDefault();event.stopPropagation();openImagePreview(assetId);};
+    assetUrl(assetId,false).then(src=>{if(live)img.src=src;}).catch(()=>{dom.textContent='图片暂不可用';});
+    return {
+      dom,
+      selectNode(){dom.classList.add('ProseMirror-selectednode');},
+      deselectNode(){dom.classList.remove('ProseMirror-selectednode');},
+      stopEvent(event){return /^(mousedown|mouseup|click|dblclick|pointerdown|pointerup|dragstart)$/.test(event.type);},
+      destroy(){live=false;},
+    };};}});
 
 export const bodyExtensions=()=>[StarterKit.configure({undoRedo:false,codeBlock:false}),TaskList,TyporaTaskItem,HighlightMark,SubscriptMark,SuperscriptMark,CalloutNode,TyporaShortcuts,DiagramCodeBlock.configure({lowlight,enableTabIndentation:true}),TableKit.configure({table:{resizable:false},tableCell:false,tableHeader:false}),AlignedCell,AlignedHeader,FormattedPaste,ListNumbers,Columns,Column,math('mathBlock',false),math('mathInline',true),MathClipboard,AssetImage,Video];
 
@@ -58,7 +77,7 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   const commit=(current:Editor)=>{
     if(current.isDestroyed||!dirty.current||getState().doc?.id!==originDoc.current||!getState().doc?.nodes[id])return;
     const value=current.getJSON() as RichNode,encoded=JSON.stringify(value);if(encoded===last.current){dirty.current=false;return;}
-    validateBody(value);if(encoded.length>150000)throw new Error('正文较长，请拆分为多个节点');
+    validateBody(value);if(encoded.length>600000)throw new Error('正文较长，请拆分为多个节点');
     editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group:'body:'+id});last.current=encoded;dirty.current=false;
   };
   const finishEditing=()=>{const current=editorRef.current;if(!current)return;if(composing.current||current.view.composing){showError('请先确认输入法中的文字，再完成编辑');return;}try{commitDrafts();current.commands.blur();commit(current);if(finishRef.current)finishRef.current();else patchState({editingId:null});}catch(error){showError(error);}};
@@ -186,7 +205,8 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
       {button('提示块 (> [!NOTE])',<Info size={15}/>,()=>editor.chain().focus().toggleCallout('note').run(),editor.isActive('callout'))}
       {button('分隔线 (---)',<Minus size={15}/>,()=>editor.chain().focus().setHorizontalRule().run())}
       {button('代码块',<Code2 size={16}/>,()=>editor.chain().focus().toggleCodeBlock().run(),editor.isActive('codeBlock'))}
-      {editor.isActive('codeBlock')&&<select aria-label="代码语言" value={editor.getAttributes('codeBlock').language??''} onChange={event=>editor.chain().focus().updateAttributes('codeBlock',{language:event.target.value||null}).run()}><option value="">自动识别语言</option><option value="mermaid">Mermaid 图表</option>{lowlight.listLanguages().map(language=><option key={language} value={language}>{language}</option>)}</select>}
+      {button('插入交互式 HTML 组件 (```widget 回车)',<Sparkles size={15}/>,()=>{if(editor.isActive('codeBlock'))editor.chain().focus().updateAttributes('codeBlock',{language:'html-widget'}).run();else editor.chain().focus().insertContent({type:'codeBlock',attrs:{language:'html-widget'}}).run();},editor.isActive('codeBlock')&&['html-widget','widget','interactive','gemini'].includes(String(editor.getAttributes('codeBlock').language??'').toLowerCase()))}
+      {editor.isActive('codeBlock')&&<select aria-label="代码语言" value={editor.getAttributes('codeBlock').language??''} onChange={event=>editor.chain().focus().updateAttributes('codeBlock',{language:event.target.value||null}).run()}><option value="">自动识别语言</option><option value="mermaid">Mermaid 图表</option><option value="html-widget">HTML 交互组件 (Gemini)</option>{lowlight.listLanguages().map(language=><option key={language} value={language}>{language}</option>)}</select>}
       {button('插入表格',<Table2 size={16}/>,()=>editor.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
       {editor.isActive('table')&&<><button type="button" onClick={()=>editor.chain().focus().addRowAfter().run()}>加行</button><button type="button" onClick={()=>editor.chain().focus().deleteRow().run()}>删行</button><button type="button" onClick={()=>editor.chain().focus().addColumnAfter().run()}>加列</button><button type="button" onClick={()=>editor.chain().focus().deleteColumn().run()}>删列</button>{button('左对齐',<AlignLeft size={14}/>,()=>editor.chain().focus().setCellAttribute('align','left').run())}{button('居中对齐',<AlignCenter size={14}/>,()=>editor.chain().focus().setCellAttribute('align','center').run())}{button('右对齐',<AlignRight size={14}/>,()=>editor.chain().focus().setCellAttribute('align','right').run())}<button type="button" onClick={()=>editor.chain().focus().deleteTable().run()}>移除表格</button></>}
       {button('插入公式 ($$ 回车)',<Sigma size={16}/>,()=>editor.chain().focus().insertContent({type:'mathBlock',attrs:{latex:''}}).run())}
@@ -199,6 +219,6 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
       {button('完成编辑',<Check size={16}/>,finishEditing)}
     </Tools>
     <EditorContent editor={editor}/>
-    {!fullPage&&<div className="editor-hint">支持 Typora 语法：[] 待办 · ==高亮== · &gt; [!NOTE] 提示块 · $$ 回车公式 · ```mermaid 回车图表 · |a|b| 回车建表 · Esc 完成</div>}
+    {!fullPage&&<div className="editor-hint">支持 Typora 语法：[] 待办 · ==高亮== · &gt; [!NOTE] 提示块 · $$ 回车公式 · ```mermaid 图表 · ```widget 交互组件 · |a|b| 建表 · Esc 完成</div>}
   </div>;
 }

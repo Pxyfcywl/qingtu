@@ -17,35 +17,43 @@ const thumbnails=createThumbnailCache(async(id,signal)=>{
  const url=await assetUrl(id,true);signal.throwIfAborted();
  return readThumbnail(await fetch(url,{signal,cache:'no-store'}),signal);
 });
-function useThumbnail(id?:string){
+const originalImages=createThumbnailCache(async(id,signal)=>{
+ const url=await assetUrl(id,false);signal.throwIfAborted();
+ return readThumbnail(await fetch(url,{signal,cache:'no-store'}),signal);
+});
+function useImageResource(id?:string,thumbnail=false){
   const storagePath=useAppValue(s=>s.library?.storagePath);
   const [state,setState]=useState({src:'',failed:false});
   useEffect(()=>{
-    const controller=new AbortController(),signal=controller.signal;let lease:ReturnType<typeof thumbnails.acquire>|undefined;setState({src:'',failed:false});
+    const cache=thumbnail?thumbnails:originalImages;
+    const controller=new AbortController(),signal=controller.signal;let lease:ReturnType<typeof cache.acquire>|undefined;setState({src:'',failed:false});
     if(id)void loadImage(async()=>{
-      lease=thumbnails.acquire((storagePath??'')+'\0'+id,id);const url=await lease.promise;signal.throwIfAborted();
+      lease=cache.acquire((storagePath??'')+'\0'+id,id);const url=await lease.promise;signal.throwIfAborted();
       await new Promise<void>((resolve,reject)=>{
         const image=new Image();
         const cleanup=()=>{clearTimeout(timeout);signal.removeEventListener('abort',abort);image.onload=null;image.onerror=null;};
         const abort=()=>{cleanup();image.removeAttribute('src');reject(signal.reason);};
-        const timeout=setTimeout(()=>{cleanup();image.removeAttribute('src');reject(new Error('缩略图读取超时'));},10000);
-        image.onload=()=>{cleanup();image.removeAttribute('src');resolve();};image.onerror=()=>{cleanup();image.removeAttribute('src');reject(new Error('缩略图读取失败'));};
+        const timeout=setTimeout(()=>{cleanup();image.removeAttribute('src');reject(new Error('图片读取超时'));},10000);
+        image.onload=()=>{cleanup();image.removeAttribute('src');resolve();};image.onerror=()=>{cleanup();image.removeAttribute('src');reject(new Error('图片读取失败'));};
         signal.addEventListener('abort',abort,{once:true});image.src=url;
       });return url;
     },signal).then(src=>{if(!signal.aborted)setState({src,failed:false});}).catch(()=>{lease?.release();lease=undefined;if(!signal.aborted)setState({src:'',failed:true});});
     return()=>{controller.abort();lease?.release();lease=undefined;};
-  },[id,storagePath]);
+  },[id,storagePath,thumbnail]);
   return {...state,loading:!!id&&!state.src&&!state.failed};
 }
-export function ImageAsset({id,alt = '',onOpen,openOnSingleClick=true}:{id:string;alt?:string;onOpen?:(url:string)=>void;openOnSingleClick?:boolean}) {
+function useThumbnail(id?:string){return useImageResource(id,true);}
+export function ImageAsset({id,alt = '',onOpen,openOnSingleClick=false}:{id:string;alt?:string;onOpen?:(url:string)=>void;openOnSingleClick?:boolean}) {
   const asset=useAppValue(s=>s.library?.assets.find(a=>a.id===id));
   const aspectRatio=asset&&Number.isFinite(asset.width)&&Number.isFinite(asset.height)&&asset.width>0&&asset.height>0?`${asset.width} / ${asset.height}`:undefined;
-  const {src,failed:loadFailed}=useThumbnail(id);const [failed,setFailed]=useState(false);
+  const {src,failed:loadFailed}=useImageResource(id,false);const [failed,setFailed]=useState(false);
   useEffect(()=>setFailed(false),[id,src]);
   if(failed||loadFailed) return <span className="media-error"><ImageOff size={24}/> 图片暂时无法读取</span>;
-  const preview=(event:React.MouseEvent)=>{event.stopPropagation();const nodeId=(event.currentTarget as HTMLElement).closest('[data-node-id]')?.getAttribute('data-node-id');if(nodeId)patchState({selectedId:nodeId});const origin=getState();assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){if(onOpen)onOpen(url);else patchState({notice:'image:'+url});}}).catch(()=>setFailed(true));};
+  const selectEnclosingNode=(target:EventTarget&HTMLElement)=>{const nodeId=target.closest('[data-node-id]')?.getAttribute('data-node-id');if(nodeId)patchState({selectedId:nodeId});};
+  const preview=(event:React.MouseEvent)=>{event.stopPropagation();selectEnclosingNode(event.currentTarget as HTMLElement);const origin=getState();assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){if(onOpen)onOpen(url);else patchState({notice:'image:'+url});}}).catch(()=>setFailed(true));};
+  const handleClick=(event:React.MouseEvent)=>{if(openOnSingleClick){preview(event);return;}selectEnclosingNode(event.currentTarget as HTMLElement);};
   const hint=openOnSingleClick?'点击放大 · 滚轮缩放 · 左键拖动':'单击选中 · 双击放大查看';
-  return src ? <img className="asset-image" src={src} alt={alt} draggable={openOnSingleClick} title={hint} style={{aspectRatio}} onError={()=>setFailed(true)} onClick={openOnSingleClick?preview:undefined} onDoubleClick={preview}/> : <span className="media-placeholder" style={aspectRatio?{aspectRatio,minHeight:0}:undefined}/>;
+  return src ? <img className="asset-image" src={src} alt={alt} draggable={false} title={hint} style={{aspectRatio}} onError={()=>setFailed(true)} onClick={handleClick} onDoubleClick={preview}/> : <span className="media-placeholder" style={aspectRatio?{aspectRatio,minHeight:0}:undefined}/>;
 }
 export function openImagePreview(id:string){
   const origin=getState();
@@ -80,15 +88,23 @@ export function VideoAsset({id,poster,editable,onAdd}:{id?:string;poster?:string
       if(request===requests.current&&ownsPlayback(owner.current)&&current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){setFailed(false);setSrc(url);}
     }).catch(()=>{if(request===requests.current&&ownsPlayback(owner.current)){releasePlayback(owner.current);setFailed(true);}});
   };
+  const selectEnclosingNode=(event:React.MouseEvent)=>{
+    const nodeId=(event.currentTarget as HTMLElement).closest('[data-node-id]')?.getAttribute('data-node-id');
+    if(nodeId)patchState({selectedId:nodeId});
+  };
   if(!id) return <button className="video-empty nodrag" onClick={onAdd} aria-label="添加本地视频"><Film size={30}/><span className="play-circle"><Play size={24} fill="currentColor"/></span><strong>视频节点</strong><span>添加本地 MP4 视频</span></button>;
-  if(!src||exporting) return <button className="video-cover nodrag" data-media-loading={coverImage.loading||undefined} aria-label="播放视频" onClick={beginPlayback}>
-    {cover?<img src={cover} alt="视频封面"/>:<div className="video-art"><span>a² + b² = c²</span><Film size={64}/></div>}
-    <span className="play-circle"><Play size={24} fill="currentColor"/></span><span className="video-caption">{failed?'无法播放，请使用 H.264 MP4 或重新选择文件':playback.current.time>0?'点击继续播放':'点击播放'}</span>
-  </button>;
-  return <video ref={bindVideo} className="asset-video nodrag nowheel" src={src} crossOrigin="anonymous" controls autoPlay preload="none"
-    onLoadedMetadata={event=>{const video=event.currentTarget;if(!ownsPlayback(owner.current)){stopPlayback();return;}if(playback.current.time>0&&Number.isFinite(video.duration)&&playback.current.time<video.duration-.05)video.currentTime=playback.current.time;playback.current.time=0;}}
-    onPlay={event=>{if(releasedVideos.has(event.currentTarget)){event.currentTarget.pause();return;}if(!ownsPlayback(owner.current))stopPlayback();}}
-    onError={event=>{if(event.currentTarget.getAttribute('src')){setFailed(true);stopPlayback();}}} onDoubleClick={event=>event.stopPropagation()} aria-label="本地视频播放器" tabIndex={editable?0:-1}/>;
+  if(!src||exporting) return <div className="video-cover" data-media-loading={coverImage.loading||undefined} aria-label="播放视频" title="单击选中 · 双击展开播放"
+    onClick={selectEnclosingNode} onDoubleClick={event=>{event.stopPropagation();selectEnclosingNode(event);beginPlayback();}}>
+    {cover?<img src={cover} alt="视频封面" draggable={false}/>:<div className="video-art"><span>a² + b² = c²</span><Film size={64}/></div>}
+    <span className="play-circle"><Play size={24} fill="currentColor"/></span><span className="video-caption">{failed?'无法播放，请使用 H.264 MP4 或重新选择文件':playback.current.time>0?'单击选中 · 双击继续播放':'单击选中 · 双击播放'}</span>
+  </div>;
+  return <div className="video-player-shell">
+    <button type="button" className="video-collapse-button nodrag" onClick={event=>{event.stopPropagation();stopPlayback();}}>收起播放</button>
+    <video ref={bindVideo} className="asset-video nodrag nowheel" src={src} crossOrigin="anonymous" controls autoPlay preload="none"
+      onLoadedMetadata={event=>{const video=event.currentTarget;if(!ownsPlayback(owner.current)){stopPlayback();return;}if(playback.current.time>0&&Number.isFinite(video.duration)&&playback.current.time<video.duration-.05)video.currentTime=playback.current.time;playback.current.time=0;}}
+      onPlay={event=>{if(releasedVideos.has(event.currentTarget)){event.currentTarget.pause();return;}if(!ownsPlayback(owner.current))stopPlayback();}}
+      onError={event=>{if(event.currentTarget.getAttribute('src')){setFailed(true);stopPlayback();}}} onDoubleClick={event=>event.stopPropagation()} aria-label="本地视频播放器" tabIndex={editable?0:-1}/>
+  </div>;
 }
 export function EmptyImage({onAdd}:{onAdd:()=>void}) {return <button className="image-empty nodrag" onClick={onAdd}><ImagePlus size={30}/><span>添加本地图片</span></button>;}
 export function PdfAsset({id,onOpen,onAdd}:{id?:string;onOpen:()=>void;onAdd:()=>void}) {

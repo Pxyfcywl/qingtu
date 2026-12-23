@@ -9,5 +9,5 @@ it('真实双栏示例保持有效，拒绝嵌套和未知块',()=>{
   expect(()=>validateBody({type:'doc',content:[{type:'script'}]})).toThrow();
 });
 it('过大正文被拒绝而非截断',()=>{
-  expect(()=>validateBody({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'字'.repeat(20001)}]}]})).toThrow('20000');
+  expect(()=>validateBody({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'字'.repeat(200001)}]}]})).toThrow('200000');
 });

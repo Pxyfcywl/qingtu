@@ -175,6 +175,16 @@ export async function savePath(title: string,filename: string,extension: string)
 }
 const urls = new Map<string,Promise<string>>();
 export function clearAssetUrls() { urls.clear(); }
+export async function mountWidgetFrame(id: string, html: string): Promise<{ src?: string; srcDoc?: string }> {
+  if (desktop) {
+    await invoke('stage_widget_html', { id, html });
+    return { src: `${convertFileSrc(id, 'qwidget')}?t=${Date.now()}` };
+  }
+  return { srcDoc: html };
+}
+export function unmountWidgetFrame(id: string): void {
+  if (desktop) void invoke('release_widget_html', { id }).catch(() => {});
+}
 export function assetUrl(id: string,thumbnail = false): Promise<string> {
   if (id.startsWith('builtin:')) return Promise.resolve('/demo/'+id.slice(8)+(id==='builtin:lesson'?'.mp4':'.png'));
   if(!desktop&&import.meta.env.DEV&&thumbnail&&preview.posters?.[id])return Promise.resolve(preview.posters[id]);

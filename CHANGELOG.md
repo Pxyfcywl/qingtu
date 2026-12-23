@@ -1,5 +1,16 @@
 # 更新记录
 
+## v0.1.26 · Gemini 级交互式 HTML 组件、原图全宽画质与视觉位置自动布局
+
+2026-12-23，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **Gemini 级内嵌交互式 HTML 组件**：新增 `html-widget` / `widget` / `interactive` / `gemini` 交互代码块与编辑器工具栏 `✦` 按钮，基于独立无权限 `qwidget://` 沙盒协议隔离运行（`connect-src 'none'`，主窗口保持严格 `script-src 'self'` CSP），单卡片容量扩容至 500 块 / 200,000 字符。支持在「即时编辑」直接粘贴完整 `<!DOCTYPE html>` / `<html>` 自动识别封装（内置 Gemini 主题 CSS 变量兼容层）、内部高度自动贴合、编辑态长 HTML 源码一键折叠/展开、全屏交互视图、普通 `html` 代码块一键 `▶ 交互预览` 及 16:9 幻灯片整块交互演示；内置两套交互式论文图表复刻示例（`docs/examples/gemini-interactive-widgets.md`）。
+- **图片 100% 原图画质与全宽同比例展示**：编辑态、分屏预览、卡片阅读态与图片节点统一直接加载 `assets/` 无损原图（新导入图片不再转存冗余压缩缩略图）；移除 `.editor-asset img` 的 `max-height: 250px` 与图片节点 `500px` 高度压缩及两侧灰色留白，按容器 100% 宽度同比例自适应高度。
+- **正文图片与视频单双击分离**：Markdown 编辑态与画布阅读态中的图片和视频统一改为“单击选中高亮（支持直接按 `Delete` / `Backspace` 删除及撤销）、双击放大原图或展开播放视频（播放中支持一键收起）”。
+- **按人眼可视位置自动整理布局与消除 macOS 拖动拖尾**：自由拖动及点击顶部「布局」时，自动按可见节点的真实视觉上下高度重排同级分支顺序并识别根节点左右跨侧拖放；移除触发 macOS `WKWebView` 局部重绘漏算的 `filter: drop-shadow` 与外扩 `outline-offset`，改为多层 `box-shadow` 并为拖拽节点启用独立 GPU 合成层，彻底消除节点拖动残影。
+
+93 项前端单元测试与 28 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.25 · PDF 论文阅读、Typora 级即时 Markdown 与资源自动清理
 
 2026-12-22，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

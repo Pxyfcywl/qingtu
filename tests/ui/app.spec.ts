@@ -80,11 +80,11 @@ test('正文图片可查看原图，损坏视频会回到可重试的明确提�
   await page.goto('/');const card=page.locator('.node-card').filter({has:page.getByText('勾股定理',{exact:true})});
   await card.locator('.asset-image').dblclick();await expect(page.locator('.image-lightbox img')).toBeVisible();await expect(page.locator('.image-lightbox img')).toHaveAttribute('src',/triangle\.png$/);await page.keyboard.press('Escape');
   await page.route('**/demo/lesson.mp4',route=>route.fulfill({contentType:'video/mp4',body:'broken video'}));
-  await page.getByRole('button',{name:'播放视频',exact:true}).click();await expect(page.locator('.video-caption')).toContainText('无法播放');await expect(page.locator('.asset-video')).toHaveCount(0);
+  await page.locator('[aria-label="播放视频"]').first().dblclick();await expect(page.locator('.video-caption')).toContainText('无法播放');await expect(page.locator('.asset-video')).toHaveCount(0);
 });
 
 test('复制文档保留相同节点 ID 时，切换会释放旧视频源',async({page})=>{
-  await page.goto('/');await page.getByRole('button',{name:'播放视频',exact:true}).click();const video=page.locator('.asset-video');await expect(video).toBeVisible();
+  await page.goto('/');await page.locator('[aria-label="播放视频"]').first().dblclick();const video=page.locator('.asset-video');await expect(video).toBeVisible();
   await expect.poll(()=>video.evaluate((element:HTMLVideoElement)=>element.videoWidth)).toBe(640);
   await page.evaluate(async()=>{
     const sourceUrl='/src/state.ts';const state:typeof import('../../src/state')=await import(sourceUrl);(window as any).__oldVideo=document.querySelector('.asset-video');const copy=structuredClone(state.getState().doc!);copy.id=crypto.randomUUID();copy.title='包含相同节点 ID 的副本';await state.activateDocument(copy,true);
@@ -92,7 +92,7 @@ test('复制文档保留相同节点 ID 时，切换会释放旧视频源',async
   await expect(page.locator('.asset-video')).toHaveCount(0);
   await page.waitForTimeout(250);
   expect(await page.evaluate(()=>({paused:(window as any).__oldVideo.paused,src:(window as any).__oldVideo.getAttribute('src')}))).toEqual({paused:true,src:null});
-  await expect(page.getByRole('button',{name:'播放视频',exact:true})).toBeVisible();
+  await expect(page.locator('[aria-label="播放视频"]').first()).toBeVisible();
 });
 
 test('图片导出尚未完成时切图，会清理旧任务而不导出新文档',async({page})=>{

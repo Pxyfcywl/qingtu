@@ -238,7 +238,7 @@ fn validate_body(node:&Value,depth:usize,in_columns:bool,blocks:&mut usize,chars
     if kind!="text" { *blocks+=1; }
     *chars+=node["text"].as_str().map(|s|s.chars().count()).unwrap_or(0);
     *chars+=node["attrs"]["latex"].as_str().map(|s|s.chars().count()).unwrap_or(0);
-    if *blocks>200||*chars>20000 {return Err("正文超过 200 个块或 20000 字符，请拆分卡片".into());}
+    if *blocks>500||*chars>200000 {return Err("正文超过 500 个块或 200000 字符，请拆分卡片".into());}
     if kind=="taskList" {
         let children=node["content"].as_array().filter(|items|!items.is_empty()).ok_or("待办列表内容无效")?;
         if children.iter().any(|c|c["type"]!="taskItem") {return Err("待办列表项结构无效".into());}

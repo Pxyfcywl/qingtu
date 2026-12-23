@@ -146,7 +146,7 @@ const parser=new Marked({gfm:true,extensions:[
   }},
 ]});
 export function parseMarkdownDocument(source:string):RichNode{
-  if(source.length>150000)throw Error('正文较长，请拆分为多个节点');
+  if(source.length>600000)throw Error('正文较长，请拆分为多个节点');
   const content=blocks(parser.lexer(source.replace(/\r\n?/g,'\n'))),body={type:'doc',content:content.length?content:[empty()]};
   validateBody(body);return body;
 }

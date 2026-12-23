@@ -1,7 +1,8 @@
-import { visibleNodes } from './tree';
+import { descendants, visibleNodes } from './tree';
 import type { MindDocument, MindNode, RichNode } from './types';
 import {visibleHierarchy} from './graph';
 export type Size = { width: number; height: number };
+export type VisualRect = { x: number; y: number; width: number; height: number };
 export type Positions = Record<string, { x: number; y: number }>;
 export type LayoutData={rootId:string;nodes:Record<string,{childIds:string[];side:'left'|'right';size:Size}>};
 function blockHeight(block: RichNode, renderBounds=false): number {
@@ -33,6 +34,52 @@ export function estimateSize(node: MindNode, root = false): Size {
 export function estimateRenderSize(node:MindNode,root=false):Size{
   const size=estimateSize(node,root);
   return !root&&node.kind==='card'&&!node.contentCollapsed?{...size,height:Math.max(size.height,90+blockHeight(node.body,true))}:size;
+}
+export function reorderByVisualPosition(doc: MindDocument, rects: Record<string, VisualRect>): boolean {
+  let changed = false;
+  const visible = visibleNodes(doc);
+  const root = doc.nodes[doc.rootId];
+  const rootRect = rects[doc.rootId];
+  if (root && !root.childrenCollapsed && rootRect) {
+    const rootCenterX = rootRect.x + rootRect.width / 2;
+    for (const childId of root.childIds) {
+      const child = doc.nodes[childId];
+      const rect = rects[childId];
+      if (!child || !rect) continue;
+      const dx = rect.x + rect.width / 2 - rootCenterX;
+      if (Math.abs(dx) <= 20) continue;
+      const nextSide: 'left' | 'right' = dx < 0 ? 'left' : 'right';
+      if (child.side !== nextSide) {
+        child.side = nextSide;
+        for (const descId of descendants(doc, childId)) {
+          if (doc.nodes[descId]) doc.nodes[descId].side = nextSide;
+        }
+        changed = true;
+      }
+    }
+  }
+  for (const parent of visible) {
+    if (parent.childrenCollapsed || parent.childIds.length < 2) continue;
+    const indexed = parent.childIds
+      .map((id, index) => ({ id, index, rect: rects[id] }))
+      .filter((entry): entry is { id: string; index: number; rect: VisualRect } => !!entry.rect);
+    if (indexed.length < 2) continue;
+    const slots = indexed.map(entry => entry.index);
+    indexed.sort((a, b) => {
+      const dy = a.rect.y - b.rect.y;
+      if (Math.abs(dy) > 6) return dy;
+      const dCenter = (a.rect.y + a.rect.height / 2) - (b.rect.y + b.rect.height / 2);
+      if (Math.abs(dCenter) > 6) return dCenter;
+      return a.index - b.index;
+    });
+    if (indexed.some((entry, i) => parent.childIds[slots[i]] !== entry.id)) {
+      const next = [...parent.childIds];
+      slots.forEach((slot, i) => { next[slot] = indexed[i].id; });
+      parent.childIds = next;
+      changed = true;
+    }
+  }
+  return changed;
 }
 export function layoutTree(doc: MindDocument, measured: Record<string, Size> = {}): Positions {
   return layoutPrepared(prepareLayout(doc,measured));

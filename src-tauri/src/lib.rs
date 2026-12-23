@@ -15,6 +15,28 @@ use store::{err,Result,Store};
 use tauri::{Emitter,Manager};
 
 pub struct AppState(pub Mutex<Store>,pub Mutex<Option<String>>,pub AtomicBool);
+pub struct WidgetRegistry(pub Mutex<Vec<(String,String)>>);
+const WIDGET_CSP:&str="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; img-src data: blob: https:; font-src data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'none';";
+
+#[tauri::command]
+fn stage_widget_html(app:tauri::AppHandle,id:String,html:String)->Result<()> {
+    if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') {
+        return Err("交互组件 ID 无效".into());
+    }
+    if html.len()>1_500_000 { return Err("单个交互组件源码不能超过 1.5 MiB".into()); }
+    let registry=app.state::<WidgetRegistry>();
+    let mut entries=registry.0.lock().map_err(|_|"交互组件缓存锁定失败")?;
+    if let Some(pos)=entries.iter().position(|(k,_)|k==&id) { entries.remove(pos); }
+    if entries.len()>=128 { entries.remove(0); }
+    entries.push((id,html));
+    Ok(())
+}
+#[tauri::command]
+fn release_widget_html(app:tauri::AppHandle,id:String)->Result<()> {
+    let registry=app.state::<WidgetRegistry>();
+    if let Ok(mut entries)=registry.0.lock() { entries.retain(|(k,_)|k!=&id); }
+    Ok(())
+}
 async fn task<T:Send+'static>(app:tauri::AppHandle,work:impl FnOnce(&mut Store)->Result<T>+Send+'static)->Result<T> {
     tauri::async_runtime::spawn_blocking(move|| {
         let state=app.state::<AppState>();
@@ -148,6 +170,25 @@ fn ready(app:tauri::AppHandle)->Result<Value> {
 }
 pub fn run() {
     tauri::Builder::default()
+        .register_uri_scheme_protocol("qwidget",|ctx,request| {
+            let key=request.uri().path().trim_start_matches('/');
+            let body=ctx.app_handle().try_state::<WidgetRegistry>()
+                .and_then(|reg|reg.0.lock().ok().and_then(|items|items.iter().find(|(k,_)|k==key).map(|(_,v)|v.as_bytes().to_vec())));
+            match body {
+                Some(bytes)=>tauri::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type","text/html; charset=utf-8")
+                    .header("Cache-Control","no-store")
+                    .header("Content-Security-Policy",WIDGET_CSP)
+                    .body(bytes)
+                    .unwrap_or_else(|_|tauri::http::Response::new(Vec::new())),
+                None=>tauri::http::Response::builder()
+                    .status(404)
+                    .header("Content-Type","text/plain; charset=utf-8")
+                    .body(b"Widget not staged".to_vec())
+                    .unwrap_or_else(|_|tauri::http::Response::new(Vec::new())),
+            }
+        })
         .plugin(tauri_plugin_single_instance::init(|app,args,_| {
             if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.set_focus();}
             if let Some(path)=args.into_iter().skip(1).find(|x|x.to_lowercase().ends_with(".qmap")) {let _=app.emit("open-project",path);}
@@ -161,10 +202,11 @@ pub fn run() {
             let store=Store::new(config_path.clone()).unwrap_or_else(|error|Store {config_path,settings:None,connection:None,startup_error:Some(error)});
             let pending=std::env::args().skip(1).find(|x|x.to_lowercase().ends_with(".qmap"));
             app.manage(AppState(Mutex::new(store),Mutex::new(pending),AtomicBool::new(false)));
+            app.manage(WidgetRegistry(Mutex::new(Vec::new())));
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready])
+        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,stage_widget_html,release_widget_html])
         .build(tauri::generate_context!())
         .expect("无法启动轻图")
         .run(|app,event| {

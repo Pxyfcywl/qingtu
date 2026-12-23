@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.25](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.25) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.26](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.26) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,18 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.25 · PDF 论文阅读、Typora 级即时 Markdown 与资源自动清理（2026-12-22）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.26 · Gemini 级交互式 HTML 组件、原图全宽画质与视觉位置自动布局（2026-12-23）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.26：Gemini 级内嵌交互式 HTML 组件、无损原图画质与视觉顺序自动布局
+
+本版支持将 Gemini 网页端等生成的交互式图表/模拟器直接无缝内嵌进 Markdown 卡片交互，同时全面升级了论文长图原图画质、媒体单双击防误触删除与画布视觉布局体验：
+
+- **Gemini 级内嵌交互式 HTML 组件（`html-widget` / `widget`）**：通过独立无权限 `qwidget://` 沙盒协议运行 HTML + CSS + SVG + JS 交互式组件（单卡片扩容至 20 万字符，随 `.qmap` 离线打包）。支持输入 ```` ```widget ```` 回车、点击工具栏 `✦` 按钮，或**直接在编辑器空行粘贴完整 `<!DOCTYPE html>` / `<html>` 源码自动封装**（内置 Gemini 主题 CSS 变量兼容层，从 Gemini 复制代码或浏览器 `Copy outerHTML` 粘贴即用）；高度随内部点击自动撑开，编辑态自动折叠长 HTML 源码不挡笔记书写，并支持全屏交互与 16:9 幻灯片整块交互播放。[查看两套复刻交互组件示例](docs/examples/gemini-interactive-widgets.md)。
+- **图片 100% 原图画质与全宽同比例展示**：编辑态、分屏预览、卡片阅读态与图片节点统一直接渲染 `assets/` 无损原图（导入不再生成冗余压缩缩略图）；移除图片最大高度限制与两侧灰边，严格撑满正文宽度同比例展示。
+- **正文图片 / 视频单双击分离**：卡片编辑器与阅读态内的图片、视频统一改为“单击选中高亮（直接按 `Delete` / `Backspace` 即可删除）、双击放大图片或展开播放视频”。
+- **按人眼可视位置自动整理布局 & 消除 macOS 拖动拖尾**：自由拖动节点后点击顶部「布局」，自动按人眼可见的上下位置重排同级分支与子树轨道（支持根节点左右跨侧识别）；重构节点阴影与 GPU 合成层，彻底消除 macOS `WKWebView` 拖动残影。
+
+[v0.1.26 安装与交互组件搬运指南](docs/release/0.1.26-install.md)
 
 ## v0.1.25：PDF 论文阅读、Typora 级 Markdown 书写与资源空间管理
 
@@ -76,13 +87,14 @@
 
 | 功能 | 用法 |
 | --- | --- |
-| 思维导图 | Tab 添加子节点，Enter 添加同级节点，自动整理布局或自由拖动 |
+| 思维导图 | Tab 添加子节点，Enter 添加同级节点，自由拖动后点击「布局」按当前人眼可视上下/左右位置自动整理 |
 | 内容卡片（Typora 级） | 即时渲染 `[] ` 待办（阅读态直点打钩）、`==高亮==`、`> [!NOTE]` 五色提示块、上下标、下划线、公式、一键复制代码块与 `|a|b|` 快捷表格 |
+| 交互式 HTML 组件 | 输入 ```` ```widget ```` 回车或直接粘贴 Gemini / Canvas HTML，在独立沙盒中内嵌运行多步模拟器与交互架构图，支持高度自适应与全屏交互 |
 | PDF 论文阅读 | 导入或拖入 PDF 生成带可编辑顶栏的首页预览节点；双击在顶部打开 `· PDF` 标签页，支持缩放、目录、复制、`Cmd/Ctrl+F` 搜索与阅读位置记忆 |
 | Markdown 全页编辑 | 当前卡片独立标签页，即时编辑、源码、分屏和大纲，所有扩展语法双向无损同步回卡片 |
-| Markdown 演示 | 当前卡片按标题和内容高度分页播放，支持续页、目录、键盘翻页和全屏 |
+| Markdown 演示 | 当前卡片按标题和内容高度分页播放，保留图表与交互式组件，支持续页、目录、键盘翻页和全屏 |
 | Mermaid 图表 | 输入 ```` ```mermaid ```` 回车或在代码块中选择 Mermaid，由本地 Pele 实时绘制流程图、时序图、饼图、甘特图等 |
-| 图片与视频 | 带可编辑标题栏与折叠开关的图片面板（单击选中、双击全屏缩放预览）及本地 MP4 视频节点 |
+| 图片与视频 | 100% 无损原图全宽等比渲染；画布节点与正文内嵌图片/视频统一采用“单击选中（方便删除）、双击放大或播放” |
 | 多级列表与待办 | 正文 Tab / Shift+Tab 调整层级，有序列表显示 `1.`、`1.1`、`1.1.1`，待办列表支持多级子任务 |
 | 灵活组织 | 正文/媒体与后代分别折叠；更换父节点，或让一个节点连接多个父节点 |
 | 资料与空间管理 | 首页文件夹与搜索、节点删除二次确认、无引用磁盘媒体自动清理与设置页一键空间回收 |
@@ -92,12 +104,12 @@
 
 ## 下载与安装
 
-前往 [v0.1.25 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.25) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
+前往 [v0.1.26 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.26) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
 
-- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.25-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
-- **Windows x64**：v0.1.25 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
+- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.26-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
+- **Windows x64**：v0.1.26 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
 
-更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.25-install.md)。
+更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.26-install.md)。
 
 ## 从第一张导图开始
 

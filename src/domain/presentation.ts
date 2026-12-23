@@ -1,4 +1,5 @@
 import type {RichNode} from './types';
+import {isHtmlWidgetLanguage} from './html-widget';
 
 export const slideSize={width:1280,height:720,bodyWidth:1152,bodyHeight:452};
 export type PresentationSection={id:number;title:string;trail:string[];blocks:RichNode[]};
@@ -42,7 +43,7 @@ export function presentationParts(blocks:RichNode[]):PresentationPart[]{
   return blocks.flatMap((node,source):PresentationPart[]=>{
     if(node.type==='horizontalRule')return [{source,kind:'break',node}];
     if(node.type==='paragraph')return inlineChunks(node.content??[]).map(content=>({source,kind:'inline',node:{...node,content}}));
-    if(node.type==='codeBlock'&&String(node.attrs?.language??'').toLowerCase()!=='mermaid'){
+    if(node.type==='codeBlock'&&String(node.attrs?.language??'').toLowerCase()!=='mermaid'&&!isHtmlWidgetLanguage(String(node.attrs?.language??''))){
       const value=Array.from(node.content?.map(child=>child.text??'').join('')??'');const result:PresentationPart[]=[];
       for(let start=0;start<value.length;){let end=Math.min(value.length,start+420),lines=0;for(let at=start;at<end;at++)if(value[at]==='\n'&&++lines===8){end=at+1;break;}
         result.push({source,kind:'code',node:{...node,content:[{type:'text',text:value.slice(start,end).join('')}]}});start=end;}

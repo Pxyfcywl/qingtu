@@ -1,7 +1,7 @@
 .parent-connect-point{position:absolute;right:12px;top:-9px;width:18px;height:18px;padding:0;display:grid;place-items:center;border:2px solid white;border-radius:50%;background:var(--strong);color:white;box-shadow:0 0 0 1px var(--border),0 2px 6px #264d4030;cursor:crosshair;z-index:12;touch-action:none}
 .parent-connect-point span{width:5px;height:5px;border:1px solid currentColor;border-radius:50%}
 .parent-connect-point:hover,.parent-connect-point:focus-visible{box-shadow:0 0 0 4px color-mix(in srgb,var(--branch) 28%,transparent);outline:none}
-.parent-connect-target{outline:3px solid #258d7c!important;outline-offset:5px;box-shadow:0 0 0 9px #258d7c18}
+.parent-connect-target{outline:none!important;box-shadow:0 0 0 5px #fafcfc,0 0 0 8px #258d7c,0 0 0 13px #258d7c20!important}
 .parent-connect-preview{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:1002}
 .parent-connect-preview path{fill:none;stroke:#258d7c;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke}
 .parent-connect-preview circle{fill:#fff;stroke:#258d7c;stroke-width:2;vector-effect:non-scaling-stroke}
