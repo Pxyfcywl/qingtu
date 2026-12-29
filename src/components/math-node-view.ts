@@ -40,6 +40,8 @@ export const mathNodeView = (name: string, inline: boolean): NodeViewRenderer =>
 
   const dom = document.createElement('span');
   dom.className = inline ? 'math-inline editor-math' : 'math-block editor-math';
+  dom.setAttribute(`data-${name}`, '');
+  dom.setAttribute('data-latex', String(current.attrs.latex ?? ''));
   dom.contentEditable = 'false';
 
   const preview = document.createElement('span');
@@ -50,6 +52,7 @@ export const mathNodeView = (name: string, inline: boolean): NodeViewRenderer =>
 
   const commitLatex = (nextLatex: string) => {
     if (view.isDestroyed) return;
+    dom.setAttribute('data-latex', nextLatex);
     const pos = typeof getPos === 'function' ? getPos() : undefined;
     if (typeof pos === 'number' && nextLatex !== String(current.attrs.latex ?? '')) {
       view.dispatch(
@@ -134,8 +137,10 @@ export const mathNodeView = (name: string, inline: boolean): NodeViewRenderer =>
     update(next) {
       if (next.type.name !== name) return false;
       current = next;
+      const nextLatex = String(next.attrs.latex ?? '');
+      dom.setAttribute('data-latex', nextLatex);
       if (!dom.hasAttribute('data-math-active')) {
-        preview.innerHTML = renderFallbackHtml(String(next.attrs.latex ?? ''), inline);
+        preview.innerHTML = renderFallbackHtml(nextLatex, inline);
       }
       return true;
     },

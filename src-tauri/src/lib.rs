@@ -415,8 +415,95 @@ fn ready(app:tauri::AppHandle)->Result<Value> {
     app.emit("qingtu-ready",()).map_err(err)?;
     Ok(json!({"ok":true}))
 }
+#[cfg(target_os="macos")]
+fn build_macos_menu<R:tauri::Runtime>(app_handle:&tauri::AppHandle<R>)->tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{AboutMetadata,Menu,MenuItem,PredefinedMenuItem,Submenu,HELP_SUBMENU_ID,WINDOW_SUBMENU_ID};
+    let pkg_info=app_handle.package_info();
+    let config=app_handle.config();
+    let about_metadata=AboutMetadata {
+        name:Some(pkg_info.name.clone()),
+        version:Some(pkg_info.version.to_string()),
+        copyright:config.bundle.copyright.clone(),
+        authors:config.bundle.publisher.clone().map(|p|vec![p]),
+        ..Default::default()
+    };
+    let app_submenu=Submenu::with_items(
+        app_handle,
+        pkg_info.name.clone(),
+        true,
+        &[
+            &PredefinedMenuItem::about(app_handle,None,Some(about_metadata))?,
+            &PredefinedMenuItem::separator(app_handle)?,
+            &PredefinedMenuItem::services(app_handle,None)?,
+            &PredefinedMenuItem::separator(app_handle)?,
+            &PredefinedMenuItem::hide(app_handle,None)?,
+            &PredefinedMenuItem::hide_others(app_handle,None)?,
+            &PredefinedMenuItem::show_all(app_handle,None)?,
+            &PredefinedMenuItem::separator(app_handle)?,
+            &PredefinedMenuItem::quit(app_handle,None)?,
+        ],
+    )?;
+    let file_submenu=Submenu::with_items(
+        app_handle,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(app_handle,None)?],
+    )?;
+    // Route Cmd+Z / Cmd+Shift+Z through Qingtu's unified document history instead of
+    // Cocoa's native `sel!(undo:)` / `sel!(redo:)` on WKWebView, which otherwise mutates
+    // ProseMirror's live contenteditable DOM directly and freezes long documents.
+    let edit_submenu=Submenu::with_items(
+        app_handle,
+        "Edit",
+        true,
+        &[
+            &MenuItem::with_id(app_handle,"qingtu-undo","撤销",true,Some("CmdOrCtrl+Z"))?,
+            &MenuItem::with_id(app_handle,"qingtu-redo","重做",true,Some("CmdOrCtrl+Shift+Z"))?,
+            &PredefinedMenuItem::separator(app_handle)?,
+            &PredefinedMenuItem::cut(app_handle,None)?,
+            &PredefinedMenuItem::copy(app_handle,None)?,
+            &PredefinedMenuItem::paste(app_handle,None)?,
+            &PredefinedMenuItem::select_all(app_handle,None)?,
+        ],
+    )?;
+    let view_submenu=Submenu::with_items(
+        app_handle,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app_handle,None)?],
+    )?;
+    let window_submenu=Submenu::with_id_and_items(
+        app_handle,
+        WINDOW_SUBMENU_ID,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app_handle,None)?,
+            &PredefinedMenuItem::maximize(app_handle,None)?,
+            &PredefinedMenuItem::separator(app_handle)?,
+            &PredefinedMenuItem::close_window(app_handle,None)?,
+        ],
+    )?;
+    let help_submenu=Submenu::with_id_and_items(app_handle,HELP_SUBMENU_ID,"Help",true,&[])?;
+    Menu::with_items(
+        app_handle,
+        &[&app_submenu,&file_submenu,&edit_submenu,&view_submenu,&window_submenu,&help_submenu],
+    )
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    let builder=tauri::Builder::default();
+    #[cfg(target_os="macos")]
+    let builder=builder
+        .menu(|app|build_macos_menu(app))
+        .on_menu_event(|app,event|{
+            match event.id().as_ref() {
+                "qingtu-undo"=>{let _=app.emit("qingtu-history","undo");}
+                "qingtu-redo"=>{let _=app.emit("qingtu-history","redo");}
+                _=>{}
+            }
+        });
+    builder
         .register_uri_scheme_protocol("qwidget",|ctx,request| {
             let key=request.uri().path().trim_start_matches('/');
             let body=ctx.app_handle().try_state::<WidgetRegistry>()

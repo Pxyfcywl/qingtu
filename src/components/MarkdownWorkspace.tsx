@@ -22,9 +22,11 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
   const {width:outlineWidth,updateWidth:setOutlineWidth,resetWidth:resetOutlineWidth,numbered:outlineNumbered,toggleNumbered:toggleOutlineNumbered}=useOutlinePreferences();
   const [presentation,setPresentation]=useState<RichNode|null>(null);
   const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
+  const sourceCommitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sourceField=useRef<HTMLTextAreaElement>(null),preview=useRef<HTMLDivElement>(null),editorRef=useRef<Editor|null>(null);
   const schema=useMemo(()=>getSchema(bodyExtensions()),[]);
   const commitSource=()=>{
+    if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}
     if(!dirty.current)return;
     if(composing.current)throw Error('请先确认输入法中的文字');
     const body=parseMarkdownDocument(sourceRef.current);schema.nodeFromJSON(body).check();
@@ -43,15 +45,30 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     dirty.current=false;setError('');
   };
   const commitRef=useRef(commitSource);commitRef.current=commitSource;
-  useEffect(()=>registerDraft('markdown-source:'+node.id,{commit:()=>commitRef.current(),composing:()=>composing.current}),[node.id]);
+  useEffect(()=>{
+    const remove=registerDraft('markdown-source:'+node.id,{commit:()=>commitRef.current(),composing:()=>composing.current});
+    return()=>{if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}remove();};
+  },[node.id]);
   useEffect(()=>{
     if(node.body===lastSyncedBody.current)return;
+    if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}
     lastSyncedBody.current=node.body;dirty.current=false;setError('');
     if(mode!=='rich'){sourceRef.current=serializeMarkdownDocument(node.body);setSource(sourceRef.current);}
   },[node.body,mode]);
   const changeSource=(value:string)=>{
     sourceRef.current=value;dirty.current=true;setSource(value);
-    if(!composing.current)try{commitSource();}catch(reason){setError(String(reason).replace(/^Error:\s*/,''));}
+    if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}
+    if(composing.current)return;
+    if(value.length>24_000){
+      sourceCommitTimer.current=setTimeout(()=>{
+        sourceCommitTimer.current=null;
+        if(!composing.current&&dirty.current){
+          try{commitRef.current();}catch(reason){setError(String(reason).replace(/^Error:\s*/,''));}
+        }
+      },180);
+      return;
+    }
+    try{commitSource();}catch(reason){setError(String(reason).replace(/^Error:\s*/,''));}
   };
   const switchMode=(next:Mode)=>{
     try{commitDrafts();if(next!=='rich'&&mode==='rich'){const body=getState().doc?.nodes[node.id]?.body;if(body){lastSyncedBody.current=body;sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}}setMode(next);}catch(reason){showError(reason);}
@@ -204,7 +221,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
   return <section className="markdown-workspace" data-comment-node-id={node.id} aria-label="Markdown 全页编辑" onKeyDown={event=>{
     if(event.nativeEvent.isComposing)return;
     if((event.ctrlKey||event.metaKey)&&event.key==='/'){event.preventDefault();switchMode(mode==='rich'?'source':'rich');}
-    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&dirty.current){event.stopPropagation();}
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&dirty.current&&Boolean(error)){event.stopPropagation();}
     if(event.key==='Escape'){event.stopPropagation();onReturn();}
   }}>
     {toolbarContainer&&createPortal(<div className="markdown-navigation-controls" aria-label="Markdown 编辑导航">
@@ -219,7 +236,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
           <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>支持 Typora / GFM 常用语法：<code>- [ ]</code> 待办列表、<code>==高亮==</code>、<code>[文字]&#123;&gt;&gt;批注&lt;&lt;&#125;</code> 彩虹文字批注、<code>:::table flat</code> 扁平化单行表格、<code>&lt;u&gt;下划线&lt;/u&gt;</code>、<code>~下标~</code> / <code>^上标^</code>、<code>&gt; [!NOTE]</code>（及 TIP / IMPORTANT / WARNING / CAUTION）提示块、<code>$$</code> 公式块、<code>```mermaid</code> 图表与 <code>```html-widget</code>（或 <code>```widget</code>）Gemini 交互式 HTML 组件。双栏使用 <code>:::columns 3:2</code> 与两个 <code>:::column</code> 分隔，末尾 <code>:::</code> 结束。</div></details></div>
           {error&&<div className="markdown-source-error" role="status">{error}。草稿保留在当前页，补全后自动同步。</div>}
           <div className={`markdown-source-layout ${mode==='split'?'is-split':''}`}>
-            <textarea ref={sourceField} aria-label="Markdown 源码" spellCheck={false} value={source} onChange={event=>changeSource(event.target.value)} onCompositionStart={()=>composing.current=true} onCompositionEnd={event=>{composing.current=false;changeSource(event.currentTarget.value);}} onKeyDown={event=>{if(event.key==='Tab'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){event.preventDefault();const field=event.currentTarget,start=field.selectionStart,end=field.selectionEnd;changeSource(source.slice(0,start)+'  '+source.slice(end));requestAnimationFrame(()=>field.setSelectionRange(start+2,start+2));}}}/>
+            <textarea ref={sourceField} aria-label="Markdown 源码" data-uncommitted-error={Boolean(error)?'true':undefined} spellCheck={false} value={source} onChange={event=>changeSource(event.target.value)} onCompositionStart={()=>composing.current=true} onCompositionEnd={event=>{composing.current=false;changeSource(event.currentTarget.value);}} onKeyDown={event=>{if(event.key==='Tab'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){event.preventDefault();const field=event.currentTarget,start=field.selectionStart,end=field.selectionEnd;changeSource(source.slice(0,start)+'  '+source.slice(end));requestAnimationFrame(()=>field.setSelectionRange(start+2,start+2));}}}/>
             {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><RichContent body={node.body} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[node.id])toggleBodyTaskAtPath(doc.nodes[node.id].body,path,checked);})} onToggleTableFlat={(path,flat)=>editDocument(doc=>{if(doc.nodes[node.id])toggleBodyTableFlatAtPath(doc.nodes[node.id].body,path,flat);})}/></div>}
           </div>
         </>}

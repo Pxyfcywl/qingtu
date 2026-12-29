@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.31）
+## 二、核心架构与功能模块索引（截至 v0.1.32）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -47,8 +47,10 @@
 
 ### 4. 原生无损剪贴板与超长单卡防卡顿管线
 - **系统剪贴板直连**（`src-tauri/src/lib.rs`、`src/bridge.ts`）：文字走原生 `pbcopy` / `pbpaste` / Win32 `CF_UNICODETEXT`（无 WebKit 二次粘贴弹窗）；图片走 `copy_image_to_clipboard` 与 `paste_system_clipboard_image`（macOS `NSPasteboard` `«class PNGf»` 无损原图直写 / `.jpg` 无损转封装，Windows `CF_DIB`），覆盖编辑态、浏览态、画布图片节点与全屏预览灯箱的右键「复制图片」、`⌘C` 及右键「粘贴」。
-- **超长单卡性能防线**：
+- **超长单卡性能防线与粘贴撤回防卡死管线**（`v0.1.30 ~ v0.1.32`）：
+  - `src-tauri/src/lib.rs` & `src/App.tsx` & `src/components/Editor.tsx`：macOS 原生菜单 `Edit → 撤销 / 重做`（`⌘Z` / `⇧⌘Z`）自定义接管路由至统一历史栈，并在编辑器层全面拦截 WebKit `beforeinput`（`historyUndo` / `historyRedo`），彻底杜绝 `WKWebView` 原生 C++ `CompositeEditCommand` 直接篡改 ProseMirror DOM 引发的整篇重解析卡死；
+  - `src/components/editor-body-sync.ts`：双向 `WeakMap<PMNode, RichNode>` 块级增量序列化与最小区间差异替换（支持下钻 `columns` / `callout` / 列表等嵌套容器），撤回跨多块外部粘贴时未改动块保持 100% `===` 引用恒等（命中 ProseMirror `ViewTreeUpdater.preMatch`，零 KaTeX / 表格 / 交互组件 `iframe` 重建），且每次粘贴独立成帧不与相邻打字误合并；
   - `src/components/ListNumbers.ts`：零 `doc.toJSON()` 容器遍历，单文本块打字走 `DecorationSet.map` 快速通道；
-  - `src/components/smart-code-highlight.ts`：按代码块 `PMNode` 的 `WeakMap` 增量语法高亮缓存 + 输入法安全延迟；
-  - `src/components/Editor.tsx` & `src/state.ts`：`90ms ~ 450ms` 按文档规模自适应防抖提交，`PMNode.eq` + 引用追踪 + 零分配内存估算消除全链路重复 `JSON.stringify`；
+  - `src/components/smart-code-highlight.ts`：按代码块 `PMNode` 的 `WeakMap` + 内容 LRU 双层语法高亮缓存，`[diffStart, newRangeTo]` 变更区间局部修补 `DecorationSet` B-Tree（跳过未改代码块与全部段落内联节点遍历）+ 输入法安全延迟；
+  - `src/components/Editor.tsx` & `src/state.ts` & `src/domain/markdown-document.ts`：`90ms ~ 450ms` 按文档规模自适应防抖提交，`PMNode.eq` + 引用追踪 + 零分配内存估算消除全链路重复 `JSON.stringify`；源码视图支持 50 MB 级单卡往返与块级序列化缓存；
   - `src/components/widget-runtime.ts` & `src/styles-content.css`：交互组件双阈值 `IntersectionObserver`（`900px` 预唤醒 / `2200px` 休眠卸载 `iframe` + LRU 高度记忆零跳动）与长文档阅读态 `content-visibility: auto` 离屏跳过。

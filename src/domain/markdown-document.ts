@@ -165,7 +165,7 @@ const parser=new Marked({gfm:true,extensions:[
   }},
 ]});
 export function parseMarkdownDocument(source:string):RichNode{
-  if(source.length>600000)throw Error('正文较长，请拆分为多个节点');
+  if(source.length>50_000_000)throw Error('正文超过 50 MB 上限，请拆分为多个节点');
   const content=blocks(parser.lexer(source.replace(/\r\n?/g,'\n'))),body={type:'doc',content:content.length?content:[empty()]};
   validateBody(body);return body;
 }
@@ -289,9 +289,28 @@ function canonical(node:RichNode):RichNode{
   for(const child of node.content??[]){const next=canonical(child),previous=content.at(-1);if(next.type==='text'&&previous?.type==='text'&&JSON.stringify(next.marks)===JSON.stringify(previous.marks))previous.text=(previous.text??'')+(next.text??'');else content.push(next);}
   return {type:node.type,...(node.text!==undefined?{text:node.text}:{}),...(Object.keys(attrs).length?{attrs:ordered(attrs) as Record<string,unknown>}:{}),...(node.marks?.length?{marks:node.marks.map(canonicalMark).sort((a,b)=>a.type.localeCompare(b.type))}:{}),...(content.length?{content}:{})};
 }
+const serializedBlockCache=new WeakMap<RichNode,{source:string;attrs:RichNode['attrs'];content:RichNode['content'];marks:RichNode['marks'];text:RichNode['text'];result:string}>();
 function serializeSafely(node:RichNode):string{
   const source=serialize(node);
-  try{const parsed=parseMarkdownDocument(source);if(parsed.content?.length===1&&JSON.stringify(canonical(node))===JSON.stringify(canonical(parsed.content[0])))return source;}catch{/* Retain the original node below. */}
-  return preserved(node);
+  const cached=serializedBlockCache.get(node);
+  if(
+    cached&&
+    cached.source===source&&
+    cached.attrs===node.attrs&&
+    cached.content===node.content&&
+    cached.marks===node.marks&&
+    cached.text===node.text
+  ){
+    return cached.result;
+  }
+  let result:string;
+  try{
+    const parsed=parseMarkdownDocument(source);
+    result=parsed.content?.length===1&&JSON.stringify(canonical(node))===JSON.stringify(canonical(parsed.content[0]))?source:preserved(node);
+  }catch{
+    result=preserved(node);
+  }
+  serializedBlockCache.set(node,{source,attrs:node.attrs,content:node.content,marks:node.marks,text:node.text,result});
+  return result;
 }
 export function serializeMarkdownDocument(body:RichNode):string{validateBody(body);if(body.content?.length===1&&body.content[0].type==='paragraph'&&!body.content[0].content?.length)return '';return sequence(body.content??[]);}

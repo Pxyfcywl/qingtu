@@ -8,11 +8,11 @@ import {TableKit} from '@tiptap/extension-table';
 import {QingtuTable} from './flat-table';
 import {DiagramCodeBlock} from './DiagramCodeBlock';
 import {lowlight} from '../domain/code-highlight';
-import {AlignedCell,AlignedHeader,FormattedPaste,insertClipboardTextIntoEditor} from './FormattedPaste';
+import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,FormattedPaste,insertClipboardTextIntoEditor} from './FormattedPaste';
 import FloatingEditorTools from './FloatingEditorTools';
 import {openImagePreview} from './Media';
 import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage } from '../bridge';
-import { addAsset,editDocument,patchState,showError,getState } from '../state';
+import { addAsset,editDocument,patchState,redoCommand,showError,getState,undoCommand } from '../state';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -25,10 +25,11 @@ import {Video} from './VideoExtension';
 import {AllSelection,NodeSelection,TextSelection} from '@tiptap/pm/state';
 import '../styles-editor.css';
 import {revealEditorCaret} from './editor-scroll';
-import {ListNumbers} from './ListNumbers';
+import {ListNumbers,isSingleTextblockInlineEdit} from './ListNumbers';
 import {registerMarkdownSelection} from './markdown-selection';
 import {CalloutNode,HighlightMark,SubscriptMark,SuperscriptMark,TaskList,TyporaShortcuts,TyporaTaskItem} from './TyporaExtensions';
 import {CommentMark,registerActiveBodyEditor} from './CommentExtension';
+import {seedPmRichCache,serializePmDocIncremental,syncEditorBodyIncremental} from './editor-body-sync';
 
 function validateProseMirrorStructure(root:PMNode):void{
   const walk=(node:PMNode,depth:number,insideColumns:boolean)=>{
@@ -51,7 +52,7 @@ const Columns=Node.create({name:'columns',group:'block',content:'column{2}',isol
   addAttributes(){return {ratio:{default:'1:1'}};},
   parseHTML(){return [{tag:'div[data-columns]'}];},
   renderHTML({HTMLAttributes}){return ['div',mergeAttributes({'data-columns':'','class':'rich-columns','data-ratio':HTMLAttributes.ratio}),0];},
-  addProseMirrorPlugins(){return [new Plugin({filterTransaction(transaction){if(!transaction.docChanged)return true;try{validateProseMirrorStructure(transaction.doc);return true;}catch(error){queueMicrotask(()=>showError(error));return false;}}})];}});
+  addProseMirrorPlugins(){return [new Plugin({filterTransaction(transaction){if(!transaction.docChanged||isSingleTextblockInlineEdit(transaction))return true;try{validateProseMirrorStructure(transaction.doc);return true;}catch(error){queueMicrotask(()=>showError(error));return false;}}})];}});
 const Column=Node.create({name:'column',content:'block+',isolating:true,
   parseHTML(){return [{tag:'div[data-column]'}];},renderHTML(){return ['div',{'data-column':'','class':'rich-column'},0];}});
 const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,selectable:true,draggable:false,
@@ -133,6 +134,8 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   const lastPmDoc=useRef<PMNode|null>(null);
   const committedBodyRef=useRef<RichNode>(body);
   const dirty=useRef(false);
+  const discretePending=useRef(false);
+  const discreteSeq=useRef(0);
   const editorRef=useRef<Editor|null>(null);
   const finishRef=useRef(onFinish);finishRef.current=onFinish;
   const toolbarSig=useRef('');
@@ -140,13 +143,24 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   const commit=(current:Editor)=>{
     if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}
     if(current.isDestroyed||!dirty.current||getState().doc?.id!==originDoc.current||!getState().doc?.nodes[id])return;
-    if(lastPmDoc.current&&current.state.doc.eq(lastPmDoc.current)){dirty.current=false;return;}
-    const value=current.getJSON() as RichNode;
+    if(lastPmDoc.current&&current.state.doc.eq(lastPmDoc.current)){dirty.current=false;discretePending.current=false;return;}
+    const value=serializePmDocIncremental(current.state.doc);
     validateBody(value);
     lastPmDoc.current=current.state.doc;
-    editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group:'body:'+id});
+    const isDiscrete=discretePending.current;
+    discretePending.current=false;
+    const group=isDiscrete?`body:${id}:discrete:${++discreteSeq.current}`:`body:${id}`;
+    editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group});
     committedBodyRef.current=getState().doc?.nodes[id]?.body??value;
+    seedPmRichCache(current.state.doc,committedBodyRef.current);
     dirty.current=false;
+  };
+  const prepareDiscreteEdit=(current:Editor|null)=>{
+    if(!current||current.isDestroyed)return;
+    if(dirty.current&&!composing.current&&!current.view.composing){
+      try{commit(current);}catch(error){showError(error);}
+    }
+    discretePending.current=true;
   };
   const scheduleCommit=(current:Editor)=>{
     if(commitTimer.current)clearTimeout(commitTimer.current);
@@ -211,13 +225,40 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
         void insertFiles(files);return true;
       },
       handleDOMEvents:{
+        beforeinput(_view,event){
+          const inputType=(event as InputEvent).inputType;
+          if(inputType==='historyUndo'||inputType==='historyRedo'){
+            // Always prevent WebKit/WKWebView native C++ contenteditable DOM undo/redo,
+            // which otherwise mutates ProseMirror's live DOM directly and freezes long documents.
+            event.preventDefault();
+            if(!composing.current&&!editorRef.current?.view.composing){
+              if(inputType==='historyRedo')redoCommand();
+              else undoCommand();
+            }
+            return true;
+          }
+          return false;
+        },
+        paste(){prepareDiscreteEdit(editorRef.current);return false;},
+        drop(){prepareDiscreteEdit(editorRef.current);return false;},
         copy(_view,event){if(copySelectedImage(editorRef.current)){event.preventDefault();return true;}return false;},
         compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
     onSelectionUpdate({editor:ed}){const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}},
-    onUpdate({editor:ed}) {dirty.current=true;const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
+    onUpdate({editor:ed,transaction}) {if(transaction.getMeta('uiEvent')==='paste'||transaction.getMeta('uiEvent')==='drop')discretePending.current=true;dirty.current=true;const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
   },[id]);
   editorRef.current=editor;
-  useEffect(()=>{if(editor&&!lastPmDoc.current)lastPmDoc.current=editor.state.doc;},[editor]);
+  useEffect(()=>{if(editor&&!lastPmDoc.current){lastPmDoc.current=editor.state.doc;seedPmRichCache(editor.state.doc,committedBodyRef.current);}},[editor]);
+  useEffect(()=>{
+    if(!editor)return;
+    const onDiscrete=()=>prepareDiscreteEdit(editor);
+    const frame=requestAnimationFrame(()=>{
+      if(!editor.isDestroyed)editor.view.dom.addEventListener(BEFORE_DISCRETE_EDIT_EVENT,onDiscrete);
+    });
+    return()=>{
+      cancelAnimationFrame(frame);
+      if(!editor.isDestroyed)editor.view.dom.removeEventListener(BEFORE_DISCRETE_EDIT_EVENT,onDiscrete);
+    };
+  },[editor]);
   useEffect(()=>{if(!editor)return;return registerActiveBodyEditor(id,editor);},[editor,id]);
   useEffect(()=>{onEditorReady?.(editor);return()=>onEditorReady?.(null);},[editor,onEditorReady]);
   useEffect(()=>{
@@ -266,7 +307,8 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     if(!current||current===committedBodyRef.current)return;
     committedBodyRef.current=current;
     dirty.current=false;
-    editor.commands.setContent(current,{emitUpdate:false});
+    discretePending.current=false;
+    syncEditorBodyIncremental(editor,current);
     lastPmDoc.current=editor.state.doc;
   },[body,editor,id]);
   if(!editor)return null;
@@ -277,6 +319,7 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
       const asset=await pasteSystemClipboardImage();
       if(!asset||currentEditor.isDestroyed||getState().doc?.id!==originDoc.current)return;
       addAsset(asset);
+      prepareDiscreteEdit(currentEditor);
       currentEditor.chain().focus().insertContent({type:'assetImage',attrs:{assetId:asset.id,alt:asset.name}}).run();
     }catch(error){showError(error);}
   }
@@ -293,6 +336,7 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
       for(const file of files){const asset=await importMediaFile(file,operation.signal);if(!current())return;assets.push(asset);}
       if(!current())return;
       assets.forEach(addAsset);
+      prepareDiscreteEdit(editor);
       editor.view.dispatch(editor.state.tr.setSelection(selection.resolve(editor.state.doc)));
       editor.chain().focus().insertContent(assets.map(asset=>({type:asset.mime.startsWith('video/')?'video':'assetImage',attrs:{assetId:asset.id,alt:asset.name}}))).run();
     }catch(error){if(current())showError(error);}
@@ -304,6 +348,7 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     const current=()=>!operation.signal.aborted&&!editor!.isDestroyed&&getState().doc?.id===originDoc.current&&getState().library?.storagePath===storage;
     try {const path=await chooseAsset(kind);if(!path||!current())return;patchState({busy:'正在导入本地媒体…'});
       const asset=await importLocalMedia(path,kind,operation.signal);if(!current())return;addAsset(asset);
+      prepareDiscreteEdit(editor!);
       editor!.chain().focus().insertContent({type:kind==='image'?'assetImage':'video',attrs:{assetId:asset.id,alt:asset.name}}).run();
     }catch(error){if(current())showError(error);}
     finally{if(operation.isCurrent()&&getState().busy==='正在导入本地媒体…')patchState({busy:''});operation.finish();}

@@ -8,8 +8,17 @@ import {validateBody} from '../domain/body';
 import {showError} from '../state';
 import type {RichNode} from '../domain/types';
 
+export const BEFORE_DISCRETE_EDIT_EVENT='qingtu-before-discrete-edit';
+
+export function notifyBeforeDiscreteEdit(editor:Editor):void{
+  if(!editor.isDestroyed&&editor.view?.dom){
+    editor.view.dom.dispatchEvent(new CustomEvent(BEFORE_DISCRETE_EDIT_EVENT));
+  }
+}
+
 export function insertClipboardTextIntoEditor(editor:Editor,rawText:string):void{
   if(!rawText||editor.isDestroyed)return;
+  notifyBeforeDiscreteEdit(editor);
   const {state,view}=editor;
   const inCode=state.selection.$from.parent.type.spec.code||state.selection.$from.marks().some(mark=>mark.type.name==='code');
   if(inCode){

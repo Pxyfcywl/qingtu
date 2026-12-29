@@ -1,5 +1,15 @@
 # 更新记录
 
+## v0.1.32 · 长文档外部粘贴与撤回零卡死深度修复
+
+2026-12-29，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **拦截 macOS `WKWebView` 原生 `undo:` / `beforeinput` DOM 篡改**：在 macOS 应用菜单中将 `Edit → 撤销 / 重做`（`⌘Z` / `⇧⌘Z`）由系统原生 `PredefinedMenuItem`（向 `WKWebView` 发送 `sel!(undo:)` / `sel!(redo:)`）替换为轻图统一历史事件路由（保留弹窗输入框与未闭合源码草稿的局部文本撤销），并在 `BodyEditor` 与窗口捕获层拦截 `beforeinput`（`historyUndo` / `historyRedo`），彻底解决外部富文本粘贴后按 `⌘Z` 触发 WebKit 原生 C++ `CompositeEditCommand` 直接撕裂 ProseMirror DOM 并导致整篇长文档 `DOMParser` 重解析卡死的问题；同步为 `mathNodeView` 补齐 `data-math*` / `data-latex` 实时 DOM 属性。
+- **双向 `WeakMap` 块级增量序列化与最小差异撤回同步**：新增 `src/components/editor-body-sync.ts`，以 `serializePmDocIncremental` 替代整树 `getJSON()`，并以 `syncEditorBodyIncremental`（支持顶层前后缀匹配及 `columns` / `callout` / 列表等嵌套容器下钻）替代整篇 `editor.commands.setContent` 全量替换。在数百上千块长文档中粘贴超过 5 块的外部章节再撤回时，未改动 `PMNode` 保持 100% `===` 引用恒等，直接命中 ProseMirror `ViewTreeUpdater.preMatch`，消除全篇 KaTeX 公式、扁平化表格 `ResizeObserver`、Mermaid 图表与 `qwidget://` 沙盒 `iframe` 的销毁重建风暴，并保持光标留在原撤销位置；同时将粘贴/拖放/插图设为独立撤销帧（粘贴前自动落盘未提交打字草稿），防止撤回粘贴时误撤回此前输入的文字。
+- **代码块装饰树区间局部修补与超长源码往返加速**：`smart-code-highlight.ts` 新增内容 LRU 缓存并跳过普通文本块内联遍历，基于 `findDiffStart / findDiffEnd` 仅对变更区间重叠的代码块增量更新 `DecorationSet`（避免每次粘贴/撤回重新分配全篇上万个高亮 `Decoration`）；`markdown-document.ts` 将源码解析上限放宽至 50 MB 并增加块级序列化 `WeakMap` 缓存，`MarkdownWorkspace` 对超 2.4 万字符源码启用 `180ms` 自适应防抖提交（保存/撤销/切页仍 0ms 同步刷盘）。
+
+120 项前端单元测试（25 个测试套件）与 31 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.31 · 融合式结构化阅读大纲与本地架构文档全面同步
 
 2026-12-29，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.31](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.31) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.32](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.32) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,17 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.31 · 融合式结构化阅读大纲（树形折叠 · 论文自动编号 · 滚动追踪 · Notion 悬浮刻度）（2026-12-29）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.32 · 长文档外部粘贴与撤回零卡死深度修复（增量块同步 · 原生 `⌘Z` 菜单路由 · 局部语法装饰修补）（2026-12-29）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.32：长文档外部粘贴与撤回零卡死深度修复
+
+针对超长 Markdown 文档（数百至上千块、含大量 KaTeX 公式、对比表格、代码块与交互式 HTML 组件）中从外部复制一段内容粘贴进来后按 `⌘Z` / `Ctrl+Z` 撤回会触发界面卡死的问题，本版从 macOS 原生菜单响应链、ProseMirror 增量块差异同步与代码块装饰树局部修补三个层级彻底根治：
+
+- **阻断 macOS `WKWebView` 原生 C++ `contenteditable` 撤销劫持**：重构 macOS 顶部 `Edit` 原生菜单，将 `⌘Z` / `⇧⌘Z` 统一路由至轻图全局文档历史栈，并在编辑器与全局输入捕获层全面拦截 `beforeinput`（`historyUndo` / `historyRedo`），杜绝外部富文本粘贴或输入法输入后系统菜单直接触发 WebKit 底层 `CompositeEditCommand::unapply()` 撕裂 ProseMirror DOM 并诱发整篇长文档重解析死锁。
+- **双向 `WeakMap` 块级增量同步替代整篇 `setContent` 重建**：新增 `editor-body-sync` 引擎（`WeakMap<PMNode, RichNode>` 双向映射 + 前后缀/嵌套容器差异下钻），撤销与重做跨多块（`6+` 乃至上百块）外部粘贴时仅对变更区间派发局部 `ReplaceStep`，其余数百上千个未改动 `PMNode` 保持 100% `===` 引用恒等——完美命中 ProseMirror `ViewTreeUpdater.preMatch`，零 KaTeX 重排、零表格 `ResizeObserver` 重建、零交互组件 `iframe` 重载，光标原地保持不跳回文首；同时确保每次粘贴独立成帧，不与粘贴前的连续打字误合并。
+- **代码块语法高亮区间局部修补与百万字符源码往返提速**：`smart-code-highlight` 升级为 `WeakMap` + 内容 LRU 双层缓存，并基于 `findDiffStart / findDiffEnd` 仅修补变更区间内的代码块装饰（保留未改代码块的持久化 `DecorationSet` B-Tree 并跳过全部普通段落内联遍历）；Markdown 源码视图放宽至 50 MB 容量上限并引入块级序列化缓存与长文输入防抖，80 万字符单卡源码撤回恢复耗时 `< 15ms`。
+
+[v0.1.32 安装与修复说明](docs/release/0.1.32-install.md)
 
 ## v0.1.31：融合式结构化阅读大纲（树形折叠 · 论文自动编号 · 滚动追踪 · 悬浮刻度）
 
@@ -156,12 +166,12 @@
 
 ## 下载与安装
 
-前往 [v0.1.31 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.31) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
+前往 [v0.1.32 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.32) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
 
-- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.31-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
-- **Windows x64**：v0.1.31 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
+- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.32-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
+- **Windows x64**：v0.1.32 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
 
-更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.31-install.md)。
+更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.32-install.md)。
 
 ## 从第一张导图开始
 
@@ -224,7 +234,7 @@ npm run build:mac             # macOS 打包 .app 与 .dmg
 
 ## 发布与验证
 
-v0.1.31 通过 **116 项前端单元测试（24 个测试文件）与 31 项 Rust 后端单元测试**，覆盖融合式树形/论文编号大纲与标题公式提取、60 万字符超长单卡零卡顿击键基准、交互组件视口懒挂载高度记忆、超千块多组件大卡片无上限读写与 `.qmap` 往返、全场景无损原图剪贴板读写、7 色彩虹文字原位评论、扁平化微缩表格、LaTeX 中文输入法自适应纠错与防抖锁定预览、Gemini 网页复合格式粘贴、PDF 素材入库与节点删除资源自动回收。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
+v0.1.32 通过 **120 项前端单元测试（25 个测试文件）与 31 项 Rust 后端单元测试**，覆盖超长文档外部粘贴与撤回/重做增量块同步（100% 未改 `PMNode` 引用恒等）、融合式树形/论文编号大纲与标题公式提取、60 万字符超长单卡零卡顿击键基准、交互组件视口懒挂载高度记忆、超千块多组件大卡片无上限读写与 `.qmap` 往返、全场景无损原图剪贴板读写、7 色彩虹文字原位评论、扁平化微缩表格、LaTeX 中文输入法自适应纠错与防抖锁定预览、Gemini 网页复合格式粘贴、PDF 素材入库与节点删除资源自动回收。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
 
 项目采用**文档与 GitHub Release 同步归档机制**（详见 [AGENTS.md](AGENTS.md)）：每次功能迭代或交互修复确认后，同步更新相关文档并推送 GitHub 标签与安装包，便于随时按历史版本降级回退或恢复；本机环境仅保留唯一正式安装应用与最新一期构建镜像。
 

@@ -116,9 +116,24 @@ export default function App() {
   useEffect(()=>{void call<LibraryInfo>('bootstrap').then(openInitial).catch(e=>{showError(e);setStarting(false);});},[]);
   useEffect(()=>{
     if(!desktop)return;
-    let dispose:(()=>void)|undefined;
-    import('@tauri-apps/api/event').then(({listen})=>listen<string>('open-project',event=>void importProject(event.payload))).then(fn=>dispose=fn);
-    return()=>dispose?.();
+    let disposeProject:(()=>void)|undefined;
+    let disposeHistory:(()=>void)|undefined;
+    import('@tauri-apps/api/event').then(({listen})=>{
+      void listen<string>('open-project',event=>void importProject(event.payload)).then(fn=>disposeProject=fn);
+      void listen<'undo'|'redo'>('qingtu-history',event=>{
+        if(compositionActive.current||getState().busy||document.querySelector('dialog[open]'))return;
+        const active=document.activeElement;
+        if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement){
+          if(active.closest('.comment-popover,.math-popover,.search-field,.pdf-workspace')||active.getAttribute('data-uncommitted-error')==='true'){
+            document.execCommand(event.payload==='redo'?'redo':'undo');
+            return;
+          }
+        }
+        if(event.payload==='redo')redoCommand();
+        else undoCommand();
+      }).then(fn=>disposeHistory=fn);
+    });
+    return()=>{disposeProject?.();disposeHistory?.();};
   },[]);
   useEffect(()=>{
     if(!desktop)return;
@@ -164,9 +179,21 @@ export default function App() {
       if(document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"],.markdown-workspace,.pdf-workspace')))return;
       if(copySelectedCanvasImage())event.preventDefault();
     };
+    const onBeforeInput=(event:InputEvent)=>{
+      if(event.defaultPrevented)return;
+      if(event.inputType!=='historyUndo'&&event.inputType!=='historyRedo')return;
+      const target=event.target;
+      if(target instanceof Element&&target.closest('[contenteditable="true"]')){
+        event.preventDefault();
+        if(!compositionActive.current&&!getState().busy&&!document.querySelector('dialog[open]')){
+          if(event.inputType==='historyRedo')redoCommand();
+          else undoCommand();
+        }
+      }
+    };
     const add=(event:Event)=>addNode(undefined,(event as CustomEvent).detail);
-    window.addEventListener('keydown',handle);window.addEventListener('copy',onCopy);window.addEventListener('qingtu-add-child',add);
-    return()=>{window.removeEventListener('keydown',handle);window.removeEventListener('copy',onCopy);window.removeEventListener('qingtu-add-child',add);};
+    window.addEventListener('beforeinput',onBeforeInput,true);window.addEventListener('keydown',handle);window.addEventListener('copy',onCopy);window.addEventListener('qingtu-add-child',add);
+    return()=>{window.removeEventListener('beforeinput',onBeforeInput,true);window.removeEventListener('keydown',handle);window.removeEventListener('copy',onCopy);window.removeEventListener('qingtu-add-child',add);};
   },[]);
   useEffect(()=>{if(state.notice&&!state.notice.startsWith('image:')){const t=setTimeout(()=>patchState({notice:''}),4500);return()=>clearTimeout(t);}},[state.notice]);
   useEffect(()=>{const paste=(event:ClipboardEvent)=>{
