@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.29](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.29) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.30](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.30) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,17 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.29 · 解除单卡片块数与字数上限及超长卡片零分配结构校验（2026-12-29）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.30 · 超长 Markdown 单卡片防卡顿深度优化（2026-12-29）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.30：超长 Markdown 单卡片防卡顿深度优化
+
+针对 Typora 等富文本编辑器在单篇超长文档（几十万字、大量有序列表、表格与十余个交互式组件同卡并存）下容易出现的打字与滚动掉帧问题，本版从编辑器每次击键链路、状态同步与视口渲染三个层面完成底层提速：
+
+- **多级有序列表零 `toJSON()` 遍历与单段落 `O(1)/O(log N)` 快速通道**：重构多级编号插件（`1.`、`1.1`、`1.1.1`），彻底移除每次击键时的整卡 `doc.toJSON()` 序列化；普通段落与代码块内打字直接走 `DecorationSet.map` 增量位置映射，结构变更时也仅扫描非文本容器节点（跳过所有段落与长代码块），60 万字 + 1200 块单卡连续敲击 60 键总耗时 `< 35ms`。
+- **自适应防抖提交与全链路零冗余 `JSON.stringify`**：编辑器自动按文档规模在 `90ms ~ 450ms` 间平滑调节后台同步间隔（按 `⌘S` / `Esc` / 切换标签仍 0ms 立即落盘）；利用 ProseMirror 不可变节点 `doc.eq` 与引用追踪彻底消除自动提交、撤销栈权重估算与全页编辑模式下的重复整卡 `JSON.stringify` 及大纲深层递归扫描。
+- **交互式 `html-widget` 视口懒挂载休眠 & 离屏渲染跳过**：基于双阈值 `IntersectionObserver`（提前 `900px` 预热唤醒、远离视口 `2200px` 自动休眠回收 `iframe`）并配合 LRU 高度记忆缓存，单卡放置十余个交互式组件时仅挂载可视区附近的 `iframe` 且滚动零跳动（PNG 导出与幻灯片演示自动全量唤醒）；阅读态折叠源码改为展开时按需挂载 DOM，并对长卡片/分屏预览离屏块启用 `content-visibility: auto` 布局跳过。
+
+[v0.1.30 安装与性能优化说明](docs/release/0.1.30-install.md)
 
 ## v0.1.29：解除单卡片块数与字数上限及超长卡片实时输入优化
 
@@ -135,12 +145,12 @@
 
 ## 下载与安装
 
-前往 [v0.1.29 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.29) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
+前往 [v0.1.30 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.30) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
 
-- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.29-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
-- **Windows x64**：v0.1.29 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
+- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.30-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
+- **Windows x64**：v0.1.30 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
 
-更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.29-install.md)。
+更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.30-install.md)。
 
 ## 从第一张导图开始
 
@@ -203,7 +213,7 @@ npm run build:mac             # macOS 打包 .app 与 .dmg
 
 ## 发布与验证
 
-v0.1.29 通过 **110 项前端单元测试（23 个测试文件）与 31 项 Rust 后端单元测试**，覆盖超千块多组件大卡片无上限读写与 `.qmap` 往返、全场景无损原图剪贴板读写、7 色彩虹文字原位评论、扁平化微缩表格、LaTeX 中文输入法自适应纠错与防抖锁定预览、Gemini 网页复合格式粘贴、大组件同卡零卡顿增量代码高亮、PDF 素材入库与节点删除资源自动回收。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
+v0.1.30 通过 **112 项前端单元测试（23 个测试文件）与 31 项 Rust 后端单元测试**，覆盖 60 万字符超长单卡零卡顿击键基准、交互组件视口懒挂载高度记忆、超千块多组件大卡片无上限读写与 `.qmap` 往返、全场景无损原图剪贴板读写、7 色彩虹文字原位评论、扁平化微缩表格、LaTeX 中文输入法自适应纠错与防抖锁定预览、Gemini 网页复合格式粘贴、PDF 素材入库与节点删除资源自动回收。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
 
 项目采用**文档与 GitHub Release 同步归档机制**（详见 [AGENTS.md](AGENTS.md)）：每次功能迭代或交互修复确认后，同步更新相关文档并推送 GitHub 标签与安装包，便于随时按历史版本降级回退或恢复；本机环境仅保留唯一正式安装应用与最新一期构建镜像。
 

@@ -121,7 +121,16 @@ export const DiagramCodeBlock=CodeBlock.extend({
     return {
       dom,
       contentDOM:code,
-      update(next){if(next.type!==current.type)return false;current=next;refresh();return true;},
+      update(next){
+        if(next.type!==current.type)return false;
+        if(next===current||(next.sameMarkup(current)&&next.content.eq(current.content))){
+          current=next;
+          return true;
+        }
+        current=next;
+        refresh();
+        return true;
+      },
       stopEvent(event){return preview.contains(event.target as globalThis.Node);},
       ignoreMutation(mutation){return mutation.type!=='selection'&&!code.contains(mutation.target);},
       destroy(){if(timer)clearTimeout(timer);diagram?.destroy();widget?.destroy();closeModal?.();},

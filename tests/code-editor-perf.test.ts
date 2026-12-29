@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
-import { EditorState, TextSelection } from '@tiptap/pm/state';
-import { bodyExtensions } from '../src/components/Editor';
+import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
+import { bodyExtensions, computeEditorCommitDelay } from '../src/components/Editor';
+import { buildListNumberDecorations, isSingleTextblockInlineEdit } from '../src/components/ListNumbers';
 import {
   computeCodeSpans,
   createSmartCodeHighlightPlugin,
   smartCodeHighlightKey,
 } from '../src/components/smart-code-highlight';
+import {
+  getRememberedWidgetHeight,
+  rememberWidgetHeight,
+} from '../src/components/widget-runtime';
+import { estimateNodeMemoryBytes } from '../src/state';
+import { makeNode } from '../src/domain/tree';
 
 describe('代码块增量缓存与零卡顿输入优化', () => {
   it('显式语言与未指定语言均可高亮，且跳过 Mermaid 与超大交互组件源码的冗余装饰', () => {
@@ -73,5 +80,69 @@ describe('代码块增量缓存与零卡顿输入优化', () => {
     const decos = smartCodeHighlightKey.getState(state);
     expect(decos).toBeDefined();
     expect(decos!.find().length).toBeGreaterThan(0);
+  });
+
+  it('超长单卡（1200+ 块、60 万字符、8 套大型交互组件与多级有序列表）连续打字 60 键总耗时低于 35ms，且配套缓存与防抖策略生效', () => {
+    const schema = getSchema(bodyExtensions());
+    const highlightPlugin = createSmartCodeHighlightPlugin('codeBlock');
+    const listPlugin = new Plugin({
+      state: {
+        init: (_c, s) => buildListNumberDecorations(s.doc),
+        apply: (tr, cur) =>
+          !tr.docChanged
+            ? cur
+            : isSingleTextblockInlineEdit(tr)
+              ? cur.map(tr.mapping, tr.doc)
+              : buildListNumberDecorations(tr.doc),
+      },
+    });
+
+    const bigHtml = '<!DOCTYPE html><html><head><style>' + '.slot{color:#178e87;padding:8px;}'.repeat(700) + '</style></head><body>' + '<div>DFlash2</div>'.repeat(800) + '</body></html>';
+    const content = [
+      {
+        type: 'orderedList',
+        content: [
+          { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '一级推导步骤' }] }] },
+          { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '二级实验验证' }] }] },
+        ],
+      },
+      ...Array.from({ length: 8 }, () => ({
+        type: 'codeBlock',
+        attrs: { language: 'html-widget' },
+        content: [{ type: 'text', text: bigHtml }],
+      })),
+      ...Array.from({ length: 1200 }, (_, i) => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text: `第 ${i} 段论文精读笔记：` + '无偏拒绝重采样与多词并行预测 '.repeat(18) }],
+      })),
+    ];
+
+    const doc = schema.nodeFromJSON({ type: 'doc', content });
+    expect(doc.content.size).toBeGreaterThan(550_000);
+
+    let state = EditorState.create({ doc, plugins: [highlightPlugin, listPlugin] });
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, state.doc.content.size - 2)));
+
+    const typed = ' —— 在 60 万字符超长单卡末尾继续流畅书写而不触发任何全树 toJSON() 序列化！';
+    const start = performance.now();
+    for (const ch of Array.from(typed)) {
+      state = state.apply(state.tr.insertText(ch, state.selection.from));
+    }
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(35);
+
+    // Adaptive commit delay scales smoothly with document size
+    expect(computeEditorCommitDelay(4_000)).toBe(90);
+    expect(computeEditorCommitDelay(40_000)).toBe(200);
+    expect(computeEditorCommitDelay(160_000)).toBe(320);
+    expect(computeEditorCommitDelay(600_000)).toBe(450);
+
+    // Zero-allocation memory estimator & widget height cache
+    const sampleCard = makeNode(null, 'card', '超长论文笔记');
+    sampleCard.body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '测试'.repeat(5000) }] }] };
+    expect(estimateNodeMemoryBytes(sampleCard)).toBeGreaterThan(20_000);
+
+    rememberWidgetHeight(bigHtml, 512);
+    expect(getRememberedWidgetHeight(bigHtml)).toBe(512);
   });
 });

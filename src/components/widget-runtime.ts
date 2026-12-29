@@ -9,36 +9,101 @@ function nextWidgetId(prefix = 'qw'): string {
   return `${prefix}-${Date.now().toString(36)}-${widgetSeq}`;
 }
 
+const widgetHeightCache = new Map<string, number>();
+
+export function widgetSourceCacheKey(source: string): string {
+  let hash = 2166136261 >>> 0;
+  const step = Math.max(1, Math.floor(source.length / 256));
+  for (let i = 0; i < source.length; i += step) {
+    hash ^= source.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `${source.length}:${hash.toString(36)}`;
+}
+
+export function rememberWidgetHeight(source: string, height: number): void {
+  if (!Number.isFinite(height) || height < 48) return;
+  const key = widgetSourceCacheKey(source);
+  if (widgetHeightCache.has(key)) widgetHeightCache.delete(key);
+  else if (widgetHeightCache.size >= 256) {
+    const oldest = widgetHeightCache.keys().next().value;
+    if (oldest !== undefined) widgetHeightCache.delete(oldest);
+  }
+  widgetHeightCache.set(key, height);
+}
+
+export function getRememberedWidgetHeight(source: string): number | undefined {
+  return widgetHeightCache.get(widgetSourceCacheKey(source));
+}
+
 export function attachWidget(container: HTMLElement, initialSource: string) {
   let disposed = false;
   let activeId = '';
   let iframe: HTMLIFrameElement | null = null;
-  let currentHeight = 260;
+  let latestSource = initialSource;
+  let currentHeight = getRememberedWidgetHeight(initialSource) ?? 260;
+  let isMounted = false;
+  let nearViewport = false;
+
+  container.style.minHeight = `${currentHeight}px`;
+
+  const renderHibernatedPlaceholder = () => {
+    delete container.dataset.contentLoading;
+    container.style.minHeight = `${currentHeight}px`;
+    const box = document.createElement('div');
+    box.className = 'widget-hibernated';
+    box.textContent = '✦ 交互式组件已就绪 · 滚动至可视区自动激活';
+    box.onclick = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      mountFrame(latestSource);
+    };
+    container.replaceChildren(box);
+  };
+
+  const hibernateFrame = () => {
+    if (disposed || !isMounted) return;
+    isMounted = false;
+    iframe = null;
+    if (activeId) {
+      unmountWidgetFrame(activeId);
+      activeId = '';
+    }
+    renderHibernatedPlaceholder();
+  };
 
   const onMessage = (event: MessageEvent) => {
     if (disposed || !event.data || typeof event.data !== 'object') return;
     const msg = event.data as { type?: string; id?: string; height?: number };
     if (msg.type === 'qingtu-widget-resize' && msg.id === activeId && typeof msg.height === 'number' && Number.isFinite(msg.height)) {
       const clamped = Math.max(48, Math.min(3600, Math.ceil(msg.height)));
-      if (iframe && Math.abs(clamped - currentHeight) >= 1) {
+      rememberWidgetHeight(latestSource, clamped);
+      if (Math.abs(clamped - currentHeight) >= 1) {
         currentHeight = clamped;
-        iframe.style.height = `${clamped}px`;
+        container.style.minHeight = `${clamped}px`;
+        if (iframe) iframe.style.height = `${clamped}px`;
       }
     }
   };
   window.addEventListener('message', onMessage);
 
-  const render = (source: string) => {
+  const mountFrame = (source: string) => {
     if (disposed) return;
+    isMounted = true;
     if (activeId) unmountWidgetFrame(activeId);
     const id = nextWidgetId('qw');
     activeId = id;
+    const cachedHeight = getRememberedWidgetHeight(source);
+    if (cachedHeight && cachedHeight !== currentHeight) {
+      currentHeight = cachedHeight;
+    }
+    container.style.minHeight = `${currentHeight}px`;
     container.dataset.contentLoading = 'true';
 
     const html = buildWidgetDocument(source, id, false);
     void mountWidgetFrame(id, html)
       .then(target => {
-        if (disposed || activeId !== id) {
+        if (disposed || !isMounted || activeId !== id) {
           unmountWidgetFrame(id);
           return;
         }
@@ -64,15 +129,70 @@ export function attachWidget(container: HTMLElement, initialSource: string) {
       });
   };
 
-  render(initialSource);
+  const shouldForceEager = () =>
+    typeof IntersectionObserver === 'undefined' ||
+    Boolean(container.closest('.exporting,.presentation-slide'));
+
+  let wakeObserver: IntersectionObserver | null = null;
+  let keepAliveObserver: IntersectionObserver | null = null;
+
+  const onExportPng = () => {
+    if (!disposed && !isMounted && container.closest('.react-flow__viewport')) {
+      mountFrame(latestSource);
+    }
+  };
+  window.addEventListener('qingtu-export-png', onExportPng);
+
+  if (shouldForceEager()) {
+    nearViewport = true;
+    mountFrame(initialSource);
+  } else {
+    renderHibernatedPlaceholder();
+    wakeObserver = new IntersectionObserver(
+      entries => {
+        if (disposed) return;
+        for (const entry of entries) {
+          nearViewport = entry.isIntersecting;
+          if (entry.isIntersecting && !isMounted) {
+            mountFrame(latestSource);
+          }
+        }
+      },
+      { root: null, rootMargin: '900px 0px', threshold: 0 }
+    );
+    keepAliveObserver = new IntersectionObserver(
+      entries => {
+        if (disposed) return;
+        for (const entry of entries) {
+          if (!entry.isIntersecting && isMounted && !nearViewport && !shouldForceEager()) {
+            hibernateFrame();
+          }
+        }
+      },
+      { root: null, rootMargin: '2200px 0px', threshold: 0 }
+    );
+    wakeObserver.observe(container);
+    keepAliveObserver.observe(container);
+  }
 
   return {
     update(nextSource: string) {
-      render(nextSource);
+      latestSource = nextSource;
+      const remembered = getRememberedWidgetHeight(nextSource);
+      if (remembered) {
+        currentHeight = remembered;
+        container.style.minHeight = `${remembered}px`;
+      }
+      if (isMounted || nearViewport || shouldForceEager()) {
+        mountFrame(nextSource);
+      }
     },
     destroy() {
       disposed = true;
+      wakeObserver?.disconnect();
+      keepAliveObserver?.disconnect();
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('qingtu-export-png', onExportPng);
       if (activeId) {
         unmountWidgetFrame(activeId);
         activeId = '';

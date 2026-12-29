@@ -118,12 +118,20 @@ function toolbarSignature(editor:Editor):string{
 const RichCodeMark=CodeMark.extend({excludes:'code'});
 export const bodyExtensions=()=>[StarterKit.configure({undoRedo:false,codeBlock:false,code:false}),RichCodeMark,TaskList,TyporaTaskItem,HighlightMark,CommentMark,SubscriptMark,SuperscriptMark,CalloutNode,TyporaShortcuts,DiagramCodeBlock.configure({enableTabIndentation:true}),TableKit.configure({table:false,tableCell:false,tableHeader:false}),QingtuTable.configure({resizable:false}),AlignedCell,AlignedHeader,FormattedPaste,ListNumbers,Columns,Column,math('mathBlock',false),math('mathInline',true),MathClipboard,AssetImage,Video];
 
+export function computeEditorCommitDelay(docContentSize:number):number{
+  if(docContentSize<=16_000)return 90;
+  if(docContentSize<=80_000)return 200;
+  if(docContentSize<=250_000)return 320;
+  return 450;
+}
+
 function InlineEditorTools({children}:{id:string;children:React.ReactNode}){return <div className="editor-tools markdown-format-tools" aria-label="正文格式工具栏" onMouseDown={event=>{if(!(event.target instanceof HTMLSelectElement))event.preventDefault();}}>{children}</div>;}
 export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,onEditorReady}:{id:string;body:RichNode;scrollTop?:number;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void}) {
   const [entryPoint]=useState(()=>takeBodyEditPoint(id));const [,selectionTick]=useState(0);
   const [entryScroll]=useState(scrollTop);
   const originDoc=useRef(getState().doc?.id);
-  const last=useRef(JSON.stringify(body));
+  const lastPmDoc=useRef<PMNode|null>(null);
+  const committedBodyRef=useRef<RichNode>(body);
   const dirty=useRef(false);
   const editorRef=useRef<Editor|null>(null);
   const finishRef=useRef(onFinish);finishRef.current=onFinish;
@@ -132,18 +140,23 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   const commit=(current:Editor)=>{
     if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}
     if(current.isDestroyed||!dirty.current||getState().doc?.id!==originDoc.current||!getState().doc?.nodes[id])return;
-    const value=current.getJSON() as RichNode,encoded=JSON.stringify(value);if(encoded===last.current){dirty.current=false;return;}
+    if(lastPmDoc.current&&current.state.doc.eq(lastPmDoc.current)){dirty.current=false;return;}
+    const value=current.getJSON() as RichNode;
     validateBody(value);
-    editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group:'body:'+id});last.current=encoded;dirty.current=false;
+    lastPmDoc.current=current.state.doc;
+    editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group:'body:'+id});
+    committedBodyRef.current=getState().doc?.nodes[id]?.body??value;
+    dirty.current=false;
   };
   const scheduleCommit=(current:Editor)=>{
     if(commitTimer.current)clearTimeout(commitTimer.current);
+    const delay=computeEditorCommitDelay(current.state.doc.content.size);
     commitTimer.current=setTimeout(()=>{
       commitTimer.current=null;
       if(!current.isDestroyed&&!composing.current&&!current.view.composing){
         try{commit(current);}catch(error){showError(error);}
       }
-    },90);
+    },delay);
   };
   const finishEditing=()=>{const current=editorRef.current;if(!current)return;if(composing.current||current.view.composing){showError('请先确认输入法中的文字，再完成编辑');return;}try{commitDrafts();current.commands.blur();commit(current);if(finishRef.current)finishRef.current();else patchState({editingId:null});}catch(error){showError(error);}};
   const copySelectedImage=(current:Editor|null):boolean=>{
@@ -204,6 +217,7 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     onUpdate({editor:ed}) {dirty.current=true;const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
   },[id]);
   editorRef.current=editor;
+  useEffect(()=>{if(editor&&!lastPmDoc.current)lastPmDoc.current=editor.state.doc;},[editor]);
   useEffect(()=>{if(!editor)return;return registerActiveBodyEditor(id,editor);},[editor,id]);
   useEffect(()=>{onEditorReady?.(editor);return()=>onEditorReady?.(null);},[editor,onEditorReady]);
   useEffect(()=>{
@@ -246,7 +260,15 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     const remove=registerDraft('body:'+id,{commit:()=>commit(editor),composing:()=>composing.current||(!editor.isDestroyed&&editor.view.composing)});
     return()=>{if(compositionTimer.current)clearTimeout(compositionTimer.current);if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}if(!editor.isDestroyed&&!composing.current&&!editor.view.composing)try{commit(editor);}catch(error){showError(error);}remove();};
   },[editor,id]);
-  useEffect(()=>{if(!editor)return;const current=getState().doc?.nodes[id]?.body;if(current&&JSON.stringify(current)!==last.current){dirty.current=false;editor.commands.setContent(current,{emitUpdate:false});last.current=JSON.stringify(editor.getJSON());}},[body,editor,id]);
+  useEffect(()=>{
+    if(!editor)return;
+    const current=getState().doc?.nodes[id]?.body;
+    if(!current||current===committedBodyRef.current)return;
+    committedBodyRef.current=current;
+    dirty.current=false;
+    editor.commands.setContent(current,{emitUpdate:false});
+    lastPmDoc.current=editor.state.doc;
+  },[body,editor,id]);
   if(!editor)return null;
   async function insertSystemClipboardImage() {
     const currentEditor=editorRef.current;

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {Immer} from 'immer';
 import { call, libraryInfo } from './bridge';
 import { newDocument, validateDocument } from './domain/tree';
-import { uid, type Asset, type LibraryInfo, type LibraryWorkspace, type MindDocument,type NodeKind } from './domain/types';
+import { uid, type Asset, type LibraryInfo, type LibraryWorkspace, type MindDocument, type NodeKind, type RichNode } from './domain/types';
 import { commitDrafts,hasComposingDraft } from './editing';
 import {cancelOperations} from './operations';
 
@@ -37,6 +37,24 @@ export function updateWorkspace(change:(workspace:LibraryWorkspace)=>void):Promi
   void save.catch(error=>{if(snapshot.library?.workspace===next)patchState({library:{...snapshot.library,workspace:previous}});showError(error);});
   return save;
 }
+function estimateRichNodeBytes(node:RichNode|undefined):number{
+  if(!node)return 0;
+  let total=64+(node.text?node.text.length*2:0);
+  if(node.attrs){
+    for(const value of Object.values(node.attrs)){
+      total+=typeof value==='string'?value.length*2:16;
+    }
+  }
+  if(node.marks)total+=node.marks.length*48;
+  if(node.content){
+    for(let i=0;i<node.content.length;i++)total+=estimateRichNodeBytes(node.content[i]);
+  }
+  return total;
+}
+export function estimateNodeMemoryBytes(node:MindDocument['nodes'][string]):number{
+  return 128+node.title.length*2+(node.altText?node.altText.length*2:0)+estimateRichNodeBytes(node.body);
+}
+
 // Keep unchanged branches shared, without freezing coordinate objects supplied
 // by React Flow or changing Immer settings used by another library.
 const documentUpdates=new Immer({autoFreeze:false});
@@ -52,8 +70,8 @@ export function editDocument(change: (doc: MindDocument) => void,options: { hist
     if(options.history!==false) {
       const now=performance.now();const grouped=options.group&&options.group===lastGroup&&now-lastEdit<800&&undo.length>0;
       if(!grouped){
-        const changed=Object.keys(before.nodes).filter(id=>before.nodes[id]!==after.nodes[id]);
-        const weight=Object.keys(before.nodes).length*32+changed.reduce((sum,id)=>sum+JSON.stringify(before.nodes[id]).length*2,0)+1024;
+        const changedIds=Object.keys(before.nodes).filter(id=>before.nodes[id]!==after.nodes[id]);
+        const weight=Object.keys(before.nodes).length*32+changedIds.reduce((sum,id)=>sum+estimateNodeMemoryBytes(before.nodes[id]),0)+1024;
         undo.push(before);undoWeights.push(weight);historyBytes+=weight;
         while(undo.length>100||(undo.length>1&&historyBytes>64*1024*1024)){undo.shift();historyBytes-=undoWeights.shift()??0;}
       }

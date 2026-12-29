@@ -1,5 +1,15 @@
 # 更新记录
 
+## v0.1.30 · 超长 Markdown 单卡片防卡顿深度优化
+
+2026-12-29，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **多级有序列表零 `toJSON()` 遍历与单文本块增量映射**：重构 `ListNumbers` 插件，移除每次击键时的整卡 `doc.toJSON()` 全量拷贝；单段落/标题/代码块内部编辑直接走 `DecorationSet.map` 增量映射，块结构变化时仅扫描非文本容器节点（跳过全部段落文本与长代码块），并加固 `DiagramCodeBlock` 的 `sameMarkup + content.eq` 无变更短路判断。
+- **自适应防抖提交与全链路消除重复 `JSON.stringify`**：`BodyEditor` 按文档尺寸在 `90ms ~ 450ms` 间自适应调节后台提交防抖（显式保存、退出与切换标签仍 0ms 同步提交），使用 ProseMirror `doc.eq` 与提交引用追踪消除 `commit`、`useEffect`、`MarkdownWorkspace` 即时编辑态与 `state.ts` 撤销栈权重计算中的重复整卡 `JSON.stringify`，并将全页大纲提取简化为顶层/容器块扫描。
+- **交互式 `html-widget` 视口懒挂载休眠与离屏渲染跳过**：`attachWidget` 引入双阈值 `IntersectionObserver`（距视口 `900px` 预挂载、超出 `2200px` 自动休眠卸载 `iframe` 并释放沙盒缓存，PNG 导出与幻灯片演示自动全量激活）与 LRU 真实高度记忆缓存；`HtmlWidgetBlock` 折叠源码区改为展开时按需渲染 DOM，并为阅读态长卡片与分屏预览第 12 块起启用 `content-visibility: auto` 离屏布局重绘跳过。
+
+112 项前端单元测试（23 个测试套件）与 31 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.29 · 解除单卡片块数与字数上限及超长卡片实时输入优化
 
 2026-12-29，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

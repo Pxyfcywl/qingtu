@@ -13,10 +13,10 @@ import '../styles-markdown.css';
 type Mode='rich'|'source'|'split';
 const MarkdownPresentation=lazy(()=>import('./MarkdownPresentation'));
 export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node:MindNode;onReturn:()=>void;toolbarContainer:HTMLElement|null}){
-  const [mode,setMode]=useState<Mode>('rich'),[source,setSource]=useState(()=>serializeMarkdownDocument(node.body)),[error,setError]=useState('');
+  const [mode,setMode]=useState<Mode>('rich'),[source,setSource]=useState(''),[error,setError]=useState('');
   const [outlineVisible,setOutlineVisible]=useState(true);
   const [presentation,setPresentation]=useState<RichNode|null>(null);
-  const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastBody=useRef(JSON.stringify(node.body)),docId=useRef(getState().doc!.id);
+  const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
   const sourceField=useRef<HTMLTextAreaElement>(null),preview=useRef<HTMLDivElement>(null),editorRef=useRef<Editor|null>(null);
   const schema=useMemo(()=>getSchema(bodyExtensions()),[]);
   const commitSource=()=>{
@@ -30,17 +30,18 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     collectAssets(current.doc.nodes[node.id].body);
     const verifyAssets=(value:RichNode)=>{if(value.type==='assetImage'||value.type==='video'){if(!assets.has(String(value.attrs?.assetId)))throw Error('正文引用了不存在的本地素材，请保留原素材标识');}value.content?.forEach(verifyAssets);};
     verifyAssets(body);
-    const encoded=JSON.stringify(body),previous=lastBody.current;lastBody.current=encoded;
+    const previous=lastSyncedBody.current;
     editDocument(doc=>{doc.nodes[node.id].body=body;},{group:'markdown-source:'+node.id});
-    if(JSON.stringify(getState().doc?.nodes[node.id]?.body)!==encoded){lastBody.current=previous;throw Error(getState().error||'正文未能更新，请检查内容');}
+    const updated=getState().doc?.nodes[node.id]?.body;
+    if(!updated||updated===previous&&getState().error){lastSyncedBody.current=previous;throw Error(getState().error||'正文未能更新，请检查内容');}
+    lastSyncedBody.current=updated;
     dirty.current=false;setError('');
   };
   const commitRef=useRef(commitSource);commitRef.current=commitSource;
   useEffect(()=>registerDraft('markdown-source:'+node.id,{commit:()=>commitRef.current(),composing:()=>composing.current}),[node.id]);
   useEffect(()=>{
-    const encoded=JSON.stringify(node.body);
-    if(encoded===lastBody.current)return;
-    lastBody.current=encoded;dirty.current=false;setError('');
+    if(node.body===lastSyncedBody.current)return;
+    lastSyncedBody.current=node.body;dirty.current=false;setError('');
     if(mode!=='rich'){sourceRef.current=serializeMarkdownDocument(node.body);setSource(sourceRef.current);}
   },[node.body,mode]);
   const changeSource=(value:string)=>{
@@ -48,10 +49,24 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     if(!composing.current)try{commitSource();}catch(reason){setError(String(reason).replace(/^Error:\s*/,''));}
   };
   const switchMode=(next:Mode)=>{
-    try{commitDrafts();if(next!=='rich'&&mode==='rich'){const body=getState().doc?.nodes[node.id]?.body;if(body){lastBody.current=JSON.stringify(body);sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}}setMode(next);}catch(reason){showError(reason);}
+    try{commitDrafts();if(next!=='rich'&&mode==='rich'){const body=getState().doc?.nodes[node.id]?.body;if(body){lastSyncedBody.current=body;sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}}setMode(next);}catch(reason){showError(reason);}
   };
   const editorReady=useCallback((editor:Editor|null)=>{editorRef.current=editor;},[]);
-  const outline=useMemo(()=>{const result:{text:string;level:number}[]=[];const walk=(value:RichNode)=>{if(value.type==='heading')result.push({text:value.content?.map(child=>child.text??'').join('')||'未命名标题',level:Number(value.attrs?.level??1)});value.content?.forEach(walk);};walk(node.body);return result;},[node.body]);
+  const outline=useMemo(()=>{
+    if(!outlineVisible)return[];
+    const result:{text:string;level:number}[]=[];
+    const walkBlocks=(value:RichNode)=>{
+      if(value.type==='heading'){
+        result.push({text:value.content?.map(child=>child.text??'').join('')||'未命名标题',level:Number(value.attrs?.level??1)});
+        return;
+      }
+      if(value.type==='doc'||value.type==='columns'||value.type==='column'||value.type==='blockquote'||value.type==='callout'){
+        value.content?.forEach(walkBlocks);
+      }
+    };
+    walkBlocks(node.body);
+    return result;
+  },[node.body,outlineVisible]);
   const jump=(index:number)=>{
     if(mode==='rich'){
       const editor=editorRef.current;if(!editor)return;let current=0;

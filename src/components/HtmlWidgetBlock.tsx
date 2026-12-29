@@ -14,6 +14,7 @@ export default function HtmlWidgetBlock({
   const widgetRef = useRef<ReturnType<typeof attachWidget> | null>(null);
   const closeFullscreenRef = useRef<(() => void) | undefined>(undefined);
   const [copied, setCopied] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
 
   useEffect(() => {
     if (!surfaceRef.current) return;
@@ -87,12 +88,17 @@ export default function HtmlWidgetBlock({
           </button>
         </div>
       </figcaption>
-      <div ref={surfaceRef} className="widget-surface" data-content-loading="true" />
-      <details className="widget-source">
+      <div ref={surfaceRef} className="widget-surface" />
+      <details
+        className="widget-source"
+        onToggle={e => setSourceOpen(e.currentTarget.open)}
+      >
         <summary onDoubleClick={e => e.stopPropagation()}>查看 HTML 组件源码（{code.length.toLocaleString()} 字符）</summary>
-        <pre data-language="html-widget">
-          <code>{code}</code>
-        </pre>
+        {sourceOpen && (
+          <pre data-language="html-widget">
+            <code>{code}</code>
+          </pre>
+        )}
       </details>
     </figure>
   );

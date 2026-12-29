@@ -65,3 +65,7 @@
 .rich-doc .code-copy-button{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:5px;background:#2d3742;border:1px solid #43505e;color:#dce6ef;font-size:11px;line-height:1.2}
 .rich-doc .code-copy-button:hover{background:#3a4856;color:#fff}
 .exporting .code-block-bar{display:none!important}
+.react-flow__viewport:not(.exporting) .card-body>.rich-doc:not(.editor-content)>:nth-child(n+12),
+.markdown-preview>.rich-doc>:nth-child(n+12){content-visibility:auto;contain-intrinsic-size:auto 44px}
+.react-flow__viewport:not(.exporting) .card-body>.rich-doc:not(.editor-content)>:is(.code-block-shell,.table-shell,.widget-block,.diagram-block,.rich-callout):nth-child(n+12),
+.markdown-preview>.rich-doc>:is(.code-block-shell,.table-shell,.widget-block,.diagram-block,.rich-callout):nth-child(n+12){contain-intrinsic-size:auto 220px}

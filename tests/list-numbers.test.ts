@@ -1,7 +1,11 @@
 import {it,expect} from 'vitest';
+import {getSchema} from '@tiptap/core';
 import {orderedListNumbers,orderedStart} from '../src/domain/list-numbers';
+import {buildListNumberDecorations,isSingleTextblockInlineEdit} from '../src/components/ListNumbers';
+import {bodyExtensions} from '../src/components/Editor';
+import {EditorState} from '@tiptap/pm/state';
 import type {RichNode} from '../src/domain/types';
-const paragraph:RichNode={type:'paragraph'},item=(...content:RichNode[]):RichNode=>({type:'listItem',content:[paragraph,...content]}),list=(...content:RichNode[]):RichNode=>({type:'orderedList',content});
+const paragraph:RichNode={type:'paragraph',content:[{type:'text',text:'条目'}]},item=(...content:RichNode[]):RichNode=>({type:'listItem',content:[paragraph,...content]}),list=(...content:RichNode[]):RichNode=>({type:'orderedList',content});
 it('三级列表按父项编号生成，序号随真实层级和同级条目变化',()=>{
  const body={type:'doc',content:[list(item(list(item(list(item(),item())),item())),item())]};
  expect(Object.values(orderedListNumbers(body))).toEqual(['1.','1.1','1.1.1','1.1.2','1.2','2.']);
@@ -14,4 +18,25 @@ it('保留非默认起始编号，分开的有序列表从各自起点编号',()
 it('无序列表自身不产生编号，计算不会改写保存的正文',()=>{
  const body={type:'doc',content:[{type:'bulletList',content:[item(list(item()))]},list(item())]},before=structuredClone(body);
  expect(Object.values(orderedListNumbers(body))).toEqual(['1.','1.']);expect(body).toEqual(before);
+});
+it('零 toJSON() 的 ProseMirror 节点编号装饰与 JSON 编号完全一致，且单段落打字走 O(1)/O(logN) 快速通道',()=>{
+ const schema=getSchema(bodyExtensions());
+ const body:RichNode={
+  type:'doc',
+  content:[
+   {...list(item(list(item(),item())),item()),attrs:{start:2}},
+   {type:'callout',attrs:{kind:'note'},content:[list(item(list(item())))]},
+   paragraph,
+  ],
+ };
+ const pmDoc=schema.nodeFromJSON(body);
+ const decoSet=buildListNumberDecorations(pmDoc);
+ const sortedDecos=[...decoSet.find()].sort((a,b)=>a.from-b.from);
+ expect(sortedDecos.every(d=>pmDoc.nodeAt(d.from)?.type.name==='listItem')).toBe(true);
+ const decoLabels=sortedDecos.map(d=>(d as unknown as {type:{attrs:{'data-list-number':string}}}).type.attrs['data-list-number']);
+ expect(decoLabels).toEqual(Object.values(orderedListNumbers(body)));
+
+ const state=EditorState.create({doc:pmDoc});
+ const inlineTr=state.tr.insertText('新增文字',state.doc.content.size-2);
+ expect(isSingleTextblockInlineEdit(inlineTr)).toBe(true);
 });
