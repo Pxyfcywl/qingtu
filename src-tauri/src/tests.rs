@@ -492,3 +492,64 @@ fn massive_multi_widget_and_thousand_block_cards_survive_save_and_project_roundt
     let imported=other.store.import_project(&project).unwrap();
     assert_eq!(imported["nodes"]["root"]["body"]["content"].as_array().unwrap().len(),1201);
 }
+
+#[test]
+fn auto_save_skips_redundant_settings_fsync_and_preserves_untouched_cards() {
+    let mut t=TestLibrary::new();
+    let mut doc=document();
+    let mut sibling=doc["nodes"]["root"].clone();
+    sibling["id"]=json!("card-untouched");
+    sibling["kind"]=json!("card");
+    sibling["parentId"]=json!("root");
+    sibling["title"]=json!("未改动的长卡片");
+    sibling["body"]=json!({
+        "type":"doc",
+        "content":(0..300).map(|i|json!({"type":"paragraph","content":[{"type":"text","text":format!("保留段落 {i}")}]})).collect::<Vec<_>>()
+    });
+    let mut edited=doc["nodes"]["root"].clone();
+    edited["id"]=json!("card-edited");
+    edited["kind"]=json!("card");
+    edited["parentId"]=json!("root");
+    edited["title"]=json!("正在编辑的卡片");
+    edited["body"]=json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"初稿"}]}]});
+    doc["nodes"]["root"]["childIds"]=json!(["card-untouched","card-edited"]);
+    doc["nodes"]["card-untouched"]=sibling.clone();
+    doc["nodes"]["card-edited"]=edited.clone();
+
+    // First save updates recent_id -> "document-1" and writes settings.json
+    let first=t.store.save(patch(&doc,0,"save-1")).unwrap();
+    assert_eq!(first["revision"],1);
+    assert!(first["warning"].is_null());
+
+    // Block settings.json path with a directory to prove subsequent auto-saves of the SAME document
+    // skip redundant `write_settings()` disk fsyncs completely (`warning` remains null!).
+    let original_config=t.store.config_path.clone();
+    let blocked_dir=t.base.join("blocked-settings-dir");
+    fs::create_dir(&blocked_dir).unwrap();
+    t.store.config_path=blocked_dir;
+
+    edited["body"]=json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"第二次增量保存"}]}]});
+    doc["nodes"]["card-edited"]=edited.clone();
+    let incremental_patch=json!({
+        "document":doc,
+        "upserts":[edited],
+        "removedIds":[],
+        "baseRevision":1,
+        "commandId":"save-2"
+    });
+    let second=t.store.save(incremental_patch).unwrap();
+    assert_eq!(second["revision"],2);
+    assert!(second["warning"].is_null(),"Expected write_settings to be skipped when recent_id did not change");
+
+    let loaded=t.store.load("document-1").unwrap();
+    assert_eq!(loaded["nodes"]["card-untouched"]["body"],sibling["body"]);
+    assert_eq!(loaded["nodes"]["card-edited"]["body"]["content"][0]["content"][0]["text"],"第二次增量保存");
+
+    // Saving a DIFFERENT document DOES attempt write_settings (reporting non-fatal warning when blocked)
+    let mut doc2=document();
+    doc2["id"]=json!("document-2");
+    let switched=t.store.save(patch(&doc2,0,"save-doc2")).unwrap();
+    assert!(!switched["warning"].is_null());
+
+    t.store.config_path=original_config;
+}

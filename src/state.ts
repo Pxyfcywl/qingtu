@@ -26,7 +26,21 @@ let baseRevision = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pendingSave: Promise<void> | null = null;
 let firstDirty = 0;
+let lastChangedPayloadBytes = 0;
 let workspaceSave:Promise<void>=Promise.resolve();
+const assetLookupCache = new WeakMap<Asset[], Map<string, Asset>>();
+export function getAssetById(state: AppSnapshot, id: string | undefined): Asset | undefined {
+  if (!id) return undefined;
+  const list = state.library?.assets;
+  if (!list || !list.length) return undefined;
+  let map = assetLookupCache.get(list);
+  if (!map) {
+    map = new Map<string, Asset>();
+    for (let i = 0; i < list.length; i++) map.set(list[i].id, list[i]);
+    assetLookupCache.set(list, map);
+  }
+  return map.get(id);
+}
 export const emptyWorkspace=():LibraryWorkspace=>({folders:[],documentFolders:{},openIds:[]});
 export function updateWorkspace(change:(workspace:LibraryWorkspace)=>void):Promise<void> {
   const library=snapshot.library;if(!library)return Promise.resolve();
@@ -67,10 +81,11 @@ export function editDocument(change: (doc: MindDocument) => void,options: { hist
     validateDocument(changed);
     if(changed.nodes===before.nodes&&changed.title===before.title&&changed.layoutMode===before.layoutMode&&changed.viewport.x===before.viewport.x&&changed.viewport.y===before.viewport.y&&changed.viewport.zoom===before.viewport.zoom)return;
     const after={...changed,updatedAt:Date.now()};
+    const changedIds=Object.keys(before.nodes).filter(id=>before.nodes[id]!==after.nodes[id]);
+    lastChangedPayloadBytes=changedIds.reduce((sum,id)=>sum+(after.nodes[id]?estimateNodeMemoryBytes(after.nodes[id]):0),0);
     if(options.history!==false) {
       const now=performance.now();const grouped=options.group&&options.group===lastGroup&&now-lastEdit<800&&undo.length>0;
       if(!grouped){
-        const changedIds=Object.keys(before.nodes).filter(id=>before.nodes[id]!==after.nodes[id]);
         const weight=Object.keys(before.nodes).length*32+changedIds.reduce((sum,id)=>sum+estimateNodeMemoryBytes(before.nodes[id]),0)+1024;
         undo.push(before);undoWeights.push(weight);historyBytes+=weight;
         while(undo.length>100||(undo.length>1&&historyBytes>64*1024*1024)){undo.shift();historyBytes-=undoWeights.shift()??0;}
@@ -84,8 +99,11 @@ export function editDocument(change: (doc: MindDocument) => void,options: { hist
 function scheduleSave() {
   if(timer) clearTimeout(timer);
   if(!firstDirty) firstDirty=performance.now();
+  const isLargePayload=lastChangedPayloadBytes>128_000;
+  const idleWait=isLargePayload?750:300;
+  const maxCeiling=isLargePayload?2200:1000;
   const saveWhenReady=()=>{if(hasComposingDraft()){timer=setTimeout(saveWhenReady,100);return;}void flushSave().catch(showError);};
-  timer=setTimeout(saveWhenReady,Math.max(0,Math.min(300,1000-(performance.now()-firstDirty))));
+  timer=setTimeout(saveWhenReady,Math.max(0,Math.min(idleWait,maxCeiling-(performance.now()-firstDirty))));
 }
 export const showError = (error: unknown) => patchState({error:String(error).replace(/^Error:\s*/,''),busy:''});
 export async function setDefaultNodeKind(kind:NodeKind|null) {

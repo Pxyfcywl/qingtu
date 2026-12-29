@@ -177,6 +177,36 @@ export function resolveCommentNodeId(element: Element | null): string | null {
   return null;
 }
 
+export function collectSelectedRichSpans(startDoc: HTMLElement, range: Range): HTMLElement[] {
+  const ancestor = range.commonAncestorContainer;
+  const ancestorEl = ancestor instanceof HTMLElement ? ancestor : ancestor.parentElement;
+  if (ancestorEl) {
+    const singleSpan = ancestorEl.closest<HTMLElement>('span[data-rich-path]');
+    if (singleSpan && startDoc.contains(singleSpan)) {
+      return range.intersectsNode(singleSpan) ? [singleSpan] : [];
+    }
+  }
+  const scopeRoot = ancestorEl && startDoc.contains(ancestorEl) ? ancestorEl : startDoc;
+  const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_ELEMENT);
+  const matched: HTMLElement[] = [];
+  let current = walker.nextNode() as HTMLElement | null;
+  while (current) {
+    if (current.tagName === 'SPAN' && current.hasAttribute('data-rich-path')) {
+      try {
+        // comparePoint(el, 0) > 0 means the element starts strictly after the range end; stop immediately.
+        if (range.comparePoint(current, 0) > 0) break;
+      } catch {
+        // Ignore transient detached node boundary error and fall back to intersectsNode
+      }
+      if (range.intersectsNode(current)) {
+        matched.push(current);
+      }
+    }
+    current = walker.nextNode() as HTMLElement | null;
+  }
+  return matched;
+}
+
 export function extractBrowseSelection(selection: Selection | null): BrowseSelectionState | null {
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
@@ -195,10 +225,9 @@ export function extractBrowseSelection(selection: Selection | null): BrowseSelec
   const nodeId = resolveCommentNodeId(startDoc);
   if (!nodeId || getState().doc?.nodes[nodeId]?.kind !== 'card') return null;
 
-  const spans = Array.from(startDoc.querySelectorAll<HTMLElement>('span[data-rich-path]'));
+  const spans = collectSelectedRichSpans(startDoc, range);
   const slices: TextSlice[] = [];
   for (const span of spans) {
-    if (!range.intersectsNode(span)) continue;
     const rawPath = span.dataset.richPath;
     if (!rawPath) continue;
     const spanRange = document.createRange();
@@ -742,8 +771,11 @@ export default function CommentOverlay() {
 
       // Read-only browse mode (.card-body on canvas or .markdown-preview in split screen)
       const liveSel = window.getSelection();
-      let browseSelection = extractBrowseSelection(liveSel);
       let rawText = liveSel && !liveSel.isCollapsed ? liveSel.toString() : '';
+      let browseSelection =
+        rawText && snapshot?.kind === 'browse' && snapshot.nodeId === nodeId && snapshot.rawText === rawText
+          ? snapshot.browseSelection
+          : extractBrowseSelection(liveSel);
       if (!rawText && snapshot?.kind === 'browse' && snapshot.nodeId === nodeId) {
         rawText = snapshot.rawText;
         browseSelection = snapshot.browseSelection;

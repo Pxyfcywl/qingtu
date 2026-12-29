@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.32）
+## 二、核心架构与功能模块索引（截至 v0.1.33）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -47,10 +47,12 @@
 
 ### 4. 原生无损剪贴板与超长单卡防卡顿管线
 - **系统剪贴板直连**（`src-tauri/src/lib.rs`、`src/bridge.ts`）：文字走原生 `pbcopy` / `pbpaste` / Win32 `CF_UNICODETEXT`（无 WebKit 二次粘贴弹窗）；图片走 `copy_image_to_clipboard` 与 `paste_system_clipboard_image`（macOS `NSPasteboard` `«class PNGf»` 无损原图直写 / `.jpg` 无损转封装，Windows `CF_DIB`），覆盖编辑态、浏览态、画布图片节点与全屏预览灯箱的右键「复制图片」、`⌘C` 及右键「粘贴」。
-- **超长单卡性能防线与粘贴撤回防卡死管线**（`v0.1.30 ~ v0.1.32`）：
+- **超长单卡性能防线与粘贴撤回防卡死管线**（`v0.1.30 ~ v0.1.33`）：
   - `src-tauri/src/lib.rs` & `src/App.tsx` & `src/components/Editor.tsx`：macOS 原生菜单 `Edit → 撤销 / 重做`（`⌘Z` / `⇧⌘Z`）自定义接管路由至统一历史栈，并在编辑器层全面拦截 WebKit `beforeinput`（`historyUndo` / `historyRedo`），彻底杜绝 `WKWebView` 原生 C++ `CompositeEditCommand` 直接篡改 ProseMirror DOM 引发的整篇重解析卡死；
-  - `src/components/editor-body-sync.ts`：双向 `WeakMap<PMNode, RichNode>` 块级增量序列化与最小区间差异替换（支持下钻 `columns` / `callout` / 列表等嵌套容器），撤回跨多块外部粘贴时未改动块保持 100% `===` 引用恒等（命中 ProseMirror `ViewTreeUpdater.preMatch`，零 KaTeX / 表格 / 交互组件 `iframe` 重建），且每次粘贴独立成帧不与相邻打字误合并；
-  - `src/components/ListNumbers.ts`：零 `doc.toJSON()` 容器遍历，单文本块打字走 `DecorationSet.map` 快速通道；
-  - `src/components/smart-code-highlight.ts`：按代码块 `PMNode` 的 `WeakMap` + 内容 LRU 双层语法高亮缓存，`[diffStart, newRangeTo]` 变更区间局部修补 `DecorationSet` B-Tree（跳过未改代码块与全部段落内联节点遍历）+ 输入法安全延迟；
-  - `src/components/Editor.tsx` & `src/state.ts` & `src/domain/markdown-document.ts`：`90ms ~ 450ms` 按文档规模自适应防抖提交，`PMNode.eq` + 引用追踪 + 零分配内存估算消除全链路重复 `JSON.stringify`；源码视图支持 50 MB 级单卡往返与块级序列化缓存；
+  - `src/components/editor-body-sync.ts` & `src/components/editor-toolbar-state.ts`：双向 `WeakMap<PMNode, RichNode>` 块级增量序列化与最小区间差异替换（撤回外部多块粘贴保持未改块 100% `===` 引用恒等，且每次粘贴独立成帧）；工具栏状态基于选区端点祖先栈与有界采样实现 `O(1)` 提取（消除全选 / 跨屏拖选时的 30+ 次全树遍历）；
+  - `src/domain/code-highlight.ts` & `src/components/CodeBlock.tsx` & `src/components/RichContent.tsx`：阅读态与分屏预览代码块支持 LRU 缓存、快速语言识别子集与 `24,000` 字符截断保护；`RichContent` 顶层块级 `React.memo` 隔离 + `RichTable` 稳定 `ResizeObserver` + `CommentPopover.tsx` 浏览态选区 `TreeWalker` 有界扫描；
+  - `src/components/ListNumbers.ts` & `src/domain/list-numbers.ts`：零 `doc.toJSON()` 容器遍历（跳过全部段落与长代码块），单文本块打字走 `DecorationSet.map` 快速通道；
+  - `src/components/smart-code-highlight.ts`：按代码块 `PMNode` 的 `WeakMap` + 内容 LRU 双层语法高亮缓存，`[diffStart, newRangeTo]` 变更区间局部修补 `DecorationSet` B-Tree + 输入法安全延迟；
+  - `src-tauri/src/documents.rs` & `src-tauri/src/store.rs` & `src/state.ts`：SQLite 自动保存仅在 `recent_id` 变更时刷新 `settings.json`（消除每秒双倍磁盘 `fsync`），跳过被覆盖节点的重复反序列化与未改动兄弟卡片的深层正文校验，超大卡片自动保存自适应合并，并提供 `WeakMap` 加速的 `O(1)` `getAssetById` 素材哈希索引；
+  - `src/domain/outline.ts` & `src/domain/layout.ts` & `src/components/Canvas.tsx`：源码视图单遍零 `split` 标题偏移预计算 + `O(log H)` 二分光标追踪；画布离屏长卡 `blockHeight` `WeakMap` 零分配记忆化与首屏加载前零强制回流就绪检测；
   - `src/components/widget-runtime.ts` & `src/styles-content.css`：交互组件双阈值 `IntersectionObserver`（`900px` 预唤醒 / `2200px` 休眠卸载 `iframe` + LRU 高度记忆零跳动）与长文档阅读态 `content-visibility: auto` 离屏跳过。

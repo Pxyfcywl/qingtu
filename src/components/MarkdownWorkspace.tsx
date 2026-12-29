@@ -6,7 +6,7 @@ import BodyEditor,{bodyExtensions} from './Editor';
 import {DockedMarkdownOutline,FloatingOutlineRail,useOutlinePreferences} from './MarkdownOutline';
 import {RichContent,toggleBodyTaskAtPath,toggleBodyTableFlatAtPath} from './RichContent';
 import type {MindNode,RichNode} from '../domain/types';
-import {extractOutlineItems,findMarkdownHeadingOffset} from '../domain/outline';
+import {collectMarkdownHeadingOffsets,extractOutlineItems,findActiveHeadingIndexAtOffset,findMarkdownHeadingOffset} from '../domain/outline';
 import {parseMarkdownDocument,serializeMarkdownDocument} from '../domain/markdown-document';
 import {commitDrafts,registerDraft} from '../editing';
 import {editDocument,getState,showError} from '../state';
@@ -23,6 +23,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
   const [presentation,setPresentation]=useState<RichNode|null>(null);
   const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
   const sourceCommitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const sourceHeadingOffsetsCache=useRef<{text:string;offsets:number[]}>({text:'',offsets:[]});
   const sourceField=useRef<HTMLTextAreaElement>(null),preview=useRef<HTMLDivElement>(null),editorRef=useRef<Editor|null>(null);
   const schema=useMemo(()=>getSchema(bodyExtensions()),[]);
   const commitSource=()=>{
@@ -103,6 +104,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     };
 
     if(mode==='rich'){
+      let selRaf=0;
       let cleanupScroll:(()=>void)|undefined;
       let cleanupSel:(()=>void)|undefined;
       const attachFrame=requestAnimationFrame(()=>{
@@ -118,22 +120,26 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
           });
         };
         const onSelection=()=>{
-          if(editor.isDestroyed)return;
-          const caret=editor.state.selection.from;
-          let idx=-1,best=0;
-          const scan=(n:typeof editor.state.doc,offset:number)=>{
-            n.forEach((child,childOffset)=>{
-              const pos=offset+childOffset;
-              if(child.type.name==='heading'){
-                idx++;
-                if(pos<=caret)best=idx;
-              }else if(!child.isTextblock&&!child.isAtom){
-                scan(child,pos+1);
-              }
-            });
-          };
-          scan(editor.state.doc,0);
-          if(idx>=0)setActiveHeadingIndex(prev=>prev===best?prev:best);
+          if(selRaf||editor.isDestroyed)return;
+          selRaf=requestAnimationFrame(()=>{
+            selRaf=0;
+            if(editor.isDestroyed)return;
+            const caret=editor.state.selection.from;
+            let idx=-1,best=0;
+            const scan=(n:typeof editor.state.doc,offset:number)=>{
+              n.forEach((child,childOffset)=>{
+                const pos=offset+childOffset;
+                if(child.type.name==='heading'){
+                  idx++;
+                  if(pos<=caret)best=idx;
+                }else if(!child.isTextblock&&!child.isAtom){
+                  scan(child,pos+1);
+                }
+              });
+            };
+            scan(editor.state.doc,0);
+            if(idx>=0)setActiveHeadingIndex(prev=>prev===best?prev:best);
+          });
         };
         scrollPane.addEventListener('scroll',onScroll,{passive:true});
         editor.on('selectionUpdate',onSelection);
@@ -141,7 +147,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
         cleanupScroll=()=>scrollPane.removeEventListener('scroll',onScroll);
         cleanupSel=()=>editor.off('selectionUpdate',onSelection);
       });
-      return()=>{cancelAnimationFrame(attachFrame);if(raf)cancelAnimationFrame(raf);cleanupScroll?.();cleanupSel?.();};
+      return()=>{cancelAnimationFrame(attachFrame);if(raf)cancelAnimationFrame(raf);if(selRaf)cancelAnimationFrame(selRaf);cleanupScroll?.();cleanupSel?.();};
     }
 
     if(mode==='split'&&preview.current){
@@ -157,14 +163,16 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
 
     if(mode==='source'&&sourceField.current){
       const field=sourceField.current;
+      const getHeadingOffsets=(raw:string)=>{
+        if(sourceHeadingOffsetsCache.current.text!==raw){
+          sourceHeadingOffsetsCache.current={text:raw,offsets:collectMarkdownHeadingOffsets(raw)};
+        }
+        return sourceHeadingOffsetsCache.current.offsets;
+      };
       const syncSourceSpy=()=>{
         const caret=field.selectionStart??0;
-        let best=0;
-        for(let i=0;i<outline.length;i++){
-          const off=findMarkdownHeadingOffset(sourceRef.current,i);
-          if(off>=0&&off<=caret)best=i;
-          else if(off>caret)break;
-        }
+        const offsets=getHeadingOffsets(sourceRef.current);
+        const best=Math.min(Math.max(0,outline.length-1),findActiveHeadingIndexAtOffset(offsets,caret));
         setActiveHeadingIndex(prev=>prev===best?prev:best);
         const prog=computeProgress(field);
         setReadingProgress(prev=>prev===prog?prev:prog);
@@ -202,7 +210,11 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
       }
     }else if(mode==='source'){
       const field=sourceField.current;if(!field)return;
-      const at=findMarkdownHeadingOffset(source,index);
+      if(sourceHeadingOffsetsCache.current.text!==source){
+        sourceHeadingOffsetsCache.current={text:source,offsets:collectMarkdownHeadingOffsets(source)};
+      }
+      const cachedOffsets=sourceHeadingOffsetsCache.current.offsets;
+      const at=index>=0&&index<cachedOffsets.length?cachedOffsets[index]:findMarkdownHeadingOffset(source,index);
       field.focus();
       if(at>=0){
         field.setSelectionRange(at,at);

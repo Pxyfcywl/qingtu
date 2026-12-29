@@ -12,7 +12,7 @@ import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,FormattedPaste,inse
 import FloatingEditorTools from './FloatingEditorTools';
 import {openImagePreview} from './Media';
 import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage } from '../bridge';
-import { addAsset,editDocument,patchState,redoCommand,showError,getState,undoCommand } from '../state';
+import { addAsset,editDocument,getAssetById,patchState,redoCommand,showError,getState,undoCommand } from '../state';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -30,6 +30,7 @@ import {registerMarkdownSelection} from './markdown-selection';
 import {CalloutNode,HighlightMark,SubscriptMark,SuperscriptMark,TaskList,TyporaShortcuts,TyporaTaskItem} from './TyporaExtensions';
 import {CommentMark,registerActiveBodyEditor} from './CommentExtension';
 import {seedPmRichCache,serializePmDocIncremental,syncEditorBodyIncremental} from './editor-body-sync';
+import {inspectEditorToolbarState,type EditorToolbarState} from './editor-toolbar-state';
 
 function validateProseMirrorStructure(root:PMNode):void{
   const walk=(node:PMNode,depth:number,insideColumns:boolean)=>{
@@ -61,7 +62,7 @@ const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,selectab
   renderHTML({HTMLAttributes}){return ['div',{'data-asset-image':'','data-asset-id':HTMLAttributes.assetId,'data-alt':HTMLAttributes.alt,class:'editor-asset'},'图片'];},
   addNodeView(){return ({node,getPos,editor})=>{const dom=document.createElement('figure');dom.className='editor-asset';dom.contentEditable='false';
     const img=document.createElement('img');const assetId=String(node.attrs.assetId);dom.dataset.assetId=assetId;img.alt=String(node.attrs.alt);img.draggable=false;
-    const meta=getState().library?.assets.find(a=>a.id===assetId);
+    const meta=getAssetById(getState(),assetId);
     if(meta&&Number.isFinite(meta.width)&&Number.isFinite(meta.height)&&meta.width>0&&meta.height>0)img.style.aspectRatio=`${meta.width} / ${meta.height}`;
     dom.append(img);let live=true;
     img.title='单击选中（⌘C 复制 / Delete 删除） · 双击放大查看';
@@ -88,34 +89,6 @@ const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,selectab
     };};}});
 
 const LOWLIGHT_LANGUAGES=lowlight.listLanguages();
-function toolbarSignature(editor:Editor):string{
-  const heading=editor.isActive('heading')?String(editor.getAttributes('heading').level??0):'0';
-  const inCode=editor.isActive('codeBlock');
-  const codeLang=inCode?String(editor.getAttributes('codeBlock').language??''):'';
-  const inCols=editor.isActive('columns');
-  const ratio=inCols?String(editor.getAttributes('columns').ratio??''):'';
-  return [
-    heading,
-    Number(editor.isActive('bold')),
-    Number(editor.isActive('italic')),
-    Number(editor.isActive('underline')),
-    Number(editor.isActive('strike')),
-    Number(editor.isActive('highlight')),
-    Number(editor.isActive('comment')),
-    Number(editor.isActive('code')),
-    Number(editor.isActive('bulletList')),
-    Number(editor.isActive('orderedList')),
-    Number(editor.isActive('taskList')),
-    Number(editor.isActive('blockquote')),
-    Number(editor.isActive('callout')),
-    Number(inCode),
-    codeLang,
-    Number(editor.isActive('table')),
-    editor.isActive('table')?String(Boolean(editor.getAttributes('table').flat)):'0',
-    Number(inCols),
-    ratio,
-  ].join('|');
-}
 const RichCodeMark=CodeMark.extend({excludes:'code'});
 export const bodyExtensions=()=>[StarterKit.configure({undoRedo:false,codeBlock:false,code:false}),RichCodeMark,TaskList,TyporaTaskItem,HighlightMark,CommentMark,SubscriptMark,SuperscriptMark,CalloutNode,TyporaShortcuts,DiagramCodeBlock.configure({enableTabIndentation:true}),TableKit.configure({table:false,tableCell:false,tableHeader:false}),QingtuTable.configure({resizable:false}),AlignedCell,AlignedHeader,FormattedPaste,ListNumbers,Columns,Column,math('mathBlock',false),math('mathInline',true),MathClipboard,AssetImage,Video];
 
@@ -138,7 +111,14 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   const discreteSeq=useRef(0);
   const editorRef=useRef<Editor|null>(null);
   const finishRef=useRef(onFinish);finishRef.current=onFinish;
-  const toolbarSig=useRef('');
+  const toolbarRef=useRef<EditorToolbarState|null>(null);
+  const syncToolbar=(ed:Editor)=>{
+    const next=inspectEditorToolbarState(ed.state);
+    if(next.signature!==toolbarRef.current?.signature){
+      toolbarRef.current=next;
+      selectionTick(value=>value+1);
+    }
+  };
   const composing=useRef(false),compositionTimer=useRef<ReturnType<typeof setTimeout>|null>(null),commitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const commit=(current:Editor)=>{
     if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}
@@ -243,8 +223,8 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
         drop(){prepareDiscreteEdit(editorRef.current);return false;},
         copy(_view,event){if(copySelectedImage(editorRef.current)){event.preventDefault();return true;}return false;},
         compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
-    onSelectionUpdate({editor:ed}){const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}},
-    onUpdate({editor:ed,transaction}) {if(transaction.getMeta('uiEvent')==='paste'||transaction.getMeta('uiEvent')==='drop')discretePending.current=true;dirty.current=true;const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
+    onSelectionUpdate({editor:ed}){syncToolbar(ed);},
+    onUpdate({editor:ed,transaction}) {if(transaction.getMeta('uiEvent')==='paste'||transaction.getMeta('uiEvent')==='drop')discretePending.current=true;dirty.current=true;syncToolbar(ed);if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
   },[id]);
   editorRef.current=editor;
   useEffect(()=>{if(editor&&!lastPmDoc.current){lastPmDoc.current=editor.state.doc;seedPmRichCache(editor.state.doc,committedBodyRef.current);}},[editor]);
@@ -353,31 +333,33 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     }catch(error){if(current())showError(error);}
     finally{if(operation.isCurrent()&&getState().busy==='正在导入本地媒体…')patchState({busy:''});operation.finish();}
   }
+  const tb=toolbarRef.current??inspectEditorToolbarState(editor.state);
+  toolbarRef.current=tb;
   const button=(label:string,icon:React.ReactNode,action:()=>void,active=false)=><button type="button" title={label} aria-label={label} className={active?'active':''} onClick={action}>{icon}</button>;
   const Tools=fullPage?InlineEditorTools:FloatingEditorTools;
   return <div className="body-editor nodrag nopan nowheel" onKeyDown={e=>{if(!((e.ctrlKey||e.metaKey)&&['s','z','/'].includes(e.key.toLowerCase())))e.stopPropagation();}} onPointerDown={e=>e.stopPropagation()}>
     <Tools id={id}>
-      <select aria-label="段落格式" value={editor.isActive('heading')?editor.getAttributes('heading').level:0} onChange={event=>{const level=Number(event.target.value);if(level)editor.chain().focus().setHeading({level:level as 1|2|3|4|5|6}).run();else editor.chain().focus().setParagraph().run();}}><option value="0">正文</option>{[1,2,3,4,5,6].map(level=><option key={level} value={level}>标题 {level}</option>)}</select>
-      {button('粗体',<Bold size={15}/>,()=>editor.chain().focus().toggleBold().run(),editor.isActive('bold'))}
-      {button('斜体',<Italic size={15}/>,()=>editor.chain().focus().toggleItalic().run(),editor.isActive('italic'))}
-      {button('下划线',<UnderlineIcon size={15}/>,()=>editor.chain().focus().toggleUnderline().run(),editor.isActive('underline'))}
-      {button('删除线',<Strikethrough size={15}/>,()=>editor.chain().focus().toggleStrike().run(),editor.isActive('strike'))}
-      {button('荧光笔高亮 (==文字==)',<Highlighter size={15}/>,()=>editor.chain().focus().toggleHighlight().run(),editor.isActive('highlight'))}
-      {button('行内代码',<Code size={15}/>,()=>editor.chain().focus().toggleCode().run(),editor.isActive('code'))}
-      {button('无序列表',<List size={16}/>,()=>editor.chain().focus().toggleBulletList().run(),editor.isActive('bulletList'))}
-      {button('有序列表',<ListOrdered size={16}/>,()=>editor.chain().focus().toggleOrderedList().run(),editor.isActive('orderedList'))}
-      {button('待办任务列表 ([] 空格)',<ListTodo size={16}/>,()=>editor.chain().focus().toggleTaskList().run(),editor.isActive('taskList'))}
-      {button('引用 (> 空格)',<Quote size={15}/>,()=>editor.chain().focus().toggleBlockquote().run(),editor.isActive('blockquote'))}
-      {button('提示块 (> [!NOTE])',<Info size={15}/>,()=>editor.chain().focus().toggleCallout('note').run(),editor.isActive('callout'))}
+      <select aria-label="段落格式" value={tb.headingLevel} onChange={event=>{const level=Number(event.target.value);if(level)editor.chain().focus().setHeading({level:level as 1|2|3|4|5|6}).run();else editor.chain().focus().setParagraph().run();}}><option value="0">正文</option>{[1,2,3,4,5,6].map(level=><option key={level} value={level}>标题 {level}</option>)}</select>
+      {button('粗体',<Bold size={15}/>,()=>editor.chain().focus().toggleBold().run(),tb.bold)}
+      {button('斜体',<Italic size={15}/>,()=>editor.chain().focus().toggleItalic().run(),tb.italic)}
+      {button('下划线',<UnderlineIcon size={15}/>,()=>editor.chain().focus().toggleUnderline().run(),tb.underline)}
+      {button('删除线',<Strikethrough size={15}/>,()=>editor.chain().focus().toggleStrike().run(),tb.strike)}
+      {button('荧光笔高亮 (==文字==)',<Highlighter size={15}/>,()=>editor.chain().focus().toggleHighlight().run(),tb.highlight)}
+      {button('行内代码',<Code size={15}/>,()=>editor.chain().focus().toggleCode().run(),tb.code)}
+      {button('无序列表',<List size={16}/>,()=>editor.chain().focus().toggleBulletList().run(),tb.bulletList)}
+      {button('有序列表',<ListOrdered size={16}/>,()=>editor.chain().focus().toggleOrderedList().run(),tb.orderedList)}
+      {button('待办任务列表 ([] 空格)',<ListTodo size={16}/>,()=>editor.chain().focus().toggleTaskList().run(),tb.taskList)}
+      {button('引用 (> 空格)',<Quote size={15}/>,()=>editor.chain().focus().toggleBlockquote().run(),tb.blockquote)}
+      {button('提示块 (> [!NOTE])',<Info size={15}/>,()=>editor.chain().focus().toggleCallout('note').run(),tb.callout)}
       {button('分隔线 (---)',<Minus size={15}/>,()=>editor.chain().focus().setHorizontalRule().run())}
-      {button('代码块',<Code2 size={16}/>,()=>editor.chain().focus().toggleCodeBlock().run(),editor.isActive('codeBlock'))}
-      {button('插入交互式 HTML 组件 (```widget 回车)',<Sparkles size={15}/>,()=>{if(editor.isActive('codeBlock'))editor.chain().focus().updateAttributes('codeBlock',{language:'html-widget'}).run();else editor.chain().focus().insertContent({type:'codeBlock',attrs:{language:'html-widget'}}).run();},editor.isActive('codeBlock')&&['html-widget','widget','interactive','gemini'].includes(String(editor.getAttributes('codeBlock').language??'').toLowerCase()))}
-      {editor.isActive('codeBlock')&&<select aria-label="代码语言" value={editor.getAttributes('codeBlock').language??''} onChange={event=>editor.chain().focus().updateAttributes('codeBlock',{language:event.target.value||null}).run()}><option value="">自动识别语言</option><option value="mermaid">Mermaid 图表</option><option value="html-widget">HTML 交互组件 (Gemini)</option>{LOWLIGHT_LANGUAGES.map(language=><option key={language} value={language}>{language}</option>)}</select>}
+      {button('代码块',<Code2 size={16}/>,()=>editor.chain().focus().toggleCodeBlock().run(),tb.inCodeBlock)}
+      {button('插入交互式 HTML 组件 (```widget 回车)',<Sparkles size={15}/>,()=>{if(tb.inCodeBlock)editor.chain().focus().updateAttributes('codeBlock',{language:'html-widget'}).run();else editor.chain().focus().insertContent({type:'codeBlock',attrs:{language:'html-widget'}}).run();},tb.inCodeBlock&&['html-widget','widget','interactive','gemini'].includes(tb.codeLanguage.toLowerCase()))}
+      {tb.inCodeBlock&&<select aria-label="代码语言" value={tb.codeLanguage} onChange={event=>editor.chain().focus().updateAttributes('codeBlock',{language:event.target.value||null}).run()}><option value="">自动识别语言</option><option value="mermaid">Mermaid 图表</option><option value="html-widget">HTML 交互组件 (Gemini)</option>{LOWLIGHT_LANGUAGES.map(language=><option key={language} value={language}>{language}</option>)}</select>}
       {button('插入表格',<Table2 size={16}/>,()=>editor.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}
-      {editor.isActive('table')&&<><button type="button" className={editor.getAttributes('table').flat?'active':''} title="切换表格扁平化（每栏单行 + 超宽等比微缩）" onClick={()=>editor.chain().focus().updateAttributes('table',{flat:!editor.getAttributes('table').flat}).run()}>{editor.getAttributes('table').flat?'已扁平化':'扁平化'}</button><button type="button" onClick={()=>editor.chain().focus().addRowAfter().run()}>加行</button><button type="button" onClick={()=>editor.chain().focus().deleteRow().run()}>删行</button><button type="button" onClick={()=>editor.chain().focus().addColumnAfter().run()}>加列</button><button type="button" onClick={()=>editor.chain().focus().deleteColumn().run()}>删列</button>{button('左对齐',<AlignLeft size={14}/>,()=>editor.chain().focus().setCellAttribute('align','left').run())}{button('居中对齐',<AlignCenter size={14}/>,()=>editor.chain().focus().setCellAttribute('align','center').run())}{button('右对齐',<AlignRight size={14}/>,()=>editor.chain().focus().setCellAttribute('align','right').run())}<button type="button" onClick={()=>editor.chain().focus().deleteTable().run()}>移除表格</button></>}
+      {tb.inTable&&<><button type="button" className={tb.tableFlat?'active':''} title="切换表格扁平化（每栏单行 + 超宽等比微缩）" onClick={()=>editor.chain().focus().updateAttributes('table',{flat:!tb.tableFlat}).run()}>{tb.tableFlat?'已扁平化':'扁平化'}</button><button type="button" onClick={()=>editor.chain().focus().addRowAfter().run()}>加行</button><button type="button" onClick={()=>editor.chain().focus().deleteRow().run()}>删行</button><button type="button" onClick={()=>editor.chain().focus().addColumnAfter().run()}>加列</button><button type="button" onClick={()=>editor.chain().focus().deleteColumn().run()}>删列</button>{button('左对齐',<AlignLeft size={14}/>,()=>editor.chain().focus().setCellAttribute('align','left').run())}{button('居中对齐',<AlignCenter size={14}/>,()=>editor.chain().focus().setCellAttribute('align','center').run())}{button('右对齐',<AlignRight size={14}/>,()=>editor.chain().focus().setCellAttribute('align','right').run())}<button type="button" onClick={()=>editor.chain().focus().deleteTable().run()}>移除表格</button></>}
       {button('插入公式 ($$ 回车)',<Sigma size={16}/>,()=>editor.chain().focus().insertContent({type:'mathBlock',attrs:{latex:''}}).run())}
       {button('插入双栏',<Columns2 size={16}/>,()=>editor.chain().focus().insertContent({type:'columns',attrs:{ratio:'3:2'},content:[{type:'column',content:[{type:'paragraph'}]},{type:'column',content:[{type:'paragraph'}]}]}).run())}
-      {button('切换双栏比例',<span className="ratio-label">1:1</span>,()=>{if(editor.isActive('columns'))editor.chain().focus().updateAttributes('columns',{ratio:editor.getAttributes('columns').ratio==='1:1'?'3:2':'1:1'}).run();else showError('请先把光标放入双栏');})}
+      {button('切换双栏比例',<span className="ratio-label">1:1</span>,()=>{if(tb.inColumns)editor.chain().focus().updateAttributes('columns',{ratio:tb.columnsRatio==='1:1'?'3:2':'1:1'}).run();else showError('请先把光标放入双栏');})}
       {button('插入图片',<ImagePlus size={16}/>,()=>void insertMedia('image'))}
       {button('插入视频',<Film size={16}/>,()=>void insertMedia('video'))}
       {button('添加链接',<Link size={15}/>,()=>{const href=window.prompt('输入链接地址（https://）','https://');if(href&&/^https?:\/\//i.test(href))editor.chain().focus().setLink({href}).run();})}

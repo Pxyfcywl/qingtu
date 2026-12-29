@@ -1,5 +1,16 @@
 # 更新记录
 
+## v0.1.33 · 全链路交互与落盘防卡顿深度优化
+
+2026-12-29，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **编辑器全选与大范围拖选 `O(1)` 工具栏状态提取**：新增 `src/components/editor-toolbar-state.ts`，通过选区 `$from / $to` 祖先栈直读与有界边缘位掩码交集一次性计算全部 19 项工具栏激活态与属性，替代原先每次 `onSelectionUpdate` / `onUpdate` 及 JSX 重绘中多达 30+ 次的 `editor.isActive(...)` 全树 `nodesBetween` 遍历。
+- **阅读态与分屏预览渲染加速及右键选区有界扫描**：`src/domain/code-highlight.ts` 与 `CodeBlock.tsx` 增加 192 项 LRU 语法树缓存、10 语言快速自动识别采样与 `24,000` 字符安全上限（避免未标语言超长文本跑全量 37 语法回溯）；`list-numbers.ts` 跳过全部段落与代码块遍历；`RichContent.tsx` 引入顶层块级 `React.memo` 隔离并将 `RichTable` 的 `ResizeObserver` 绑定至不可变表格节点引用；`CommentPopover.tsx` 的 `extractBrowseSelection` 改为基于 `commonAncestorContainer` 与 `TreeWalker` 的 `O(选区长度)` 扫描并复用右键快照。
+- **SQLite 自动落盘减负与并发 IPC 防阻塞**：`src-tauri/src/documents.rs` 与 `store.rs` 在 `Store::save` 中跳过 `recent_id` 未变时的冗余 `write_settings()` 原子双文件 `fsync`，跳过即将被 `upserts` 覆盖或删除节点的旧 JSON 反序列化，并对未改动兄弟卡片免除重复递归 `validate_body`；前端 `state.ts` 对超过 128 KB 的大卡片后台自动保存启用自适应合并防抖。
+- **源码大纲 `O(log H)` 二分定位与画布 `O(1)` 高度/素材索引**：`outline.ts` 与 `MarkdownWorkspace.tsx` 新增零 `split` 单遍标题偏移预计算与 `findActiveHeadingIndexAtOffset` 二分检索（即时编辑选区联动同步改为 `requestAnimationFrame` 节流）；`layout.ts` 为 `blockHeight` 增加双模式 `WeakMap<RichNode, number>` 零字符串分配缓存；`state.ts` / `Media.tsx` / `Editor.tsx` / `VideoExtension.ts` 将素材查询统一升级为 `WeakMap` 驱动的 `O(1)` `getAssetById` 哈希表；`Canvas.tsx` 消除首屏资源尚未就绪期间的逐帧 `offsetWidth / offsetHeight` 强制同步回流。
+
+124 项前端单元测试（26 个测试套件）与 32 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.32 · 长文档外部粘贴与撤回零卡死深度修复
 
 2026-12-29，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

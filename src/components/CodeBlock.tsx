@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
 import {codeTree} from '../domain/code-highlight';
 import type {RootContent} from 'hast';
@@ -12,15 +12,22 @@ function token(node:RootContent,index:number):React.ReactNode{
   if(node.type==='element')return <span key={index} className={Array.isArray(node.properties.className)?node.properties.className.join(' '):undefined}>{node.children.map(token)}</span>;
   return null;
 }
-export default function CodeBlock({code,language}:{code:string;language?:string}){
+export default memo(function CodeBlock({code,language}:{code:string;language?:string}){
   const [copied,setCopied]=useState(false);
   const [htmlPreview,setHtmlPreview]=useState(false);
-  if(isMermaid(language))return <DiagramBlock code={code}/>;
-  if(isHtmlWidgetLanguage(language))return <HtmlWidgetBlock code={code}/>;
-  if(htmlPreview&&isPreviewableHtmlBlock(language,code))return <HtmlWidgetBlock code={code} onExitPreview={()=>setHtmlPreview(false)}/>;
-  const tree=codeTree(code,language);
-  const detected=language||tree.data?.language||undefined;
+  const isMermaidLang=isMermaid(language);
+  const isWidgetLang=isHtmlWidgetLanguage(language);
+  const highlighted=useMemo(()=>{
+    if(isMermaidLang||isWidgetLang)return null;
+    const tree=codeTree(code,language);
+    const detected=language||tree.data?.language||undefined;
+    return {detected,nodes:tree.children.map(token)};
+  },[code,language,isMermaidLang,isWidgetLang]);
+  if(isMermaidLang)return <DiagramBlock code={code}/>;
+  if(isWidgetLang)return <HtmlWidgetBlock code={code}/>;
+  const detected=highlighted?.detected;
   const canPreviewHtml=isPreviewableHtmlBlock(language||detected,code);
+  if(htmlPreview&&canPreviewHtml)return <HtmlWidgetBlock code={code} onExitPreview={()=>setHtmlPreview(false)}/>;
   const copy=(event:React.MouseEvent)=>{
     event.preventDefault();
     event.stopPropagation();
@@ -39,6 +46,6 @@ export default function CodeBlock({code,language}:{code:string;language?:string}
         {copied?<><Check size={12}/>已复制</>:<><Copy size={12}/>复制</>}
       </button>
     </div>
-    <pre data-language={detected}><code className={`hljs ${language?'language-'+language:''}`}>{tree.children.map(token)}</code></pre>
+    <pre data-language={detected}><code className={`hljs ${language?'language-'+language:''}`}>{highlighted?.nodes}</code></pre>
   </div>;
-}
+});

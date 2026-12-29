@@ -148,24 +148,82 @@ export function resolveDisplayedActiveOutlineIndex(
   return activeIndex;
 }
 
+export function collectMarkdownHeadingOffsets(markdown: string, stopAfterIndex = -1): number[] {
+  const offsets: number[] = [];
+  let fenceChar = '';
+  let fenceLen = 0;
+  let lineStart = 0;
+  const len = markdown.length;
+
+  while (lineStart <= len) {
+    let lineEnd = markdown.indexOf('\n', lineStart);
+    if (lineEnd === -1) lineEnd = len;
+
+    // Skip leading spaces/tabs to detect fenced code blocks without slicing the whole file
+    let p = lineStart;
+    while (p < lineEnd && (markdown[p] === ' ' || markdown[p] === '\t')) p++;
+    const first = p < lineEnd ? markdown[p] : '';
+
+    if (first === '`' || first === '~') {
+      let run = 1;
+      while (p + run < lineEnd && markdown[p + run] === first) run++;
+      if (run >= 3) {
+        if (!fenceChar) {
+          fenceChar = first;
+          fenceLen = run;
+        } else if (fenceChar === first && run >= fenceLen) {
+          fenceChar = '';
+          fenceLen = 0;
+        }
+        lineStart = lineEnd + 1;
+        continue;
+      }
+    }
+
+    if (!fenceChar && lineStart < lineEnd && markdown[lineStart] === '#') {
+      let hashes = 1;
+      while (hashes <= 6 && lineStart + hashes < lineEnd && markdown[lineStart + hashes] === '#') {
+        hashes++;
+      }
+      const afterHash = lineStart + hashes;
+      if (
+        hashes <= 6 &&
+        afterHash < lineEnd &&
+        (markdown[afterHash] === ' ' || markdown[afterHash] === '\t')
+      ) {
+        offsets.push(lineStart);
+        if (stopAfterIndex >= 0 && offsets.length > stopAfterIndex) {
+          return offsets;
+        }
+      }
+    }
+
+    if (lineEnd === len) break;
+    lineStart = lineEnd + 1;
+  }
+
+  return offsets;
+}
+
+export function findActiveHeadingIndexAtOffset(offsets: readonly number[], caretOffset: number): number {
+  if (!offsets.length) return 0;
+  let low = 0;
+  let high = offsets.length - 1;
+  let best = 0;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    if (offsets[mid] <= caretOffset) {
+      best = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best;
+}
+
 export function findMarkdownHeadingOffset(markdown: string, targetIndex: number): number {
   if (targetIndex < 0) return -1;
-  let fence = '';
-  let seen = 0;
-  let offset = 0;
-  const lines = markdown.split('\n');
-  for (const line of lines) {
-    const trimmed = line.trimStart();
-    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (!fence) fence = fenceMatch[1];
-      else if (fence[0] === marker && fenceMatch[1].length >= fence.length) fence = '';
-    } else if (!fence && /^#{1,6}\s+/.test(line)) {
-      if (seen === targetIndex) return offset;
-      seen++;
-    }
-    offset += line.length + 1;
-  }
-  return -1;
+  const offsets = collectMarkdownHeadingOffsets(markdown, targetIndex);
+  return targetIndex < offsets.length ? offsets[targetIndex] : -1;
 }

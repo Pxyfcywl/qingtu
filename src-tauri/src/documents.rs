@@ -1,4 +1,4 @@
-use crate::store::{err, now, validate, Result, Store};
+use crate::store::{err, now, validate_with_trusted_bodies, Result, Store};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -23,22 +23,38 @@ impl Store {
         let existing=self.db()?.query_row("SELECT data FROM documents WHERE id=?1",[&id],|r|r.get::<_,String>(0)).optional().map_err(err)?;
         let revision=existing.as_ref().map(|s|serde_json::from_str::<Value>(s).map(|v|v["revision"].as_i64().unwrap_or(0))).transpose().map_err(err)?.unwrap_or(0);
         if patch["baseRevision"].as_i64()!=Some(revision) { return Err("文档版本已变化，请重新打开以避免覆盖".into()); }
-        let mut complete=if existing.is_some() { self.load(&id)? } else { json!({"nodes":{}}) };
+        let upserts=patch["upserts"].as_array().ok_or("缺少节点更新")?;
+        let removed_list=patch["removedIds"].as_array().ok_or("删除列表无效")?;
+        let mut upserted_ids=HashSet::with_capacity(upserts.len());
+        for node in upserts {
+            upserted_ids.insert(node["id"].as_str().ok_or("节点 ID 无效")?);
+        }
+        let mut removed_ids=HashSet::with_capacity(removed_list.len());
+        for removed in removed_list {
+            removed_ids.insert(removed.as_str().ok_or("删除 ID 无效")?);
+        }
+        let mut map=serde_json::Map::new();
+        if existing.is_some() {
+            let mut stmt=self.db()?.prepare("SELECT id,data FROM nodes WHERE doc_id=?1").map_err(err)?;
+            for row in stmt.query_map([&id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(err)? {
+                let (node_id,raw)=row.map_err(err)?;
+                // Skip deserializing old multi-MB payloads that are immediately replaced or deleted by this patch.
+                if upserted_ids.contains(node_id.as_str())||removed_ids.contains(node_id.as_str()) {
+                    continue;
+                }
+                map.insert(node_id,serde_json::from_str(&raw).map_err(err)?);
+            }
+        }
         let mut metadata=patch["document"].clone();
         metadata.as_object_mut().ok_or("文档格式无效")?.remove("nodes");
-        let mut nodes=complete["nodes"].take();
-        let map=nodes.as_object_mut().ok_or("节点结构无效")?;
-        for node in patch["upserts"].as_array().ok_or("缺少节点更新")? {
-            let id=node["id"].as_str().ok_or("节点 ID 无效")?;
-            map.insert(id.into(),node.clone());
-        }
-        for id in patch["removedIds"].as_array().ok_or("删除列表无效")? {
-            map.remove(id.as_str().ok_or("删除 ID 无效")?);
+        for node in upserts {
+            let node_id=node["id"].as_str().ok_or("节点 ID 无效")?;
+            map.insert(node_id.into(),node.clone());
         }
         metadata["revision"]=json!(revision+1);
         metadata["updatedAt"]=json!(now());
-        complete=metadata.clone(); complete["nodes"]=nodes;
-        validate(&complete)?;
+        let mut complete=metadata.clone(); complete["nodes"]=Value::Object(map);
+        validate_with_trusted_bodies(&complete,Some(&upserted_ids))?;
         let mut assets=HashSet::new(); asset_ids(&complete,&mut assets);
         let mut total=0u64;
         for asset in &assets {
@@ -67,8 +83,13 @@ impl Store {
         tx.execute("DELETE FROM commands WHERE rowid NOT IN (SELECT rowid FROM commands ORDER BY rowid DESC LIMIT 1000)",[]).map_err(err)?;
         tx.commit().map_err(err)?;
         crate::store::checkpoint("save_after_commit");
-        if let Some(settings)=&mut self.settings { settings.recent_id=Some(id); }
-        let warning=self.write_settings().err();
+        let recent_changed=self.settings.as_ref().and_then(|s|s.recent_id.as_deref())!=Some(id.as_str());
+        let warning=if recent_changed {
+            if let Some(settings)=&mut self.settings { settings.recent_id=Some(id); }
+            self.write_settings().err()
+        } else {
+            None
+        };
         Ok(json!({"revision":revision+1,"warning":warning}))
     }
     pub fn delete_document(&mut self,id:&str)->Result<()> {

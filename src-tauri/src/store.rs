@@ -184,6 +184,10 @@ impl Store {
 }
 
 pub fn validate(doc: &Value) -> Result<()> {
+    validate_with_trusted_bodies(doc, None)
+}
+
+pub fn validate_with_trusted_bodies(doc: &Value, untrusted_body_ids: Option<&HashSet<&str>>) -> Result<()> {
     if doc["schemaVersion"].as_u64()!=Some(1) { return Err("不支持的项目版本".into()); }
     let nodes=doc["nodes"].as_object().ok_or("节点集合无效")?;
     if doc["id"].as_str().filter(|s|!s.is_empty()&&s.len()<128).is_none() || doc["title"].as_str().filter(|s|s.chars().count()<=500).is_none() {return Err("文档 ID 或标题无效".into());}
@@ -198,7 +202,13 @@ pub fn validate(doc: &Value) -> Result<()> {
         if n["id"].as_str()!=Some(&id) { return Err("节点 ID 不一致".into()); }
         if !matches!(n["kind"].as_str(),Some("text"|"card"|"image"|"video"|"pdf")) { return Err("节点类型无效".into()); }
         if n["title"].as_str().filter(|s|s.chars().count()<=20000).is_none() {return Err("节点标题过长或无效".into());}
-        if n["kind"]=="card" {validate_body(&n["body"],0,false)?;}
+        if n["kind"]=="card" {
+            if untrusted_body_ids.is_none_or(|ids|ids.contains(id.as_str())) {
+                validate_body(&n["body"],0,false)?;
+            } else if n["body"]["type"].as_str()!=Some("doc") {
+                return Err("正文块类型缺失".into());
+            }
+        }
         for key in ["x","y"] { if !n["position"][key].as_f64().map(|x|x.is_finite()).unwrap_or(false) { return Err("节点位置无效".into()); } }
         for child in n["childIds"].as_array().ok_or("子节点列表无效")? {
             let child=child.as_str().ok_or("子节点 ID 无效")?;

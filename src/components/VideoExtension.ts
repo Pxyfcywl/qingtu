@@ -1,7 +1,7 @@
 import {Node} from '@tiptap/core';
 import {NodeSelection} from '@tiptap/pm/state';
 import {assetUrl} from '../bridge';
-import {getState} from '../state';
+import {getAssetById,getState} from '../state';
 import {claimPlayback,releasePlayback} from '../domain/playback-session';
 
 export const Video=Node.create({name:'video',group:'block',atom:true,selectable:true,draggable:false,
@@ -50,7 +50,7 @@ export const Video=Node.create({name:'video',group:'block',atom:true,selectable:
     video.onerror=()=>{if(live&&video.getAttribute('src')){error.hidden=false;setExpanded(false);}};
     dom.append(video,shield,collapseBtn,error);
     assetUrl(id).then(src=>{if(live)video.src=src;}).catch(()=>{if(live)error.hidden=false;});
-    if(getState().library?.assets.find(asset=>asset.id===id)?.thumbnailPath)assetUrl(id,true).then(src=>{if(live)video.poster=src;}).catch(()=>{});
+    if(getAssetById(getState(),id)?.thumbnailPath)assetUrl(id,true).then(src=>{if(live)video.poster=src;}).catch(()=>{});
     return {
       dom,
       selectNode(){dom.classList.add('ProseMirror-selectednode');},

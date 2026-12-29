@@ -175,8 +175,6 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
       if(disposed||getState().doc?.id!==doc.id)return;
       if(performance.now()-started>10000){showError('部分内容尚未加载完成，请检查素材或重新打开文档');return;}
       const elements=Array.from(document.querySelectorAll<HTMLElement>('.react-flow__node'));
-      const images=Array.from(document.querySelectorAll<HTMLImageElement>('.react-flow__viewport img'));
-      const formulas=Array.from(document.querySelectorAll<HTMLElement>('.react-flow__viewport .math-block,.react-flow__viewport .math-inline'));
       const currentNodes=flow.getNodes(),currentDocument=getState().doc;
       // An old viewport near a formerly unbounded card's bottom can become empty
       // after the card switches to internal scrolling. Recover only during opening,
@@ -184,9 +182,15 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
       if(!elements.length&&doc.revision>0&&viewportAdjusted.current!==doc.id&&performance.now()-started>500&&!layoutPending.current&&!timer.current&&visible.some(node=>node.kind==='card'&&!node.contentCollapsed&&estimateRenderSize(node).height>560)){
         if(fitCanvas(.17,1,.3)){viewportAdjusted.current=doc.id;viewApplied=true;}
       }
-      const complete=elements.length>0&&currentNodes.every(n=>currentDocument?.nodes[n.id]===n.data.item)&&!layoutPending.current&&!timer.current&&!document.querySelector('.react-flow__viewport .media-placeholder,.react-flow__viewport [data-media-loading="true"],[data-content-loading="true"]')&&document.fonts.status==='loaded'&&images.every(img=>img.complete&&img.naturalWidth>0)&&formulas.every(el=>el.querySelector('.katex,.katex-error'));
+      const baseReady=elements.length>0&&!layoutPending.current&&!timer.current&&document.fonts.status==='loaded'&&currentNodes.every(n=>currentDocument?.nodes[n.id]===n.data.item)&&!document.querySelector('.react-flow__viewport .media-placeholder,.react-flow__viewport [data-media-loading="true"],[data-content-loading="true"]');
+      const complete=baseReady&&Array.from(document.querySelectorAll<HTMLImageElement>('.react-flow__viewport img')).every(img=>img.complete&&img.naturalWidth>0)&&Array.from(document.querySelectorAll<HTMLElement>('.react-flow__viewport .math-block,.react-flow__viewport .math-inline')).every(el=>el.querySelector('.katex,.katex-error'));
+      if(!complete){
+        stable=0;last='';
+        frame=requestAnimationFrame(sample);
+        return;
+      }
       const signature=sequence.current+'|'+elements.map(el=>el.style.transform+':'+el.offsetWidth+':'+el.offsetHeight).join('|');
-      stable=complete&&last===signature?stable+1:0;last=signature;
+      stable=last===signature?stable+1:0;last=signature;
       if(complete&&!viewApplied){stable=0;if(viewportAdjusted.current===doc.id)viewApplied=true;else if(doc.revision>0){void flow.setViewport(doc.viewport,{duration:0});viewApplied=true;}else viewApplied=fitCanvas(.17,1,.3);}
       else if(stable>=2){
         if(doc.revision===0&&!finalFit&&viewportAdjusted.current!==doc.id){finalFit=fitCanvas(.17,1,.3);stable=0;}

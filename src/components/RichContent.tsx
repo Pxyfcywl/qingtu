@@ -1,4 +1,4 @@
-import { lazy,memo,Suspense,useEffect,useRef,type ReactNode } from 'react';
+import { lazy,memo,Suspense,useCallback,useEffect,useRef,type ReactNode } from 'react';
 import { AlertOctagon,AlertTriangle,Flame,Info,Lightbulb } from 'lucide-react';
 import { ImageAsset,VideoAsset } from './Media';
 import type { RichNode } from '../domain/types';
@@ -34,12 +34,12 @@ export function toggleBodyTableFlatAtPath(body: RichNode, path: number[], flat: 
     cursor.attrs = { ...(cursor.attrs ?? {}), flat };
   }
 }
-function RichTable({flat,children,onToggle}:{flat:boolean;children:ReactNode;onToggle?:()=>void}) {
+function RichTable({tableNode,flat,children,onToggle}:{tableNode:RichNode;flat:boolean;children:ReactNode;onToggle?:()=>void}) {
   const wrapperRef=useRef<HTMLDivElement>(null),stageRef=useRef<HTMLDivElement>(null),tableRef=useRef<HTMLTableElement>(null);
   useEffect(()=>{
     if(!wrapperRef.current||!stageRef.current||!tableRef.current)return;
     return installFlatTableAutoScaler(wrapperRef.current,stageRef.current,tableRef.current,()=>flat);
-  },[flat,children]);
+  },[flat,tableNode]);
   return <div className="table-shell" data-flat={String(flat)}>
     {onToggle&&<div className="table-floating-tools nodrag" onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}>
       <button type="button" className={`table-flat-toggle ${flat?'is-active':''}`} aria-pressed={flat}
@@ -118,7 +118,7 @@ function render(node: RichNode,key: string,path: number[],numbers:Record<string,
     }
     case 'blockquote':return <blockquote key={key}>{children}</blockquote>;
     case 'codeBlock':{const code=node.content?.map(n=>n.text??'').join('')??'';return <Suspense key={key} fallback={<pre data-content-loading="true"><code>{code}</code></pre>}><CodeBlock code={code} language={typeof node.attrs?.language==='string'?node.attrs.language:undefined}/></Suspense>;}
-    case 'table':{const flat=Boolean(node.attrs?.flat);return <RichTable key={key} flat={flat} onToggle={onToggleTableFlat?()=>onToggleTableFlat(path,!flat):undefined}>{children}</RichTable>;}
+    case 'table':{const flat=Boolean(node.attrs?.flat);return <RichTable key={key} tableNode={node} flat={flat} onToggle={onToggleTableFlat?()=>onToggleTableFlat(path,!flat):undefined}>{children}</RichTable>;}
     case 'tableRow':return <tr key={key}>{children}</tr>;
     case 'tableCell':case 'tableHeader':{const Tag=node.type==='tableHeader'?'th':'td';const align=node.attrs?.align;return <Tag key={key} colSpan={Number(node.attrs?.colspan??1)} rowSpan={Number(node.attrs?.rowspan??1)} style={{textAlign:['left','center','right'].includes(String(align))?align as 'left'|'center'|'right':undefined}}>{children}</Tag>;}
     case 'hardBreak':return <br key={key}/>;
@@ -131,4 +131,58 @@ function render(node: RichNode,key: string,path: number[],numbers:Record<string,
     default:return <span key={key}>{children}</span>;
   }
 }
-export const RichContent=memo(function RichContent({body,onToggleTask,onToggleTableFlat}:{body:RichNode;onToggleTask?:(path:number[],checked:boolean)=>void;onToggleTableFlat?:(path:number[],flat:boolean)=>void}) {return <>{render(body,'root',[],orderedListNumbers(body),onToggleTask,onToggleTableFlat)}</>;});
+const MemoRichTopBlock=memo(function MemoRichTopBlock({
+  node,
+  index,
+  hasTaskHandler,
+  hasTableFlatHandler,
+  onToggleTask,
+  onToggleTableFlat,
+}:{
+  node:RichNode;
+  index:number;
+  hasTaskHandler:boolean;
+  hasTableFlatHandler:boolean;
+  onToggleTask:(path:number[],checked:boolean)=>void;
+  onToggleTableFlat:(path:number[],flat:boolean)=>void;
+}){
+  const blockKey='root.'+index;
+  // Compute orderedListNumbers locally for this top-level subtree so untouched
+  // sibling blocks never invalidate when another block changes.
+  const numbers=orderedListNumbers({type:'doc',content:[node]});
+  const remapped:Record<string,string>={};
+  for(const [k,v] of Object.entries(numbers)){
+    remapped[k.replace(/^root\.0/,blockKey)]=v;
+  }
+  return <>{render(
+    node,
+    blockKey,
+    [index],
+    remapped,
+    hasTaskHandler?onToggleTask:undefined,
+    hasTableFlatHandler?onToggleTableFlat:undefined
+  )}</>;
+});
+
+export const RichContent=memo(function RichContent({body,onToggleTask,onToggleTableFlat}:{body:RichNode;onToggleTask?:(path:number[],checked:boolean)=>void;onToggleTableFlat?:(path:number[],flat:boolean)=>void}) {
+  const taskRef=useRef(onToggleTask);
+  taskRef.current=onToggleTask;
+  const flatRef=useRef(onToggleTableFlat);
+  flatRef.current=onToggleTableFlat;
+  const stableToggleTask=useCallback((path:number[],checked:boolean)=>{taskRef.current?.(path,checked);},[]);
+  const stableToggleFlat=useCallback((path:number[],flat:boolean)=>{flatRef.current?.(path,flat);},[]);
+  if(body.type!=='doc'){
+    return <>{render(body,'root',[],orderedListNumbers(body),onToggleTask,onToggleTableFlat)}</>;
+  }
+  return <div className="rich-doc">
+    {body.content?.map((child,i)=><MemoRichTopBlock
+      key={'root.'+i}
+      node={child}
+      index={i}
+      hasTaskHandler={Boolean(onToggleTask)}
+      hasTableFlatHandler={Boolean(onToggleTableFlat)}
+      onToggleTask={stableToggleTask}
+      onToggleTableFlat={stableToggleFlat}
+    />)}
+  </div>;
+});

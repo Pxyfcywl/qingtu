@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useRef,useState,useLayoutEffect } from 'react';
 import { Play, ImageOff, Film, ImagePlus, FileText } from 'lucide-react';
 import { assetUrl } from '../bridge';
-import { useAppValue,getState,patchState,addAsset } from '../state';
+import { useAppValue,getState,getAssetById,patchState,addAsset } from '../state';
 import { enrichPdf } from '../media-import';
 import { createTaskPool } from '../domain/task-pool';
 import {createThumbnailCache,readThumbnail} from '../domain/thumbnail-resource';
@@ -46,7 +46,7 @@ function useThumbnail(id?:string){return useImageResource(id,true);}
 let activePreviewAssetId='';
 export function getActivePreviewAssetId(){return activePreviewAssetId;}
 export function ImageAsset({id,alt = '',onOpen,openOnSingleClick=false}:{id:string;alt?:string;onOpen?:(url:string)=>void;openOnSingleClick?:boolean}) {
-  const asset=useAppValue(s=>s.library?.assets.find(a=>a.id===id));
+  const asset=useAppValue(s=>getAssetById(s,id));
   const aspectRatio=asset&&Number.isFinite(asset.width)&&Number.isFinite(asset.height)&&asset.width>0&&asset.height>0?`${asset.width} / ${asset.height}`:undefined;
   const {src,failed:loadFailed}=useImageResource(id,false);const [failed,setFailed]=useState(false);
   useEffect(()=>setFailed(false),[id,src]);
@@ -65,7 +65,7 @@ export function VideoAsset({id,poster,editable,onAdd}:{id?:string;poster?:string
   const storagePath=useAppValue(s=>s.library?.storagePath);
   const docId=useAppValue(s=>s.doc?.id);
   const exporting=useAppValue(s=>s.busy==='正在生成导图图片…');
-  const thumbnail=useAppValue(s=>s.library?.assets.find(a=>a.id===id)?.thumbnailPath);
+  const thumbnail=useAppValue(s=>getAssetById(s,id)?.thumbnailPath);
   const coverImage=useThumbnail(id&&thumbnail&&!poster?id:undefined);const cover=poster??coverImage.src;
   const [src,setSrc]=useState('');const [failed,setFailed]=useState(false);const ref=useRef<HTMLVideoElement>(null);
   const owner=useRef({}),requests=useRef(0),playback=useRef({time:0,volume:1,muted:false,rate:1});
@@ -110,7 +110,7 @@ export function VideoAsset({id,poster,editable,onAdd}:{id?:string;poster?:string
 }
 export function EmptyImage({onAdd}:{onAdd:()=>void}) {return <button className="image-empty nodrag" onClick={onAdd}><ImagePlus size={30}/><span>添加本地图片</span></button>;}
 export function PdfAsset({id,onOpen,onAdd}:{id?:string;onOpen:()=>void;onAdd:()=>void}) {
-  const asset=useAppValue(s=>id?s.library?.assets.find(a=>a.id===id):undefined);
+  const asset=useAppValue(s=>getAssetById(s,id));
   const hasThumb=!!asset?.thumbnailPath;
   const cover=useThumbnail(id&&hasThumb?id:undefined);
   const [enriching,setEnriching]=useState(false);

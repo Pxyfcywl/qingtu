@@ -5,14 +5,64 @@ export type Size = { width: number; height: number };
 export type VisualRect = { x: number; y: number; width: number; height: number };
 export type Positions = Record<string, { x: number; y: number }>;
 export type LayoutData={rootId:string;nodes:Record<string,{childIds:string[];side:'left'|'right';size:Size}>};
+const layoutBlockHeightCache = new WeakMap<RichNode, number>();
+const renderBlockHeightCache = new WeakMap<RichNode, number>();
+
+function countCodeLines(content: RichNode[] | undefined): number {
+  if (!content || !content.length) return 1;
+  let lines = 1;
+  for (let i = 0; i < content.length; i++) {
+    const text = content[i].text;
+    if (!text) continue;
+    let pos = -1;
+    while ((pos = text.indexOf('\n', pos + 1)) !== -1) lines++;
+  }
+  return lines;
+}
+
+function sumInlineTextLength(content: RichNode[] | undefined): number {
+  if (!content || !content.length) return 0;
+  let total = 0;
+  for (let i = 0; i < content.length; i++) {
+    const text = content[i].text;
+    if (text) total += text.length;
+  }
+  return total;
+}
+
 function blockHeight(block: RichNode, renderBounds=false): number {
-  if (block.type === 'columns') return Math.max(48,...(block.content ?? []).map(child=>blockHeight(child,renderBounds)));
-  if (block.type === 'mathBlock') return 60;
-  if (['image','assetImage','video'].includes(block.type)) return 160;
-  if(renderBounds&&block.type==='codeBlock')return 24+Math.max(1,(block.content??[]).map(node=>node.text??'').join('').split('\n').length)*20;
-  if (block.content?.some(x => x.type !== 'text' && x.type !== 'mathInline')) return block.content.reduce((n,x) => n + blockHeight(x,renderBounds),0);
-  const lines=Math.ceil((block.content ?? []).map(x => x.text ?? '').join('').length / 28);
-  return renderBounds?9+Math.max(25,lines*25):Math.max(25,lines*24);
+  const cache = renderBounds ? renderBlockHeightCache : layoutBlockHeightCache;
+  const cached = cache.get(block);
+  if (cached !== undefined) return cached;
+
+  let result: number;
+  if (block.type === 'columns') {
+    let maxCol = 48;
+    const cols = block.content ?? [];
+    for (let i = 0; i < cols.length; i++) {
+      const h = blockHeight(cols[i], renderBounds);
+      if (h > maxCol) maxCol = h;
+    }
+    result = maxCol;
+  } else if (block.type === 'mathBlock') {
+    result = 60;
+  } else if (['image','assetImage','video'].includes(block.type)) {
+    result = 160;
+  } else if (renderBounds && block.type === 'codeBlock') {
+    result = 24 + countCodeLines(block.content) * 20;
+  } else if (block.content?.some(x => x.type !== 'text' && x.type !== 'mathInline')) {
+    let sum = 0;
+    for (let i = 0; i < block.content.length; i++) {
+      sum += blockHeight(block.content[i], renderBounds);
+    }
+    result = sum;
+  } else {
+    const lines = Math.ceil(sumInlineTextLength(block.content) / 28);
+    result = renderBounds ? 9 + Math.max(25, lines * 25) : Math.max(25, lines * 24);
+  }
+
+  cache.set(block, result);
+  return result;
 }
 export function estimateSize(node: MindNode, root = false): Size {
   if (root) return { width: Math.max(190, Math.min(320,node.title.length * 22 + 65)), height: 68 };
