@@ -467,3 +467,28 @@ fn prepare_clipboard_png_preserves_png_and_transcodes_jpeg_losslessly() {
     let decoded=image::load_from_memory(&raw).unwrap();
     assert_eq!((decoded.width(),decoded.height()),(24,16));
 }
+
+#[test]
+fn massive_multi_widget_and_thousand_block_cards_survive_save_and_project_roundtrip() {
+    let mut t=TestLibrary::new();
+    let mut doc=document();
+    let mut content:Vec<serde_json::Value>=(0..1200)
+        .map(|i|json!({"type":"paragraph","content":[{"type":"text","text":format!("论文精读段落 #{i}: {}", "投机采样与多词预测".repeat(25))}]}))
+        .collect();
+    content.push(json!({
+        "type":"codeBlock",
+        "attrs":{"language":"html-widget"},
+        "content":[{"type":"text","text":format!("<!DOCTYPE html><html><body>{}</body></html>","<div class=\"slot\">DFlash2</div>".repeat(12000))}]
+    }));
+    doc["nodes"]["root"]["kind"]=json!("card");
+    doc["nodes"]["root"]["body"]=json!({"type":"doc","content":content});
+    t.store.save(patch(&doc,0,"massive-card-save")).unwrap();
+    let loaded=t.store.load("document-1").unwrap();
+    assert_eq!(loaded["nodes"]["root"]["body"]["content"].as_array().unwrap().len(),1201);
+
+    let project=t.base.join("massive-card.qmap");
+    t.store.export_project("document-1",&project).unwrap();
+    let mut other=TestLibrary::new();
+    let imported=other.store.import_project(&project).unwrap();
+    assert_eq!(imported["nodes"]["root"]["body"]["content"].as_array().unwrap().len(),1201);
+}

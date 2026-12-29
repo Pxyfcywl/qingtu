@@ -60,7 +60,7 @@ impl Store {
                 let mut entry=zip.by_index(index).map_err(err)?;
                 let name=entry.name().to_owned(); safe_entry(&name)?;
                 if !names.insert(name.clone()) {return Err("项目存在重复文件名".into());}
-                let limit=if name.ends_with(".json") {10*1024*1024} else {100*1024*1024};
+                let limit=100*1024*1024;
                 if entry.size()>limit {return Err("项目单个文件过大".into());}
                 total=total.checked_add(entry.size()).ok_or("项目大小无效")?;
                 if total>550*1024*1024 {return Err("项目解包超过 550 MiB".into());}

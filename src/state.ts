@@ -55,7 +55,7 @@ export function editDocument(change: (doc: MindDocument) => void,options: { hist
         const changed=Object.keys(before.nodes).filter(id=>before.nodes[id]!==after.nodes[id]);
         const weight=Object.keys(before.nodes).length*32+changed.reduce((sum,id)=>sum+JSON.stringify(before.nodes[id]).length*2,0)+1024;
         undo.push(before);undoWeights.push(weight);historyBytes+=weight;
-        while(undo.length>100||historyBytes>20*1024*1024){undo.shift();historyBytes-=undoWeights.shift()??0;}
+        while(undo.length>100||(undo.length>1&&historyBytes>64*1024*1024)){undo.shift();historyBytes-=undoWeights.shift()??0;}
       }
       lastGroup=options.group??'';lastEdit=now;redo.length=0;
     }

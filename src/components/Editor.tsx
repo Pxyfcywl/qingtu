@@ -15,6 +15,7 @@ import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipb
 import { addAsset,editDocument,patchState,showError,getState } from '../state';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { registerDraft,commitDrafts,takeBodyEditPoint,takePendingBodyNode,takePendingBodyPaste,openMarkdownCard } from '../editing';
 import {startOperation} from '../operations';
@@ -29,11 +30,28 @@ import {registerMarkdownSelection} from './markdown-selection';
 import {CalloutNode,HighlightMark,SubscriptMark,SuperscriptMark,TaskList,TyporaShortcuts,TyporaTaskItem} from './TyporaExtensions';
 import {CommentMark,registerActiveBodyEditor} from './CommentExtension';
 
+function validateProseMirrorStructure(root:PMNode):void{
+  const walk=(node:PMNode,depth:number,insideColumns:boolean)=>{
+    if(depth>64)throw new Error('正文结构无效或层级过深');
+    const isCols=node.type.name==='columns';
+    if(isCols){
+      if(insideColumns)throw new Error('双栏不支持嵌套');
+      if(node.childCount!==2)throw new Error('双栏必须包含两栏');
+      if(!['1:1','3:2'].includes(String(node.attrs?.ratio)))throw new Error('双栏比例无效');
+    }
+    if(node.isTextblock){
+      if(depth+1>64&&node.childCount>0)throw new Error('正文结构无效或层级过深');
+      return;
+    }
+    node.forEach(child=>walk(child,depth+1,insideColumns||isCols));
+  };
+  walk(root,0,false);
+}
 const Columns=Node.create({name:'columns',group:'block',content:'column{2}',isolating:true,
   addAttributes(){return {ratio:{default:'1:1'}};},
   parseHTML(){return [{tag:'div[data-columns]'}];},
   renderHTML({HTMLAttributes}){return ['div',mergeAttributes({'data-columns':'','class':'rich-columns','data-ratio':HTMLAttributes.ratio}),0];},
-  addProseMirrorPlugins(){return [new Plugin({filterTransaction(transaction){if(!transaction.docChanged)return true;try{validateBody(transaction.doc.toJSON());return true;}catch(error){queueMicrotask(()=>showError(error));return false;}}})];}});
+  addProseMirrorPlugins(){return [new Plugin({filterTransaction(transaction){if(!transaction.docChanged)return true;try{validateProseMirrorStructure(transaction.doc);return true;}catch(error){queueMicrotask(()=>showError(error));return false;}}})];}});
 const Column=Node.create({name:'column',content:'block+',isolating:true,
   parseHTML(){return [{tag:'div[data-column]'}];},renderHTML(){return ['div',{'data-column':'','class':'rich-column'},0];}});
 const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,selectable:true,draggable:false,
@@ -115,7 +133,7 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}
     if(current.isDestroyed||!dirty.current||getState().doc?.id!==originDoc.current||!getState().doc?.nodes[id])return;
     const value=current.getJSON() as RichNode,encoded=JSON.stringify(value);if(encoded===last.current){dirty.current=false;return;}
-    validateBody(value);if(encoded.length>600000)throw new Error('正文较长，请拆分为多个节点');
+    validateBody(value);
     editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group:'body:'+id});last.current=encoded;dirty.current=false;
   };
   const scheduleCommit=(current:Editor)=>{

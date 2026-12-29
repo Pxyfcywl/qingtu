@@ -215,7 +215,7 @@ async fn paste_system_clipboard_image(app:tauri::AppHandle)->Result<Option<Value
 
 #[tauri::command]
 fn write_clipboard_text(text:String)->Result<()> {
-    if text.len()>5_000_000 { return Err("复制内容过大".into()); }
+    if text.len()>64_000_000 { return Err("复制内容过大".into()); }
     #[cfg(target_os="macos")]
     {
         use std::io::Write;
@@ -270,11 +270,11 @@ fn stage_widget_html(app:tauri::AppHandle,id:String,html:String)->Result<()> {
     if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') {
         return Err("交互组件 ID 无效".into());
     }
-    if html.len()>1_500_000 { return Err("单个交互组件源码不能超过 1.5 MiB".into()); }
+    if html.len()>50_000_000 { return Err("单个交互组件源码过大".into()); }
     let registry=app.state::<WidgetRegistry>();
     let mut entries=registry.0.lock().map_err(|_|"交互组件缓存锁定失败")?;
     if let Some(pos)=entries.iter().position(|(k,_)|k==&id) { entries.remove(pos); }
-    if entries.len()>=128 { entries.remove(0); }
+    if entries.len()>=256 { entries.remove(0); }
     entries.push((id,html));
     Ok(())
 }

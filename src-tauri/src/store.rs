@@ -198,7 +198,7 @@ pub fn validate(doc: &Value) -> Result<()> {
         if n["id"].as_str()!=Some(&id) { return Err("节点 ID 不一致".into()); }
         if !matches!(n["kind"].as_str(),Some("text"|"card"|"image"|"video"|"pdf")) { return Err("节点类型无效".into()); }
         if n["title"].as_str().filter(|s|s.chars().count()<=20000).is_none() {return Err("节点标题过长或无效".into());}
-        if n["kind"]=="card" {validate_body(&n["body"],0,false,&mut 0,&mut 0)?;}
+        if n["kind"]=="card" {validate_body(&n["body"],0,false)?;}
         for key in ["x","y"] { if !n["position"][key].as_f64().map(|x|x.is_finite()).unwrap_or(false) { return Err("节点位置无效".into()); } }
         for child in n["childIds"].as_array().ok_or("子节点列表无效")? {
             let child=child.as_str().ok_or("子节点 ID 无效")?;
@@ -231,18 +231,14 @@ pub fn validate(doc: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn validate_body(node:&Value,depth:usize,in_columns:bool,blocks:&mut usize,chars:&mut usize)->Result<()> {
-    if depth>24 {return Err("正文层级过深".into());}
+fn validate_body(node:&Value,depth:usize,in_columns:bool)->Result<()> {
+    if depth>64 {return Err("正文层级过深".into());}
     let kind=node["type"].as_str().ok_or("正文块类型缺失")?;
     if !matches!(kind,"doc"|"paragraph"|"text"|"heading"|"bulletList"|"orderedList"|"listItem"|"taskList"|"taskItem"|"callout"|"blockquote"|"codeBlock"|"hardBreak"|"horizontalRule"|"columns"|"column"|"mathBlock"|"mathInline"|"assetImage"|"video"|"table"|"tableRow"|"tableCell"|"tableHeader") {return Err("正文包含未知内容类型".into());}
-    if kind!="text" { *blocks+=1; }
-    *chars+=node["text"].as_str().map(|s|s.chars().count()).unwrap_or(0);
-    *chars+=node["attrs"]["latex"].as_str().map(|s|s.chars().count()).unwrap_or(0);
-    if *blocks>500||*chars>200000 {return Err("正文超过 500 个块或 200000 字符，请拆分卡片".into());}
     if let Some(marks)=node["marks"].as_array() {
         for mark in marks {
             if mark["type"]=="comment" {
-                let text=mark["attrs"]["text"].as_str().filter(|s|!s.trim().is_empty()&&s.chars().count()<=10000).ok_or("批注内容无效或超过 10000 字符")?;
+                let text=mark["attrs"]["text"].as_str().filter(|s|!s.trim().is_empty()&&s.chars().count()<=100000).ok_or("批注内容无效或过长")?;
                 let _=text;
                 if let Some(color)=mark["attrs"].get("color") {
                     if !color.is_null()&&!matches!(color.as_str(),Some("red"|"orange"|"yellow"|"green"|"cyan"|"blue"|"purple")) {return Err("批注颜色无效".into());}
@@ -280,12 +276,12 @@ fn validate_body(node:&Value,depth:usize,in_columns:bool,blocks:&mut usize,chars
         }
         if kind=="tableRow"&&content.iter().any(|child|!matches!(child["type"].as_str(),Some("tableCell"|"tableHeader"))){return Err("表格单元格结构无效".into());}
         if matches!(kind,"tableCell"|"tableHeader") {
-            for attr in ["rowspan","colspan"] {if let Some(value)=node["attrs"].get(attr){if !value.as_u64().is_some_and(|n|(1..=100).contains(&n)){return Err("表格合并范围无效".into());}}}
+            for attr in ["rowspan","colspan"] {if let Some(value)=node["attrs"].get(attr){if !value.as_u64().is_some_and(|n|(1..=1000).contains(&n)){return Err("表格合并范围无效".into());}}}
             if content.iter().any(|child|matches!(child["type"].as_str(),Some("text"|"tableRow"|"tableCell"|"tableHeader"))){return Err("表格单元格内容无效".into());}
         }
     }
     if let Some(children)=node["content"].as_array() {
-        for child in children {validate_body(child,depth+1,in_columns||kind=="columns",blocks,chars)?;}
+        for child in children {validate_body(child,depth+1,in_columns||kind=="columns")?;}
     }
     Ok(())
 }
