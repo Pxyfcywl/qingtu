@@ -1,6 +1,6 @@
 import { lazy,Suspense,useCallback,useEffect,useState,useRef } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,FileText,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2 } from 'lucide-react';
+import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,FileText,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2,Presentation } from 'lucide-react';
 import { Canvas,canvasAction } from './components/Canvas';
 import { desktop,call,chooseDirectory,clearAssetUrls,copyAssetImageToClipboard,pasteSystemClipboardImage } from './bridge';
 import { useApp,patchState,showError,refreshLibrary,activateDocument,flushSave,createDocument,openDocument,showHome,closeDocumentTab,editDocument,undoCommand,redoCommand,getState,setDefaultNodeKind,prunePurgedAssetsFromState,addAsset } from './state';
@@ -22,6 +22,7 @@ import MathPopover from './components/MathPopover';
 import {installMarkdownSelection} from './components/markdown-selection';
 const MarkdownWorkspace=lazy(()=>import('./components/MarkdownWorkspace'));
 const PdfWorkspace=lazy(()=>import('./components/PdfWorkspace'));
+const MarkdownPresentation=lazy(()=>import('./components/MarkdownPresentation'));
 type MarkdownTab={documentId:string;nodeId:string;title:string};
 type PdfTab={documentId:string;nodeId:string;title:string};
 
@@ -37,6 +38,21 @@ export default function App() {
   const [markdownTabs,setMarkdownTabs]=useState<MarkdownTab[]>([]),[activeMarkdown,setActiveMarkdown]=useState<MarkdownTab|null>(null);
   const [pdfTabs,setPdfTabs]=useState<PdfTab[]>([]),[activePdf,setActivePdf]=useState<PdfTab|null>(null);
   const [markdownToolbarContainer,setMarkdownToolbarContainer]=useState<HTMLDivElement|null>(null);
+  const [mapPresentation,setMapPresentation]=useState<{doc:MindDocument;startNodeId:string;initialScope:'branch'|'document'}|null>(null);
+  const startMapPresentation=(targetNodeId?:string)=>{
+    try{
+      commitDrafts();
+      const current=getState().doc;
+      if(!current)return;
+      const focusId=targetNodeId??getState().selectedId??current.rootId;
+      const validId=current.nodes[focusId]?focusId:current.rootId;
+      setMapPresentation({
+        doc:structuredClone(current),
+        startNodeId:validId,
+        initialScope:validId!==current.rootId?'branch':'document',
+      });
+    }catch(error){showError(error);}
+  };
   const markdownNode=activeMarkdown?.documentId===doc?.id?doc?.nodes[activeMarkdown!.nodeId]:undefined;
   const markdownActive=markdownNode?.kind==='card';
   const pdfNode=activePdf?.documentId===doc?.id?doc?.nodes[activePdf!.nodeId]:undefined;
@@ -268,7 +284,7 @@ export default function App() {
       <div className="brand"><GitBranch size={28}/><strong>轻图</strong><span className="brand-divider"/></div>
       <button className="document-button" onClick={()=>{setFiles(!files);void refreshLibrary().catch(showError);}}><span>{doc?.title??'让思路自然展开'}</span><ChevronDown size={16}/></button>
       {doc&&<button className={`save-indicator save-${state.saving}`} onClick={()=>void flushSave().catch(showError)} title="Ctrl+S 保存">{state.saving==='saved'?<Check size={13}/>:state.saving==='error'?<AlertCircle size={14}/>:<LoaderCircle className={state.saving==='saving'?'spin':''} size={14}/>}<span>{({saved:'已保存',dirty:'未保存',saving:'保存中',error:'保存失败'})[state.saving]}</span></button>}
-      {subpageActive?<div ref={setMarkdownToolbarContainer} className="markdown-topbar-controls" inert={!!state.busy}/>:<><div className="topbar-spacer"/>{selected?.kind==='pdf'?<Button disabled={!selected.assetId} title="在标签页打开 PDF" onClick={()=>{try{openPdfNode(selected.id);}catch(error){showError(error);}}}><FileText size={18}/><span>打开 PDF</span></Button>:<Button disabled={!selected||selected.kind!=='card'} title="Markdown 全页编辑" onClick={()=>{if(selected)try{openMarkdownCard(selected.id);}catch(error){showError(error);}}}><FileCode2 size={18}/><span>Markdown 编辑</span></Button>}</>}
+      {subpageActive?<div ref={setMarkdownToolbarContainer} className="markdown-topbar-controls" inert={!!state.busy}/>:<><div className="topbar-spacer"/>{selected?.kind==='pdf'?<Button disabled={!selected.assetId} title="在标签页打开 PDF" onClick={()=>{try{openPdfNode(selected.id);}catch(error){showError(error);}}}><FileText size={18}/><span>打开 PDF</span></Button>:<Button disabled={!selected||selected.kind!=='card'} title="Markdown 全页编辑" onClick={()=>{if(selected)try{openMarkdownCard(selected.id);}catch(error){showError(error);}}}><FileCode2 size={18}/><span>Markdown 编辑</span></Button>}<Button disabled={!doc} title={selected&&selected.id!==doc?.rootId?`从「${selected.title||'当前节点'}」开始分支串联演示`:'一键串联演示整张思维导图'} onClick={()=>startMapPresentation()}><Presentation size={18}/><span>{selected&&selected.id!==doc?.rootId?'演示分支':'导图演示'}</span></Button></>}
       <Button title="撤销 Ctrl+Z" onClick={undoCommand} disabled={!doc||!state.canUndo}><Undo2 size={19}/></Button>
       <Button title="重做 Ctrl+Shift+Z" onClick={redoCommand} disabled={!doc||!state.canRedo}><Redo2 size={19}/></Button>
       <span className="toolbar-divider"/>
@@ -316,6 +332,7 @@ export default function App() {
         {selected.parentId&&<div className="file-actions"><button onClick={()=>editDocument(d=>{const list=d.nodes[selected.parentId!].childIds;const index=list.indexOf(selected.id);if(index>0)[list[index-1],list[index]]=[list[index],list[index-1]];})}>向前排序</button><button onClick={()=>editDocument(d=>{const list=d.nodes[selected.parentId!].childIds;const index=list.indexOf(selected.id);if(index<list.length-1)[list[index+1],list[index]]=[list[index],list[index+1]];})}>向后排序</button></div>}
         {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<label>媒体说明<input value={selected.altText??''} onChange={e=>editDocument(d=>{d.nodes[selected.id].altText=e.target.value;},{group:'alt:'+selected.id})}/></label>}
         {selected.kind==='pdf'&&selected.assetId&&<button className="secondary-button" onClick={()=>{try{openPdfNode(selected.id);}catch(error){showError(error);}}}>在标签页打开 PDF</button>}
+        <button className="secondary-button" onClick={()=>startMapPresentation(selected.id)}>{selected.id===doc?.rootId?'一键演示整张导图':'从当前节点演示分支'}</button>
         {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<button className="secondary-button" onClick={()=>void replaceMedia(selected.id)}>{selected.kind==='pdf'?'选择或替换 PDF':'选择或替换媒体'}</button>}
         {selected.parentId&&<button className="danger-button" onClick={deleteSelected}><Trash2 size={16}/>删除节点及后代</button>}
       </aside>}
@@ -360,9 +377,10 @@ export default function App() {
           <DefaultNodeKind value={library?.defaultNodeKind??null} saving={state.preferenceSaving} onChange={kind=>void setDefaultNodeKind(kind)}/>
           <div className="settings-separator"/><div className="preference"><strong>完全本地</strong><span>不需要账号，安装后可离线使用</span></div><div className="preference"><strong>轻图 {appVersion}</strong><span>安装位置和存储位置相互独立</span></div></>}
     </section></div>}
-    {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><section className="help-modal" onClick={e=>e.stopPropagation()}><h2>让操作更顺手</h2>{[['选中文字右键 → 评论','为词句添加彩虹文字评论（右键含复制 / 粘贴 / 评论）'],['单击带虚线评论的文字','弹出原位气泡查看、修改或删除评论'],['Ctrl + Shift + L','从选中节点连接子节点'],['Ctrl + Shift + M','更换选中节点的父节点'],['连线时靠近画布边缘','自动平移以寻找屏幕外节点'],['点击连线，再按 Delete','断开此连接，保留节点'],['Esc','取消连线 / 关闭评论气泡'],['Tab','画布添加子节点；正文缩进列表'],['Shift + Tab','正文列表提升一级'],['Enter','画布添加同级节点；列表添加同级条目'],['Delete','删除节点和后代'],['Ctrl + Z','撤销'],['Ctrl + Shift + Z','重做'],['Ctrl + S','立即保存'],['Space + 拖动','平移画布'],['双击标题 / 卡片','编辑标题或正文'],['双击图片 / PDF','放大图片 / 顶部标签页阅读 PDF']].map(([key,value])=><div className="shortcut" key={key}><span>{value}</span><kbd>{key}</kbd></div>)}<button className="primary-button" onClick={()=>setHelp(false)}>知道了</button></section></div>}
+    {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><section className="help-modal" onClick={e=>e.stopPropagation()}><h2>让操作更顺手</h2>{[['演示模式快捷键 F / L / O / N / T','逐条聚焦 / 激光笔 / 九宫格总览 / 批注提词 / 切换主题'],['选中文字右键 → 评论','为词句添加彩虹文字评论（右键含复制 / 粘贴 / 评论）'],['单击带虚线评论的文字','弹出原位气泡查看、修改或删除评论'],['Ctrl + Shift + L','从选中节点连接子节点'],['Ctrl + Shift + M','更换选中节点的父节点'],['连线时靠近画布边缘','自动平移以寻找屏幕外节点'],['点击连线，再按 Delete','断开此连接，保留节点'],['Esc','取消连线 / 关闭评论气泡'],['Tab','画布添加子节点；正文缩进列表'],['Shift + Tab','正文列表提升一级'],['Enter','画布添加同级节点；列表添加同级条目'],['Delete','删除节点和后代'],['Ctrl + Z','撤销'],['Ctrl + Shift + Z','重做'],['Ctrl + S','立即保存'],['Space + 拖动','平移画布'],['双击标题 / 卡片','编辑标题或正文'],['双击图片 / PDF','放大图片 / 顶部标签页阅读 PDF']].map(([key,value])=><div className="shortcut" key={key}><span>{value}</span><kbd>{key}</kbd></div>)}<button className="primary-button" onClick={()=>setHelp(false)}>知道了</button></section></div>}
     <CommentOverlay/>
     <MathPopover/>
+    {mapPresentation&&<Suspense fallback={null}><MarkdownPresentation doc={mapPresentation.doc} startNodeId={mapPresentation.startNodeId} assets={library?.assets} initialScope={mapPresentation.initialScope} title={mapPresentation.doc.nodes[mapPresentation.startNodeId]?.title||mapPresentation.doc.title||'导图演示'} documentTitle={mapPresentation.doc.title||'未命名思维导图'} onClose={()=>setMapPresentation(null)}/></Suspense>}
     {state.error&&<div className="error-toast" role="alert"><AlertCircle size={19}/><span>{state.error}</span><button onClick={()=>patchState({error:''})}><X size={16}/></button></div>}
     {state.notice&&!state.notice.startsWith('image:')&&<div className="notice-toast"><Check size={17}/>{state.notice}</div>}
     {state.notice.startsWith('image:')&&<ImageViewer key={state.notice} url={state.notice.slice(6)} onClose={()=>patchState({notice:''})}/>}

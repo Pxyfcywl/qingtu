@@ -5,7 +5,7 @@ import {ArrowLeft,ListTree,Columns2,Code2,BookOpen,Presentation} from 'lucide-re
 import BodyEditor,{bodyExtensions} from './Editor';
 import {DockedMarkdownOutline,FloatingOutlineRail,useOutlinePreferences} from './MarkdownOutline';
 import {RichContent,toggleBodyTaskAtPath,toggleBodyTableFlatAtPath} from './RichContent';
-import type {MindNode,RichNode} from '../domain/types';
+import type {MindDocument,MindNode,RichNode} from '../domain/types';
 import {collectMarkdownHeadingOffsets,extractOutlineItems,findActiveHeadingIndexAtOffset,findMarkdownHeadingOffset} from '../domain/outline';
 import {parseMarkdownDocument,serializeMarkdownDocument} from '../domain/markdown-document';
 import {commitDrafts,registerDraft} from '../editing';
@@ -20,7 +20,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
   const [activeHeadingIndex,setActiveHeadingIndex]=useState(0);
   const [readingProgress,setReadingProgress]=useState(0);
   const {width:outlineWidth,updateWidth:setOutlineWidth,resetWidth:resetOutlineWidth,numbered:outlineNumbered,toggleNumbered:toggleOutlineNumbered}=useOutlinePreferences();
-  const [presentation,setPresentation]=useState<RichNode|null>(null);
+  const [presentation,setPresentation]=useState<{body:RichNode;doc?:MindDocument}|null>(null);
   const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
   const sourceCommitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sourceHeadingOffsetsCache=useRef<{text:string;offsets:number[]}>({text:'',offsets:[]});
@@ -229,7 +229,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     const start=field.selectionStart,end=field.selectionEnd,insert='\n\n:::columns 3:2\n:::column\n左栏内容\n:::column\n右栏内容\n:::\n\n';
     changeSource(source.slice(0,start)+insert+source.slice(end));requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+insert.length,start+insert.length);});
   };
-  const present=()=>{try{commitDrafts();const body=getState().doc?.nodes[node.id]?.body;if(body)setPresentation(structuredClone(body));}catch(reason){showError(reason);}};
+  const present=()=>{try{commitDrafts();const currentDoc=getState().doc,body=currentDoc?.nodes[node.id]?.body;if(body)setPresentation({body:structuredClone(body),doc:currentDoc?structuredClone(currentDoc):undefined});}catch(reason){showError(reason);}};
   return <section className="markdown-workspace" data-comment-node-id={node.id} aria-label="Markdown 全页编辑" onKeyDown={event=>{
     if(event.nativeEvent.isComposing)return;
     if((event.ctrlKey||event.metaKey)&&event.key==='/'){event.preventDefault();switchMode(mode==='rich'?'source':'rich');}
@@ -254,6 +254,6 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
         </>}
       </div>
     </div>
-    {presentation&&<Suspense fallback={null}><MarkdownPresentation body={presentation} title={node.title||'未命名卡片'} documentTitle={getState().doc?.title??''} onClose={()=>setPresentation(null)}/></Suspense>}
+    {presentation&&<Suspense fallback={null}><MarkdownPresentation body={presentation.body} doc={presentation.doc} startNodeId={node.id} assets={getState().library?.assets} initialScope="card" title={node.title||'未命名卡片'} documentTitle={presentation.doc?.title??getState().doc?.title??''} onClose={()=>setPresentation(null)}/></Suspense>}
   </section>;
 }

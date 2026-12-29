@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.33）
+## 二、核心架构与功能模块索引（截至 v0.1.34）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -45,7 +45,16 @@
   - **知识库树形折叠 + `#` 论文编号 + Scroll-Spy**：支持父章节 `▾/▸` 折叠与一键收起子级、顶部 `#` 一键切换 `1 / 1.1 / 1.2.1` 论文式自动编号（不改写 Markdown 原文）、随滚动与光标实时高亮当前章节及阅读进度百分比、拖拽右边缘自由调节大纲宽度（`188px ~ 440px`，记忆于本地偏好）。
   - **Notion 式极简悬浮刻度条**：收起左侧大纲栏把全屏宽度让给正文和大表时，左侧边缘保留精巧的悬浮进度刻度条，悬停即浮出完整交互目录面板。
 
-### 4. 原生无损剪贴板与超长单卡防卡顿管线
+### 4. 现代卡片式幻灯片、二维智能母版与导图串联路演（`v0.1.34`）
+- **二维空间智能排版与有界缓存引擎**（`src/domain/presentation.ts`、`src/components/PresentationBodyView.tsx`、`src/components/presentation-measure.tsx`）：
+  - **7 种内容感知母版自动匹配**：首屏主标题+导语自动合成**大封面（`cover`）**；同节内 `2~6` 个同级 `H3/H4` 小节或 `- **关键词**：说明` 要点列表自动横向排成 **双列/三列/田字格 Bento 卡片矩阵（`bento`）**；“说明文字 + 单图/Mermaid/代码/中等表格”自动排为 **左右黄金双栏（`split`）**；单视觉主块自动 **`r-stretch` 居中撑满全高（`focus`）**；少字结论/引用自动 **放大居中（`statement`）**；外加章节过渡页（`divider`）与导图路线图页（`roadmap`）。
+  - **三档字号弹性防碎页与秒开有界缓存**：普通自然段完整保留不腰斩；章节轻微超高时自动在 `normal (26px) → medium (22.5px) → compact (19.5px)` 三档密度间自适应收进单页（吸收孤立短尾，消灭琐碎“续页”）；测量器对无异步资源页面走零帧同步直读（提速 20x+），内置 **6 条上限 + 5 分钟 TTL 的有界 LRU 排版缓存** 与空闲画幅预热，4 套主题与交互按钮切换 **0ms 零重排**。
+  - **单卡片 / 当前分支 / 整张导图一键串联**：导图画布顶栏「导图演示 / 演示分支」自动按树结构（多父连接去重）生成可点击跳转的总纲路线图页、聚合连续纯文字叶子为列表并串联卡片与媒体节点。
+- **4 套主题、双画幅与现场演讲交互工具箱**（`src/components/MarkdownPresentation.tsx`、`src/styles-presentation.css`）：
+  - **Gamma 级卡片质感与画幅切换**：内置 **现代青岚（`qingtu`）**、**学术论文（`academic`）**、**深邃暗夜（`dark`）**、**暖调讲义（`editorial`）** 4 套零延迟 CSS 主题（快捷键 `T`）及 `16:9` / `16:10` 画幅切换；标题完整渲染行内数学公式与代码标签。
+  - **Quarto / Slidev 级现场演讲辅助**：支持**逐条聚焦揭示**（`F`，支持 Bento 卡片、列表、公式与实验表数据行逐项点亮）、**高帧率红色激光笔**（`L`）、**双击局部高清放大检视**（`75% ~ 250%`）、**九宫格鸟瞰总览**（`O` / `G`）及 **`[原文]{>>批注<<}` 演讲者私密提词栏**（`N`）与计时器。
+
+### 5. 原生无损剪贴板与超长单卡防卡顿管线
 - **系统剪贴板直连**（`src-tauri/src/lib.rs`、`src/bridge.ts`）：文字走原生 `pbcopy` / `pbpaste` / Win32 `CF_UNICODETEXT`（无 WebKit 二次粘贴弹窗）；图片走 `copy_image_to_clipboard` 与 `paste_system_clipboard_image`（macOS `NSPasteboard` `«class PNGf»` 无损原图直写 / `.jpg` 无损转封装，Windows `CF_DIB`），覆盖编辑态、浏览态、画布图片节点与全屏预览灯箱的右键「复制图片」、`⌘C` 及右键「粘贴」。
 - **超长单卡性能防线与粘贴撤回防卡死管线**（`v0.1.30 ~ v0.1.33`）：
   - `src-tauri/src/lib.rs` & `src/App.tsx` & `src/components/Editor.tsx`：macOS 原生菜单 `Edit → 撤销 / 重做`（`⌘Z` / `⇧⌘Z`）自定义接管路由至统一历史栈，并在编辑器层全面拦截 WebKit `beforeinput`（`historyUndo` / `historyRedo`），彻底杜绝 `WKWebView` 原生 C++ `CompositeEditCommand` 直接篡改 ProseMirror DOM 引发的整篇重解析卡死；
