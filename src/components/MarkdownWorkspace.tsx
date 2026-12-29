@@ -3,8 +3,10 @@ import {createPortal} from 'react-dom';
 import {getSchema,type Editor} from '@tiptap/core';
 import {ArrowLeft,ListTree,Columns2,Code2,BookOpen,Presentation} from 'lucide-react';
 import BodyEditor,{bodyExtensions} from './Editor';
+import {DockedMarkdownOutline,FloatingOutlineRail,useOutlinePreferences} from './MarkdownOutline';
 import {RichContent,toggleBodyTaskAtPath,toggleBodyTableFlatAtPath} from './RichContent';
 import type {MindNode,RichNode} from '../domain/types';
+import {extractOutlineItems,findMarkdownHeadingOffset} from '../domain/outline';
 import {parseMarkdownDocument,serializeMarkdownDocument} from '../domain/markdown-document';
 import {commitDrafts,registerDraft} from '../editing';
 import {editDocument,getState,showError} from '../state';
@@ -15,6 +17,9 @@ const MarkdownPresentation=lazy(()=>import('./MarkdownPresentation'));
 export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node:MindNode;onReturn:()=>void;toolbarContainer:HTMLElement|null}){
   const [mode,setMode]=useState<Mode>('rich'),[source,setSource]=useState(''),[error,setError]=useState('');
   const [outlineVisible,setOutlineVisible]=useState(true);
+  const [activeHeadingIndex,setActiveHeadingIndex]=useState(0);
+  const [readingProgress,setReadingProgress]=useState(0);
+  const {width:outlineWidth,updateWidth:setOutlineWidth,resetWidth:resetOutlineWidth,numbered:outlineNumbered,toggleNumbered:toggleOutlineNumbered}=useOutlinePreferences();
   const [presentation,setPresentation]=useState<RichNode|null>(null);
   const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
   const sourceField=useRef<HTMLTextAreaElement>(null),preview=useRef<HTMLDivElement>(null),editorRef=useRef<Editor|null>(null);
@@ -52,27 +57,142 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     try{commitDrafts();if(next!=='rich'&&mode==='rich'){const body=getState().doc?.nodes[node.id]?.body;if(body){lastSyncedBody.current=body;sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}}setMode(next);}catch(reason){showError(reason);}
   };
   const editorReady=useCallback((editor:Editor|null)=>{editorRef.current=editor;},[]);
-  const outline=useMemo(()=>{
-    if(!outlineVisible)return[];
-    const result:{text:string;level:number}[]=[];
-    const walkBlocks=(value:RichNode)=>{
-      if(value.type==='heading'){
-        result.push({text:value.content?.map(child=>child.text??'').join('')||'未命名标题',level:Number(value.attrs?.level??1)});
-        return;
-      }
-      if(value.type==='doc'||value.type==='columns'||value.type==='column'||value.type==='blockquote'||value.type==='callout'){
-        value.content?.forEach(walkBlocks);
-      }
+  const outline=useMemo(()=>extractOutlineItems(node.body),[node.body]);
+  useEffect(()=>{
+    if(!outline.length){setActiveHeadingIndex(-1);setReadingProgress(0);return;}
+    if(activeHeadingIndex<0||activeHeadingIndex>=outline.length)setActiveHeadingIndex(0);
+  },[outline.length,activeHeadingIndex]);
+
+  // Lightweight RAF-throttled Scroll-Spy & Caret-Spy across rich / split / source modes
+  useEffect(()=>{
+    if(!outline.length)return;
+    let raf=0;
+    const computeProgress=(el:HTMLElement)=>{
+      const maxScroll=el.scrollHeight-el.clientHeight;
+      if(maxScroll<=24)return 0;
+      return Math.max(0,Math.min(100,Math.round((el.scrollTop/maxScroll)*100)));
     };
-    walkBlocks(node.body);
-    return result;
-  },[node.body,outlineVisible]);
-  const jump=(index:number)=>{
+    const measureHeadingsInContainer=(scrollPane:HTMLElement,contentRoot:HTMLElement)=>{
+      const paneTop=scrollPane.getBoundingClientRect().top;
+      const headings=contentRoot.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6');
+      let best=0;
+      for(let i=0;i<headings.length;i++){
+        if(headings[i].getBoundingClientRect().top<=paneTop+96)best=i;
+        else break;
+      }
+      setActiveHeadingIndex(prev=>prev===best?prev:best);
+      const prog=computeProgress(scrollPane);
+      setReadingProgress(prev=>prev===prog?prev:prog);
+    };
+
     if(mode==='rich'){
-      const editor=editorRef.current;if(!editor)return;let current=0;
-      editor.state.doc.descendants((value,pos)=>{if(value.type.name==='heading'&&current++===index){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();}return true;});
+      let cleanupScroll:(()=>void)|undefined;
+      let cleanupSel:(()=>void)|undefined;
+      const attachFrame=requestAnimationFrame(()=>{
+        const editor=editorRef.current;
+        if(!editor||editor.isDestroyed)return;
+        const dom=editor.view.dom;
+        const scrollPane=(dom.parentElement&&dom.parentElement.classList.contains('body-editor')?dom:dom.parentElement)??dom;
+        const onScroll=()=>{
+          if(raf)return;
+          raf=requestAnimationFrame(()=>{
+            raf=0;
+            if(!editor.isDestroyed)measureHeadingsInContainer(scrollPane,dom);
+          });
+        };
+        const onSelection=()=>{
+          if(editor.isDestroyed)return;
+          const caret=editor.state.selection.from;
+          let idx=-1,best=0;
+          const scan=(n:typeof editor.state.doc,offset:number)=>{
+            n.forEach((child,childOffset)=>{
+              const pos=offset+childOffset;
+              if(child.type.name==='heading'){
+                idx++;
+                if(pos<=caret)best=idx;
+              }else if(!child.isTextblock&&!child.isAtom){
+                scan(child,pos+1);
+              }
+            });
+          };
+          scan(editor.state.doc,0);
+          if(idx>=0)setActiveHeadingIndex(prev=>prev===best?prev:best);
+        };
+        scrollPane.addEventListener('scroll',onScroll,{passive:true});
+        editor.on('selectionUpdate',onSelection);
+        measureHeadingsInContainer(scrollPane,dom);
+        cleanupScroll=()=>scrollPane.removeEventListener('scroll',onScroll);
+        cleanupSel=()=>editor.off('selectionUpdate',onSelection);
+      });
+      return()=>{cancelAnimationFrame(attachFrame);if(raf)cancelAnimationFrame(raf);cleanupScroll?.();cleanupSel?.();};
+    }
+
+    if(mode==='split'&&preview.current){
+      const pane=preview.current;
+      const onScroll=()=>{
+        if(raf)return;
+        raf=requestAnimationFrame(()=>{raf=0;measureHeadingsInContainer(pane,pane);});
+      };
+      pane.addEventListener('scroll',onScroll,{passive:true});
+      measureHeadingsInContainer(pane,pane);
+      return()=>{if(raf)cancelAnimationFrame(raf);pane.removeEventListener('scroll',onScroll);};
+    }
+
+    if(mode==='source'&&sourceField.current){
+      const field=sourceField.current;
+      const syncSourceSpy=()=>{
+        const caret=field.selectionStart??0;
+        let best=0;
+        for(let i=0;i<outline.length;i++){
+          const off=findMarkdownHeadingOffset(sourceRef.current,i);
+          if(off>=0&&off<=caret)best=i;
+          else if(off>caret)break;
+        }
+        setActiveHeadingIndex(prev=>prev===best?prev:best);
+        const prog=computeProgress(field);
+        setReadingProgress(prev=>prev===prog?prev:prog);
+      };
+      const onEvent=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;syncSourceSpy();});};
+      field.addEventListener('scroll',onEvent,{passive:true});
+      field.addEventListener('click',onEvent);
+      field.addEventListener('keyup',onEvent);
+      syncSourceSpy();
+      return()=>{if(raf)cancelAnimationFrame(raf);field.removeEventListener('scroll',onEvent);field.removeEventListener('click',onEvent);field.removeEventListener('keyup',onEvent);};
+    }
+  },[mode,outline.length]);
+
+  const jump=(index:number)=>{
+    setActiveHeadingIndex(index);
+    if(mode==='rich'){
+      const editor=editorRef.current;if(!editor)return;
+      let current=0,targetPos=-1;
+      const findPos=(n:typeof editor.state.doc,offset:number)=>{
+        n.forEach((child,childOffset)=>{
+          if(targetPos>=0)return;
+          const pos=offset+childOffset;
+          if(child.type.name==='heading'){
+            if(current++===index)targetPos=pos;
+          }else if(!child.isTextblock&&!child.isAtom){
+            findPos(child,pos+1);
+          }
+        });
+      };
+      findPos(editor.state.doc,0);
+      if(targetPos>=0){
+        editor.chain().focus().setTextSelection(targetPos+1).scrollIntoView().run();
+        const headingEl=editor.view.dom.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')[index];
+        headingEl?.scrollIntoView({block:'start'});
+      }
     }else if(mode==='source'){
-      const field=sourceField.current;if(!field)return;const at=source.indexOf('#'.repeat(outline[index].level)+' '+outline[index].text);field.focus();if(at>=0)field.setSelectionRange(at,at);
+      const field=sourceField.current;if(!field)return;
+      const at=findMarkdownHeadingOffset(source,index);
+      field.focus();
+      if(at>=0){
+        field.setSelectionRange(at,at);
+        const linesBefore=source.slice(0,at).split('\n').length-1;
+        const lineHeight=parseFloat(getComputedStyle(field).lineHeight)||26;
+        field.scrollTop=Math.max(0,linesBefore*lineHeight-36);
+      }
     }else preview.current?.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView({block:'start',behavior:'smooth'});
   };
   const insertColumns=()=>{
@@ -91,9 +211,10 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
       <div className="markdown-view-modes" aria-label="编辑视图">{([{id:'rich',label:'即时编辑',icon:BookOpen},{id:'source',label:'源码',icon:Code2},{id:'split',label:'分屏',icon:Columns2}] as const).map(({id,label,icon:Icon})=><button key={id} aria-pressed={mode===id} onClick={()=>switchMode(id)}><Icon size={15}/>{label}</button>)}</div>
       <div className="markdown-view-actions"><button aria-label="播放当前 Markdown" title="播放当前 Markdown" onClick={present}><Presentation size={17}/><span>演示</span></button><button aria-label="切换本文大纲" title="切换本文大纲" aria-pressed={outlineVisible} onClick={()=>setOutlineVisible(!outlineVisible)}><ListTree size={17}/></button><button aria-label="返回导图" title="返回导图" onClick={onReturn}><ArrowLeft size={16}/><span>返回导图</span></button></div>
     </div>,toolbarContainer)}
-    <div className={`markdown-workspace-layout ${outlineVisible?'':'without-outline'}`}>
-      {outlineVisible&&<aside className="markdown-outline"><h2>本文大纲</h2>{outline.length?outline.map((heading,index)=><button key={index} style={{paddingLeft:12+Math.min(heading.level-1,4)*12}} onClick={()=>jump(index)}>{heading.text}</button>):<p>输入标题后会显示在这里</p>}</aside>}
+    <div className={`markdown-workspace-layout ${outlineVisible?'':'without-outline'}`} style={{'--outline-width':`${outlineWidth}px`} as React.CSSProperties}>
+      {outlineVisible&&<DockedMarkdownOutline items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onCollapseToRail={()=>setOutlineVisible(false)} onJump={jump} onResizeWidth={setOutlineWidth} onResetWidth={resetOutlineWidth}/>}
       <div className="markdown-workspace-document">
+        {!outlineVisible&&<FloatingOutlineRail items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onPinSidebar={()=>setOutlineVisible(true)} onJump={jump}/>}
         {mode==='rich'?<BodyEditor id={node.id} body={node.body} fullPage onFinish={onReturn} onEditorReady={editorReady}/>:<>
           <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>支持 Typora / GFM 常用语法：<code>- [ ]</code> 待办列表、<code>==高亮==</code>、<code>[文字]&#123;&gt;&gt;批注&lt;&lt;&#125;</code> 彩虹文字批注、<code>:::table flat</code> 扁平化单行表格、<code>&lt;u&gt;下划线&lt;/u&gt;</code>、<code>~下标~</code> / <code>^上标^</code>、<code>&gt; [!NOTE]</code>（及 TIP / IMPORTANT / WARNING / CAUTION）提示块、<code>$$</code> 公式块、<code>```mermaid</code> 图表与 <code>```html-widget</code>（或 <code>```widget</code>）Gemini 交互式 HTML 组件。双栏使用 <code>:::columns 3:2</code> 与两个 <code>:::column</code> 分隔，末尾 <code>:::</code> 结束。</div></details></div>
           {error&&<div className="markdown-source-error" role="status">{error}。草稿保留在当前页，补全后自动同步。</div>}
