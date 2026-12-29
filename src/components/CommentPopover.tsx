@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ClipboardPaste, Copy, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import type { RichNode } from '../domain/types';
 import {
   applyCommentToBody,
   COMMENT_COLOR_META,
@@ -24,9 +25,9 @@ import {
   type OpenCommentEventDetail,
 } from './CommentExtension';
 import { insertClipboardTextIntoEditor } from './FormattedPaste';
-import { readClipboardText, writeClipboardText } from '../bridge';
-import { commitDrafts, queuePendingBodyPaste, recordBodyEditPoint } from '../editing';
-import { editDocument, getState, patchState, showError, useAppValue } from '../state';
+import { copyAssetImageToClipboard, pasteSystemClipboardImage, readClipboardText, writeClipboardText } from '../bridge';
+import { commitDrafts, queuePendingBodyNode, queuePendingBodyPaste, recordBodyEditPoint } from '../editing';
+import { addAsset, editDocument, getState, patchState, showError, useAppValue } from '../state';
 import '../styles-comments.css';
 
 type RectBox = { top: number; bottom: number; left: number; right: number; width: number; height: number };
@@ -57,6 +58,7 @@ type ContextMenuTarget =
       from: number;
       to: number;
       selectedText: string;
+      imageAssetId?: string;
       inCodeBlock: boolean;
       topRect: RectBox;
       bottomRect: RectBox;
@@ -68,8 +70,15 @@ type ContextMenuTarget =
       clickPoint: { x: number; y: number };
       canPasteIntoCard: boolean;
       selectedText: string;
+      imageAssetId?: string;
       browseSelection: BrowseSelectionState | null;
       existingComment: ExistingCommentHit | null;
+    }
+  | {
+      kind: 'image-node';
+      nodeId: string;
+      selectedText: string;
+      imageAssetId: string;
     }
   | {
       kind: 'textarea';
@@ -94,6 +103,7 @@ type PreRightClickSnapshot =
       from: number;
       to: number;
       selectedText: string;
+      imageAssetId?: string;
       inCodeBlock: boolean;
       topRect: RectBox;
       bottomRect: RectBox;
@@ -493,7 +503,7 @@ export default function CommentOverlay() {
       if (!isSecondary) return;
       const target = event.target as Element | null;
       if (!target || target.closest('.qingtu-context-menu,.comment-popover')) return;
-      const scope = target.closest('.card-body,.markdown-workspace-document');
+      const scope = target.closest('.card-body,.markdown-workspace-document,.media-card-body');
       if (!scope) {
         preRightClickRef.current = null;
         return;
@@ -522,12 +532,17 @@ export default function CommentOverlay() {
         return;
       }
 
-      const editableDoc = target.closest<HTMLElement>('.rich-doc[contenteditable="true"]');
+      const editableDoc = target.closest<HTMLElement>('.rich-doc[contenteditable="true"],.body-editor');
       const editor = editableDoc ? getActiveBodyEditor(nodeId) : undefined;
       if (editor) {
-        const { from, to, empty } = editor.state.selection;
+        const { selection } = editor.state;
+        const { from, to, empty } = selection;
+        const selectedImageId =
+          selection instanceof NodeSelection && selection.node.type.name === 'assetImage'
+            ? String(selection.node.attrs.assetId ?? '')
+            : '';
         if (!empty) {
-          const selectedText = editor.state.doc.textBetween(from, to, '\n');
+          const selectedText = selectedImageId ? '' : editor.state.doc.textBetween(from, to, '\n');
           const rects = measureEditorSelectionRects(nodeId, from, to);
           preRightClickRef.current = {
             kind: 'editor',
@@ -535,6 +550,7 @@ export default function CommentOverlay() {
             from,
             to,
             selectedText,
+            imageAssetId: selectedImageId || undefined,
             inCodeBlock: editor.isActive('codeBlock'),
             topRect: rects.topRect,
             bottomRect: rects.bottomRect,
@@ -571,13 +587,13 @@ export default function CommentOverlay() {
       if (target.closest('.comment-popover')) return;
       if (document.querySelector('dialog[open],.modal-backdrop,.parent-connect-hint')) return;
 
-      const scope = target.closest('.card-body,.markdown-workspace-document');
+      const scope = target.closest('.card-body,.markdown-workspace-document,.media-card-body');
       if (!scope) {
         closeContextMenu();
         return;
       }
-      // Skip embedded interactive widget iframes or media controls
-      if (target.closest('video,audio,.html-widget-shell')) return;
+      // Skip embedded interactive widget iframes, PDF previews, or video controls
+      if (target.closest('video,audio,.html-widget-shell,.pdf-card-preview,.pdf-empty,.video-empty,.video-cover,.image-empty')) return;
 
       const snapshot = preRightClickRef.current;
       preRightClickRef.current = null;
@@ -615,33 +631,83 @@ export default function CommentOverlay() {
       }
 
       const nodeId = resolveCommentNodeId(target);
-      if (!nodeId || getState().doc?.nodes[nodeId]?.kind !== 'card') return;
+      const node = nodeId ? getState().doc?.nodes[nodeId] : undefined;
+      if (!nodeId || !node) return;
+      if (node.kind === 'image') {
+        if (!node.assetId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closePopover();
+        patchState({ selectedId: nodeId });
+        const coords = clampContextMenuCoords(event.clientX, event.clientY);
+        setContextMenu({
+          x: coords.x,
+          y: coords.y,
+          target: {
+            kind: 'image-node',
+            nodeId,
+            selectedText: '',
+            imageAssetId: node.assetId,
+          },
+        });
+        return;
+      }
+      if (node.kind !== 'card') return;
 
       event.preventDefault();
       event.stopPropagation();
       closePopover();
 
+      const hitImageEl = target.closest<HTMLElement>('.editor-asset[data-asset-id],img.asset-image[data-asset-id]');
+      const domImageAssetId = hitImageEl?.dataset.assetId || '';
+
       const editableDoc = target.closest<HTMLElement>('.rich-doc[contenteditable="true"],.body-editor');
       const editor = editableDoc ? getActiveBodyEditor(nodeId) : undefined;
       if (editor) {
+        const hitFigure = target.closest<HTMLElement>('.editor-asset[data-asset-id]');
+        if (hitFigure && editor.view.dom.contains(hitFigure)) {
+          try {
+            const domPos = editor.view.posAtDOM(hitFigure, 0);
+            const candidate = editor.state.doc.nodeAt(domPos)
+              ? domPos
+              : editor.state.doc.nodeAt(Math.max(0, domPos - 1))?.type.name === 'assetImage'
+                ? Math.max(0, domPos - 1)
+                : -1;
+            if (candidate >= 0 && editor.state.doc.nodeAt(candidate)?.type.name === 'assetImage') {
+              editor.view.dispatch(
+                editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, candidate))
+              );
+            }
+          } catch {
+            // Keep existing selection if DOM position lookup fails
+          }
+        }
+
         let { from, to, empty } = editor.state.selection;
-        let selectedText = empty ? '' : editor.state.doc.textBetween(from, to, '\n');
+        let imageAssetId =
+          domImageAssetId ||
+          (editor.state.selection instanceof NodeSelection &&
+          editor.state.selection.node.type.name === 'assetImage'
+            ? String(editor.state.selection.node.attrs.assetId ?? '')
+            : '');
+        let selectedText = empty || imageAssetId ? '' : editor.state.doc.textBetween(from, to, '\n');
         let inCodeBlock = editor.isActive('codeBlock');
         let rects = empty
           ? { topRect: pointRectBox(event.clientX, event.clientY), bottomRect: pointRectBox(event.clientX, event.clientY) }
           : measureEditorSelectionRects(nodeId, from, to);
 
-        if (empty && snapshot?.kind === 'editor' && snapshot.nodeId === nodeId) {
+        if (empty && !imageAssetId && snapshot?.kind === 'editor' && snapshot.nodeId === nodeId) {
           from = snapshot.from;
           to = snapshot.to;
           selectedText = snapshot.selectedText;
+          imageAssetId = snapshot.imageAssetId ?? '';
           inCodeBlock = snapshot.inCodeBlock;
           rects = { topRect: snapshot.topRect, bottomRect: snapshot.bottomRect };
           const docSize = editor.state.doc.content.size;
-          if (from >= 0 && to <= docSize && to > from) {
+          if (!imageAssetId && from >= 0 && to <= docSize && to > from) {
             editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to)));
           }
-        } else if (empty) {
+        } else if (empty && !imageAssetId) {
           const hitPos = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
           if (hitPos) {
             editor.view.dispatch(
@@ -653,7 +719,7 @@ export default function CommentOverlay() {
           }
         }
 
-        const existingComment = !selectedText ? inspectExistingCommentSpan(target, nodeId) : null;
+        const existingComment = !selectedText && !imageAssetId ? inspectExistingCommentSpan(target, nodeId) : null;
         const coords = clampContextMenuCoords(event.clientX, event.clientY);
         setContextMenu({
           x: coords.x,
@@ -664,6 +730,7 @@ export default function CommentOverlay() {
             from,
             to,
             selectedText,
+            imageAssetId: imageAssetId || undefined,
             inCodeBlock,
             topRect: rects.topRect,
             bottomRect: rects.bottomRect,
@@ -681,7 +748,7 @@ export default function CommentOverlay() {
         rawText = snapshot.rawText;
         browseSelection = snapshot.browseSelection;
       }
-      const existingComment = !browseSelection ? inspectExistingCommentSpan(target, nodeId) : null;
+      const existingComment = !browseSelection && !domImageAssetId ? inspectExistingCommentSpan(target, nodeId) : null;
       const canPasteIntoCard = Boolean(target.closest('.card-body'));
       const coords = clampContextMenuCoords(event.clientX, event.clientY);
       setContextMenu({
@@ -693,6 +760,7 @@ export default function CommentOverlay() {
           clickPoint: { x: event.clientX, y: event.clientY },
           canPasteIntoCard,
           selectedText: browseSelection?.rawText ?? rawText,
+          imageAssetId: domImageAssetId || undefined,
           browseSelection,
           existingComment,
         },
@@ -1008,10 +1076,17 @@ export default function CommentOverlay() {
 
   const handleMenuCopy = async () => {
     if (!contextMenu) return;
-    const text = contextMenu.target.selectedText;
+    const { target } = contextMenu;
+    const text = target.selectedText;
+    const imageAssetId = 'imageAssetId' in target ? target.imageAssetId : undefined;
     closeContextMenu();
-    if (!text) return;
     try {
+      if (!text && imageAssetId) {
+        await copyAssetImageToClipboard(imageAssetId);
+        patchState({ notice: '图片已复制到剪贴板' });
+        return;
+      }
+      if (!text) return;
       await writeClipboardText(text);
     } catch (error) {
       showError(error);
@@ -1024,19 +1099,36 @@ export default function CommentOverlay() {
     closeContextMenu();
     try {
       const text = await readClipboardText();
-      if (!text) return;
-      if (target.kind === 'editor') {
-        const editor = getActiveBodyEditor(target.nodeId);
-        if (editor) insertClipboardTextIntoEditor(editor, text);
-      } else if (target.kind === 'textarea') {
-        const { textarea, start, end } = target;
-        const nextValue = textarea.value.slice(0, start) + text + textarea.value.slice(end);
-        setReactTextareaValue(textarea, nextValue, start + text.length);
-      } else if (target.kind === 'browse' && target.canPasteIntoCard) {
-        commitDrafts();
-        recordBodyEditPoint(target.nodeId, target.clickPoint);
-        queuePendingBodyPaste(target.nodeId, text);
-        patchState({ selectedId: target.nodeId, editingId: target.nodeId, titleEditing: null });
+      if (text) {
+        if (target.kind === 'editor') {
+          const editor = getActiveBodyEditor(target.nodeId);
+          if (editor) insertClipboardTextIntoEditor(editor, text);
+        } else if (target.kind === 'textarea') {
+          const { textarea, start, end } = target;
+          const nextValue = textarea.value.slice(0, start) + text + textarea.value.slice(end);
+          setReactTextareaValue(textarea, nextValue, start + text.length);
+        } else if (target.kind === 'browse' && target.canPasteIntoCard) {
+          commitDrafts();
+          recordBodyEditPoint(target.nodeId, target.clickPoint);
+          queuePendingBodyPaste(target.nodeId, text);
+          patchState({ selectedId: target.nodeId, editingId: target.nodeId, titleEditing: null });
+        }
+        return;
+      }
+      if (target.kind === 'editor' || (target.kind === 'browse' && target.canPasteIntoCard)) {
+        const asset = await pasteSystemClipboardImage();
+        if (!asset) return;
+        addAsset(asset);
+        const imageNode: RichNode = { type: 'assetImage', attrs: { assetId: asset.id, alt: asset.name } };
+        if (target.kind === 'editor') {
+          const editor = getActiveBodyEditor(target.nodeId);
+          if (editor) editor.chain().focus().insertContent(imageNode).run();
+        } else {
+          commitDrafts();
+          recordBodyEditPoint(target.nodeId, target.clickPoint);
+          queuePendingBodyNode(target.nodeId, imageNode);
+          patchState({ selectedId: target.nodeId, editingId: target.nodeId, titleEditing: null });
+        }
       }
     } catch (error) {
       showError(error);
@@ -1100,7 +1192,9 @@ export default function CommentOverlay() {
   const renderContextMenu = () => {
     if (!contextMenu) return null;
     const { target, x, y } = contextMenu;
-    const canCopy = target.selectedText.length > 0;
+    const imageAssetId = 'imageAssetId' in target ? target.imageAssetId : undefined;
+    const copyingImage = Boolean(imageAssetId) && target.selectedText.length === 0;
+    const canCopy = copyingImage || target.selectedText.length > 0;
     const canPaste =
       target.kind === 'editor' ||
       target.kind === 'textarea' ||
@@ -1110,7 +1204,9 @@ export default function CommentOverlay() {
         ? target.selectedText.trim().length > 0 && !target.inCodeBlock
         : target.kind === 'browse'
           ? Boolean(target.browseSelection)
-          : target.selectedText.trim().length > 0 && !target.selectedText.includes('\n');
+          : target.kind === 'textarea'
+            ? target.selectedText.trim().length > 0 && !target.selectedText.includes('\n')
+            : false;
     const existing =
       target.kind === 'editor' || target.kind === 'browse' ? target.existingComment : null;
 
@@ -1137,7 +1233,7 @@ export default function CommentOverlay() {
           onClick={() => void handleMenuCopy()}
         >
           <Copy size={14} />
-          <span>复制</span>
+          <span>{copyingImage ? '复制图片' : '复制'}</span>
           <kbd>⌘C</kbd>
         </button>
         <button

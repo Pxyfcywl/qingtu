@@ -2,9 +2,10 @@ import { lazy,Suspense,useCallback,useEffect,useState,useRef } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,FileText,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2 } from 'lucide-react';
 import { Canvas,canvasAction } from './components/Canvas';
-import { desktop,call,chooseDirectory,clearAssetUrls } from './bridge';
-import { useApp,patchState,showError,refreshLibrary,activateDocument,flushSave,createDocument,openDocument,showHome,closeDocumentTab,editDocument,undoCommand,redoCommand,getState,setDefaultNodeKind,prunePurgedAssetsFromState } from './state';
+import { desktop,call,chooseDirectory,clearAssetUrls,copyAssetImageToClipboard,pasteSystemClipboardImage } from './bridge';
+import { useApp,patchState,showError,refreshLibrary,activateDocument,flushSave,createDocument,openDocument,showHome,closeDocumentTab,editDocument,undoCommand,redoCommand,getState,setDefaultNodeKind,prunePurgedAssetsFromState,addAsset } from './state';
 import { addNode,deleteSelected,confirmNodeDeletion,formatBytes,type PendingNodeDeletion,replaceMedia,importProject,exportProject,exportPng,moveToParent,importFiles } from './actions';
+import { addChild } from './domain/tree';
 import {cleanAssetTitle,mediaFileKind} from './media-import';
 import LibraryHome from './components/LibraryHome';
 import type { LibraryInfo,MindDocument,MindNode,NodeKind } from './domain/types';
@@ -132,6 +133,16 @@ export default function App() {
     })).then(fn=>dispose=fn);return()=>dispose?.();
   },[]);
   useEffect(()=>{
+    const copySelectedCanvasImage=():boolean=>{
+      const s=getState();
+      if(s.busy||s.editingId||s.titleEditing)return false;
+      const sel=window.getSelection();
+      if(sel&&!sel.isCollapsed&&sel.toString().trim().length>0)return false;
+      const node=s.doc?.nodes[s.selectedId??''];
+      if(node?.kind!=='image'||!node.assetId)return false;
+      void copyAssetImageToClipboard(node.assetId).then(()=>patchState({notice:'图片已复制到剪贴板'})).catch(showError);
+      return true;
+    };
     const handle=(event:KeyboardEvent)=>{
       if(event.isComposing)return;
       if(document.querySelector('dialog[open]')){if((event.ctrlKey||event.metaKey)&&['s','z'].includes(event.key.toLowerCase()))event.preventDefault();return;}
@@ -139,6 +150,9 @@ export default function App() {
       const interactive=(event.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],.markdown-workspace,.pdf-workspace');
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();void flushSave().catch(showError);return;}
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();event.shiftKey?redoCommand():undoCommand();return;}
+      if(!interactive&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='c'){
+        if(copySelectedCanvasImage()){event.preventDefault();return;}
+      }
       if(!getState().doc)return;
       if(interactive||event.altKey||event.ctrlKey||event.metaKey)return;
       if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();addNode();}
@@ -146,14 +160,44 @@ export default function App() {
       if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();deleteSelected();}
       if(event.key==='Escape'){try{commitDrafts();}catch(error){showError(error);return;}setSettings(false);setFiles(false);setHelp(false);patchState({editingId:null,titleEditing:null,notice:''});}
     };
+    const onCopy=(event:ClipboardEvent)=>{
+      if(document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"],.markdown-workspace,.pdf-workspace')))return;
+      if(copySelectedCanvasImage())event.preventDefault();
+    };
     const add=(event:Event)=>addNode(undefined,(event as CustomEvent).detail);
-    window.addEventListener('keydown',handle);window.addEventListener('qingtu-add-child',add);
-    return()=>{window.removeEventListener('keydown',handle);window.removeEventListener('qingtu-add-child',add);};
+    window.addEventListener('keydown',handle);window.addEventListener('copy',onCopy);window.addEventListener('qingtu-add-child',add);
+    return()=>{window.removeEventListener('keydown',handle);window.removeEventListener('copy',onCopy);window.removeEventListener('qingtu-add-child',add);};
   },[]);
   useEffect(()=>{if(state.notice&&!state.notice.startsWith('image:')){const t=setTimeout(()=>patchState({notice:''}),4500);return()=>clearTimeout(t);}},[state.notice]);
   useEffect(()=>{const paste=(event:ClipboardEvent)=>{
     if(getState().busy||document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"]')))return;
-    const files=Array.from(event.clipboardData?.files??[]).filter(file=>mediaFileKind(file));if(!files.length)return;event.preventDefault();void importFiles(files);
+    const directFiles=Array.from(event.clipboardData?.files??[]).filter(file=>mediaFileKind(file));
+    const itemFiles=directFiles.length?[]:Array.from(event.clipboardData?.items??[]).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter((file):file is File=>!!file&&!!mediaFileKind(file));
+    const files=directFiles.length?directFiles:itemFiles;
+    if(files.length){event.preventDefault();void importFiles(files);return;}
+    if(desktop&&getState().doc&&!(event.clipboardData?.getData('text/plain'))&&!(event.clipboardData?.getData('text/html'))){
+      const origin=getState(),docId=origin.doc?.id,target=origin.selectedId??origin.doc?.rootId;
+      if(!target)return;
+      event.preventDefault();
+      void pasteSystemClipboardImage().then(asset=>{
+        if(!asset||getState().doc?.id!==docId||!getState().doc?.nodes[target])return;
+        addAsset(asset);
+        let nextSelected=target;
+        editDocument(d=>{
+          const node=d.nodes[target];
+          if(node.kind==='card'){
+            (node.body.content??=[]).push({type:'assetImage',attrs:{assetId:asset.id,alt:asset.name}});
+            node.contentCollapsed=false;
+          }else{
+            const id=addChild(d,target,'image');
+            d.nodes[id].assetId=asset.id;d.nodes[id].altText=asset.name;
+            if(!d.nodes[id].title)d.nodes[id].title=cleanAssetTitle(asset.name,'图片');
+            nextSelected=id;
+          }
+        });
+        patchState({selectedId:nextSelected,editingId:null,titleEditing:null});
+      }).catch(showError);
+    }
   };window.addEventListener('paste',paste);return()=>window.removeEventListener('paste',paste);},[]);
   const initialize=async()=>{
     try{if(!storage){showError('请先选择资料库存储位置');return;}patchState({busy:'正在建立本地资料库…'});

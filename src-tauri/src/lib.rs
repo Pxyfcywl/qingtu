@@ -76,6 +76,141 @@ mod win_clipboard {
             Ok(())
         }
     }
+    const CF_DIB: u32 = 8;
+    pub fn write_image(img: &image::DynamicImage) -> Result<()> {
+        let rgba = img.to_rgba8();
+        let (w, h) = (rgba.width(), rgba.height());
+        if w == 0 || h == 0 { return Err("图片尺寸无效".into()); }
+        let pixel_bytes = (w as usize) * (h as usize) * 4;
+        let total = 40 + pixel_bytes;
+        let mut dib = Vec::with_capacity(total);
+        dib.extend_from_slice(&40u32.to_le_bytes());
+        dib.extend_from_slice(&(w as i32).to_le_bytes());
+        dib.extend_from_slice(&(h as i32).to_le_bytes()); // bottom-up DIB
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        dib.extend_from_slice(&(pixel_bytes as u32).to_le_bytes());
+        dib.extend_from_slice(&0i32.to_le_bytes());
+        dib.extend_from_slice(&0i32.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes());
+        let raw = rgba.as_raw();
+        for y in (0..h as usize).rev() {
+            let row = &raw[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
+            for px in row.chunks_exact(4) {
+                dib.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            }
+        }
+        unsafe {
+            if OpenClipboard(core::ptr::null_mut()) == 0 { return Err(err(std::io::Error::last_os_error())); }
+            EmptyClipboard();
+            let mem = GlobalAlloc(GMEM_MOVEABLE, dib.len());
+            if mem.is_null() { CloseClipboard(); return Err("剪贴板内存分配失败".into()); }
+            let ptr = GlobalLock(mem) as *mut u8;
+            if ptr.is_null() { GlobalFree(mem); CloseClipboard(); return Err("剪贴板锁定失败".into()); }
+            core::ptr::copy_nonoverlapping(dib.as_ptr(), ptr, dib.len());
+            GlobalUnlock(mem);
+            if SetClipboardData(CF_DIB, mem).is_null() {
+                GlobalFree(mem);
+                CloseClipboard();
+                return Err(err(std::io::Error::last_os_error()));
+            }
+            CloseClipboard();
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_os="macos")]
+fn macos_write_png_to_clipboard(png_path:&std::path::Path)->Result<()> {
+    let status=std::process::Command::new("/usr/bin/osascript")
+        .arg("-e").arg("on run argv")
+        .arg("-e").arg("set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)")
+        .arg("-e").arg("end run")
+        .arg(png_path.as_os_str())
+        .status()
+        .map_err(err)?;
+    if !status.success() { return Err("写入图片到系统剪贴板失败".into()); }
+    Ok(())
+}
+
+#[cfg(target_os="macos")]
+fn macos_read_png_from_clipboard()->Option<Vec<u8>> {
+    let temp=std::env::temp_dir().join(format!(".qingtu-clip-read-{}.png",uuid::Uuid::new_v4()));
+    let status=std::process::Command::new("/usr/bin/osascript")
+        .arg("-e").arg("on run argv")
+        .arg("-e").arg("set pngData to the clipboard as «class PNGf»")
+        .arg("-e").arg("set fp to open for access (POSIX file (item 1 of argv)) with write permission")
+        .arg("-e").arg("set eof fp to 0")
+        .arg("-e").arg("write pngData to fp")
+        .arg("-e").arg("close access fp")
+        .arg("-e").arg("end run")
+        .arg(temp.as_os_str())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    let bytes=if status.success() { std::fs::read(&temp).ok() } else { None };
+    let _=std::fs::remove_file(&temp);
+    bytes.filter(|b|!b.is_empty())
+}
+
+pub(crate) fn prepare_clipboard_png_path(path:&std::path::Path)->Result<(PathBuf,bool)> {
+    if !path.is_file() { return Err("原图文件不存在".into()); }
+    let is_png=path.extension().and_then(|s|s.to_str()).is_some_and(|ext|ext.eq_ignore_ascii_case("png"));
+    if is_png {
+        return Ok((path.to_path_buf(),false));
+    }
+    let decoded=image::ImageReader::open(path).map_err(err)?.with_guessed_format().map_err(err)?.decode().map_err(err)?;
+    let temp=std::env::temp_dir().join(format!(".qingtu-clip-write-{}.png",uuid::Uuid::new_v4()));
+    if let Err(e)=decoded.save_with_format(&temp,image::ImageFormat::Png).map_err(err) {
+        let _=std::fs::remove_file(&temp);
+        return Err(e);
+    }
+    Ok((temp,true))
+}
+
+#[tauri::command]
+async fn copy_image_to_clipboard(app:tauri::AppHandle,id:String)->Result<()> {
+    let path=task(app,move|s|s.asset_path(&id,false)).await?;
+    tauri::async_runtime::spawn_blocking(move||->Result<()> {
+        if !path.is_file() { return Err("原图文件不存在".into()); }
+        #[cfg(target_os="macos")]
+        {
+            let (png_path,is_temp)=prepare_clipboard_png_path(&path)?;
+            let copy_res=macos_write_png_to_clipboard(&png_path);
+            if is_temp { let _=std::fs::remove_file(&png_path); }
+            copy_res
+        }
+        #[cfg(windows)]
+        {
+            let decoded=image::ImageReader::open(&path).map_err(err)?.with_guessed_format().map_err(err)?.decode().map_err(err)?;
+            win_clipboard::write_image(&decoded)
+        }
+        #[cfg(not(any(target_os="macos",windows)))]
+        {
+            let _=path;
+            Err("当前平台暂不支持原生图片复制".into())
+        }
+    }).await.map_err(err)?
+}
+
+#[tauri::command]
+async fn paste_system_clipboard_image(app:tauri::AppHandle)->Result<Option<Value>> {
+    #[cfg(target_os="macos")]
+    {
+        let bytes=tauri::async_runtime::spawn_blocking(macos_read_png_from_clipboard).await.map_err(err)?;
+        match bytes {
+            Some(data)=>task(app,move|s|s.import_image_bytes(&data,"粘贴图片.png")).await.map(Some),
+            None=>Ok(None),
+        }
+    }
+    #[cfg(not(target_os="macos"))]
+    {
+        let _=app;
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -318,7 +453,7 @@ pub fn run() {
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text])
+        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text,copy_image_to_clipboard,paste_system_clipboard_image])
         .build(tauri::generate_context!())
         .expect("无法启动轻图")
         .run(|app,event| {

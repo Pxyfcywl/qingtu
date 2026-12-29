@@ -43,6 +43,8 @@ function useImageResource(id?:string,thumbnail=false){
   return {...state,loading:!!id&&!state.src&&!state.failed};
 }
 function useThumbnail(id?:string){return useImageResource(id,true);}
+let activePreviewAssetId='';
+export function getActivePreviewAssetId(){return activePreviewAssetId;}
 export function ImageAsset({id,alt = '',onOpen,openOnSingleClick=false}:{id:string;alt?:string;onOpen?:(url:string)=>void;openOnSingleClick?:boolean}) {
   const asset=useAppValue(s=>s.library?.assets.find(a=>a.id===id));
   const aspectRatio=asset&&Number.isFinite(asset.width)&&Number.isFinite(asset.height)&&asset.width>0&&asset.height>0?`${asset.width} / ${asset.height}`:undefined;
@@ -50,14 +52,14 @@ export function ImageAsset({id,alt = '',onOpen,openOnSingleClick=false}:{id:stri
   useEffect(()=>setFailed(false),[id,src]);
   if(failed||loadFailed) return <span className="media-error"><ImageOff size={24}/> 图片暂时无法读取</span>;
   const selectEnclosingNode=(target:EventTarget&HTMLElement)=>{const nodeId=target.closest('[data-node-id]')?.getAttribute('data-node-id');if(nodeId)patchState({selectedId:nodeId});};
-  const preview=(event:React.MouseEvent)=>{event.stopPropagation();selectEnclosingNode(event.currentTarget as HTMLElement);const origin=getState();assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){if(onOpen)onOpen(url);else patchState({notice:'image:'+url});}}).catch(()=>setFailed(true));};
+  const preview=(event:React.MouseEvent)=>{event.stopPropagation();selectEnclosingNode(event.currentTarget as HTMLElement);const origin=getState();assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){activePreviewAssetId=id;if(onOpen)onOpen(url);else patchState({notice:'image:'+url});}}).catch(()=>setFailed(true));};
   const handleClick=(event:React.MouseEvent)=>{if(openOnSingleClick){preview(event);return;}selectEnclosingNode(event.currentTarget as HTMLElement);};
-  const hint=openOnSingleClick?'点击放大 · 滚轮缩放 · 左键拖动':'单击选中 · 双击放大查看';
-  return src ? <img className="asset-image" src={src} alt={alt} draggable={false} title={hint} style={{aspectRatio}} onError={()=>setFailed(true)} onClick={handleClick} onDoubleClick={preview}/> : <span className="media-placeholder" style={aspectRatio?{aspectRatio,minHeight:0}:undefined}/>;
+  const hint=openOnSingleClick?'点击放大 · 滚轮缩放 · 左键拖动':'单击选中 · 右键可复制图片 · 双击放大查看';
+  return src ? <img className="asset-image" data-asset-id={id} src={src} alt={alt} draggable={false} title={hint} style={{aspectRatio}} onError={()=>setFailed(true)} onClick={handleClick} onDoubleClick={preview}/> : <span className="media-placeholder" style={aspectRatio?{aspectRatio,minHeight:0}:undefined}/>;
 }
 export function openImagePreview(id:string){
   const origin=getState();
-  void assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath)patchState({notice:'image:'+url});}).catch(error=>patchState({error:String(error)}));
+  void assetUrl(id).then(url=>{const current=getState();if(current.doc?.id===origin.doc?.id&&current.library?.storagePath===origin.library?.storagePath){activePreviewAssetId=id;patchState({notice:'image:'+url});}}).catch(error=>patchState({error:String(error)}));
 }
 export function VideoAsset({id,poster,editable,onAdd}:{id?:string;poster?:string;editable?:boolean;onAdd?:()=>void}) {
   const storagePath=useAppValue(s=>s.library?.storagePath);

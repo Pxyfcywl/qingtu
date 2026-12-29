@@ -446,3 +446,24 @@ fn rainbow_text_comments_survive_save_and_validate_bounds() {
     empty_comment["nodes"]["root"]["body"]["content"][0]["content"][1]["marks"][0]["attrs"]["text"]=json!("   ");
     assert!(validate(&empty_comment).is_err());
 }
+
+#[test]
+fn prepare_clipboard_png_preserves_png_and_transcodes_jpeg_losslessly() {
+    let t=TestLibrary::new();
+    let png_file=t.base.join("sample.png");
+    std::fs::write(&png_file,include_bytes!("../../public/demo/triangle.png")).unwrap();
+    let (prepared_png,is_temp)=crate::prepare_clipboard_png_path(&png_file).unwrap();
+    assert!(!is_temp);
+    assert_eq!(prepared_png,png_file);
+
+    let img=image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(24,16,|x,y|image::Rgb([(x*8) as u8,(y*12) as u8,180])));
+    let jpg_file=t.base.join("photo.jpg");
+    img.save_with_format(&jpg_file,image::ImageFormat::Jpeg).unwrap();
+    let (transcoded,jpg_temp)=crate::prepare_clipboard_png_path(&jpg_file).unwrap();
+    assert!(jpg_temp);
+    let raw=std::fs::read(&transcoded).unwrap();
+    let _=std::fs::remove_file(&transcoded);
+    assert!(raw.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let decoded=image::load_from_memory(&raw).unwrap();
+    assert_eq!((decoded.width(),decoded.height()),(24,16));
+}

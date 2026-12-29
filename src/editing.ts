@@ -1,11 +1,16 @@
+import type { RichNode } from './domain/types';
+
 type Draft={commit:()=>void;composing:()=>boolean};
 const drafts=new Map<string,Draft>();
 const bodyPoints=new Map<string,{x:number;y:number}>();
 const pendingPastes=new Map<string,string>();
+const pendingNodes=new Map<string,RichNode>();
 export function recordBodyEditPoint(id:string,point:{x:number;y:number}){bodyPoints.set(id,point);}
 export function takeBodyEditPoint(id:string){const point=bodyPoints.get(id);bodyPoints.delete(id);return point;}
 export function queuePendingBodyPaste(id:string,text:string){pendingPastes.set(id,text);}
 export function takePendingBodyPaste(id:string){const text=pendingPastes.get(id);pendingPastes.delete(id);return text;}
+export function queuePendingBodyNode(id:string,node:RichNode){pendingNodes.set(id,node);}
+export function takePendingBodyNode(id:string){const node=pendingNodes.get(id);pendingNodes.delete(id);return node;}
 export function openMarkdownCard(id:string){commitDrafts();window.dispatchEvent(new CustomEvent('qingtu-open-markdown',{detail:id}));}
 export function openPdfNode(id:string){commitDrafts();window.dispatchEvent(new CustomEvent('qingtu-open-pdf',{detail:id}));}
 export function registerDraft(id:string,draft:Draft){drafts.set(id,draft);return()=>{if(drafts.get(id)===draft)drafts.delete(id);};}

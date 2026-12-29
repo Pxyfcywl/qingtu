@@ -198,6 +198,44 @@ export async function readClipboardText(): Promise<string> {
   }
   return await navigator.clipboard.readText();
 }
+let lastImageCopy = { id: '', at: 0 };
+export async function copyAssetImageToClipboard(id: string): Promise<void> {
+  if (!id) throw new Error('缺少图片标识');
+  const now = Date.now();
+  if (lastImageCopy.id === id && now - lastImageCopy.at < 150) return;
+  lastImageCopy = { id, at: now };
+  if (desktop) {
+    await invoke('copy_image_to_clipboard', { id });
+    return;
+  }
+  const url = await assetUrl(id, false);
+  const res = await fetch(url);
+  const blob = await res.blob();
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    const pngBlob = blob.type === 'image/png' ? blob : await convertBlobToPng(blob);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return;
+  }
+  throw new Error('当前环境不支持复制图片');
+}
+async function convertBlobToPng(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('无法初始化画布');
+  ctx.drawImage(bitmap, 0, 0);
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(out => (out ? resolve(out) : reject(new Error('图片编码失败'))), 'image/png');
+  });
+}
+export async function pasteSystemClipboardImage(): Promise<Asset | null> {
+  if (desktop) {
+    return await invoke<Asset | null>('paste_system_clipboard_image');
+  }
+  return null;
+}
 export function assetUrl(id: string,thumbnail = false): Promise<string> {
   if (id.startsWith('builtin:')) return Promise.resolve('/demo/'+id.slice(8)+(id==='builtin:lesson'?'.mp4':'.png'));
   if(!desktop&&import.meta.env.DEV&&thumbnail&&preview.posters?.[id])return Promise.resolve(preview.posters[id]);

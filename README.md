@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.27](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.27) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.28](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.28) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,16 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.27 · 右键彩虹原位评论、表格扁平化微缩与双栏防抖公式悬浮框（2026-12-29）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.28 · 全场景无损原图剪贴板复制与粘贴（2026-12-29）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.28：全场景无损原图剪贴板复制与粘贴
+
+本版打通了轻图内所有图片表面与操作系统原生剪贴板的双向原图互通：
+
+- **全场景右键「复制图片」与 `⌘C` / `Ctrl+C` 原图复制**：修复正文编辑器选中图片（`NodeSelection`）时右键「复制」置灰及 `⌘C` 仅复制占位文字的问题。现在在卡片编辑态、卡片浏览态、全页 Markdown（即时编辑与分屏预览）、导图画布独立图片节点及全屏图片预览灯箱中，均可通过右键「复制图片」或按 `⌘C` / `Ctrl+C` 将无损原图直接写入系统剪贴板（PNG 原文件零重编码直写，JPEG / WebP 自动无损解码为标准 PNG 位图），可直接粘贴至微信、飞书、浏览器、Keynote、预览等外部软件，也可在轻图内跨卡片/画布自由复制。
+- **右键菜单「粘贴」与 `⌘V` 系统剪贴板图片直粘**：当系统剪贴板中存放的是截图或刚复制的图片时，在卡片编辑态、浏览态右键点击「粘贴」或按 `⌘V`，均可直接读取系统剪贴板位图并按 SHA-256 自动去重插入导图或卡片正文。
+
+[v0.1.28 安装与更新说明](docs/release/0.1.28-install.md)
 
 ## v0.1.27：右键彩虹原位评论、表格扁平化微缩与双栏防抖公式悬浮框
 
@@ -107,7 +116,7 @@
 | Markdown 全页编辑 | 当前卡片独立标签页，即时编辑、源码、分屏和大纲，所有扩展语法双向无损同步回卡片 |
 | Markdown 演示 | 当前卡片按标题和内容高度分页播放，保留图表与交互式组件，支持续页、目录、键盘翻页和全屏 |
 | Mermaid 图表 | 输入 ```` ```mermaid ```` 回车或在代码块中选择 Mermaid，由本地 Pele 实时绘制流程图、时序图、饼图、甘特图等 |
-| 图片与视频 | 100% 无损原图全宽等比渲染；画布节点与正文内嵌图片/视频统一采用“单击选中（方便删除）、双击放大或播放” |
+| 图片与视频 | 100% 无损原图全宽等比渲染；支持右键「复制图片」或 `⌘C` 复制原图到系统剪贴板及跨软件粘贴；统一采用“单击选中、双击放大或播放” |
 | 多级列表与待办 | 正文 Tab / Shift+Tab 调整层级，有序列表显示 `1.`、`1.1`、`1.1.1`，待办列表支持多级子任务 |
 | 灵活组织 | 正文/媒体与后代分别折叠；更换父节点，或让一个节点连接多个父节点 |
 | 资料与空间管理 | 首页文件夹与搜索、节点删除二次确认、无引用磁盘媒体自动清理与设置页一键空间回收 |
@@ -117,12 +126,12 @@
 
 ## 下载与安装
 
-前往 [v0.1.27 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.27) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
+前往 [v0.1.28 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.28) 下载安装包，首次启动时选择资料库存储位置。普通使用无需安装 Node.js、Rust 或 Python。
 
-- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.27-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
-- **Windows x64**：v0.1.27 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
+- **macOS（Apple Silicon / M 系列芯片）**：下载 `qingtu-0.1.28-macos-arm64.dmg`，打开镜像后将 `轻图.app` 拖入 `Applications`（应用程序）即可使用，支持 macOS 11.0 及以上系统与 Finder `.qmap` 文件关联。
+- **Windows x64**：v0.1.28 源码完整兼容 Windows x64（可按下方说明直接执行 `npm run tauri -- build` 构建）；如需直接下载现成 Windows 安装包，可前往 [v0.1.24 发布页](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.24) 获取 `qingtu-0.1.24-windows-x64-setup.exe`。
 
-更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.27-install.md)。
+更新前保存编辑并备份重要资料；程序目录与资料库分开存放。应用尚未进行商业代码签名（macOS 构建包含本地 Ad-hoc 签名；若首次打开时系统提示无法验证开发者，可在“系统设置 → 隐私与安全性”中点击“仍要打开”）。[详细安装与更新说明](docs/release/0.1.28-install.md)。
 
 ## 从第一张导图开始
 
@@ -185,7 +194,7 @@ npm run build:mac             # macOS 打包 .app 与 .dmg
 
 ## 发布与验证
 
-v0.1.27 通过 **109 项前端单元测试（23 个测试文件）与 29 项 Rust 后端单元测试**，覆盖 7 色彩虹文字原位评论、扁平化微缩表格、LaTeX 中文输入法自适应纠错与防抖锁定预览、Gemini 网页复合格式粘贴、大组件同卡零卡顿增量代码高亮、PDF 素材入库与节点删除资源自动回收。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
+v0.1.28 通过 **110 项前端单元测试（23 个测试文件）与 30 项 Rust 后端单元测试**，覆盖全场景无损原图剪贴板读写、7 色彩虹文字原位评论、扁平化微缩表格、LaTeX 中文输入法自适应纠错与防抖锁定预览、Gemini 网页复合格式粘贴、大组件同卡零卡顿增量代码高亮、PDF 素材入库与节点删除资源自动回收。macOS 产物通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查（二进制不含任何本机用户路径）。
 
 项目采用**文档与 GitHub Release 同步归档机制**（详见 [AGENTS.md](AGENTS.md)）：每次功能迭代或交互修复确认后，同步更新相关文档并推送 GitHub 标签与安装包，便于随时按历史版本降级回退或恢复；本机环境仅保留唯一正式安装应用与最新一期构建镜像。
 

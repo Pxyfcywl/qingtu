@@ -11,13 +11,12 @@ import {lowlight} from '../domain/code-highlight';
 import {AlignedCell,AlignedHeader,FormattedPaste,insertClipboardTextIntoEditor} from './FormattedPaste';
 import FloatingEditorTools from './FloatingEditorTools';
 import {openImagePreview} from './Media';
-import { chooseAsset } from '../bridge';
+import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage } from '../bridge';
 import { addAsset,editDocument,patchState,showError,getState } from '../state';
-import { assetUrl } from '../bridge';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
 import { Plugin } from '@tiptap/pm/state';
-import { registerDraft,commitDrafts,takeBodyEditPoint,takePendingBodyPaste,openMarkdownCard } from '../editing';
+import { registerDraft,commitDrafts,takeBodyEditPoint,takePendingBodyNode,takePendingBodyPaste,openMarkdownCard } from '../editing';
 import {startOperation} from '../operations';
 import {importLocalMedia,importMediaFile,mediaFileKind} from '../media-import';
 import {math,MathClipboard} from './MathExtension';
@@ -42,19 +41,23 @@ const AssetImage=Node.create({name:'assetImage',group:'block',atom:true,selectab
   parseHTML(){return [{tag:'div[data-asset-image]'}];},
   renderHTML({HTMLAttributes}){return ['div',{'data-asset-image':'','data-asset-id':HTMLAttributes.assetId,'data-alt':HTMLAttributes.alt,class:'editor-asset'},'图片'];},
   addNodeView(){return ({node,getPos,editor})=>{const dom=document.createElement('figure');dom.className='editor-asset';dom.contentEditable='false';
-    const img=document.createElement('img');const assetId=String(node.attrs.assetId);img.alt=String(node.attrs.alt);img.draggable=false;
+    const img=document.createElement('img');const assetId=String(node.attrs.assetId);dom.dataset.assetId=assetId;img.alt=String(node.attrs.alt);img.draggable=false;
     const meta=getState().library?.assets.find(a=>a.id===assetId);
     if(meta&&Number.isFinite(meta.width)&&Number.isFinite(meta.height)&&meta.width>0&&meta.height>0)img.style.aspectRatio=`${meta.width} / ${meta.height}`;
     dom.append(img);let live=true;
-    img.title='单击选中（按 Delete / Backspace 删除） · 双击放大查看';
-    dom.onclick=event=>{
-      event.preventDefault();event.stopPropagation();
+    img.title='单击选中（⌘C 复制 / Delete 删除） · 双击放大查看';
+    const selectThisNode=()=>{
       const pos=typeof getPos==='function'?getPos():undefined;
       if(typeof pos==='number'&&!editor.isDestroyed){
         editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc,pos)));
         editor.view.focus();
       }
     };
+    dom.onclick=event=>{
+      event.preventDefault();event.stopPropagation();
+      selectThisNode();
+    };
+    dom.oncontextmenu=()=>{selectThisNode();};
     dom.ondblclick=event=>{event.preventDefault();event.stopPropagation();openImagePreview(assetId);};
     assetUrl(assetId,false).then(src=>{if(live)img.src=src;}).catch(()=>{dom.textContent='图片暂不可用';});
     return {
@@ -125,12 +128,24 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     },90);
   };
   const finishEditing=()=>{const current=editorRef.current;if(!current)return;if(composing.current||current.view.composing){showError('请先确认输入法中的文字，再完成编辑');return;}try{commitDrafts();current.commands.blur();commit(current);if(finishRef.current)finishRef.current();else patchState({editingId:null});}catch(error){showError(error);}};
+  const copySelectedImage=(current:Editor|null):boolean=>{
+    if(!current||current.isDestroyed)return false;
+    const sel=current.state.selection;
+    if(!(sel instanceof NodeSelection)||sel.node.type.name!=='assetImage')return false;
+    const assetId=String(sel.node.attrs.assetId??'');
+    if(!assetId)return false;
+    void copyAssetImageToClipboard(assetId).then(()=>patchState({notice:'图片已复制到剪贴板'})).catch(showError);
+    return true;
+  };
   const editor=useEditor({extensions:bodyExtensions(),
     content:body,autofocus:false,editorProps:{attributes:{class:'rich-doc editor-content nodrag nopan nowheel'},
       handleScrollToSelection(view){if(fullPage)return false;const rect=revealEditorCaret(view);window.dispatchEvent(new CustomEvent('qingtu-reveal-caret',{detail:{docId:originDoc.current,rect}}));return true;},
       handleKeyDown(_view,event){
         if(event.key==='Escape'&&!event.isComposing){finishEditing();return true;}
         const current=editorRef.current;
+        if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='c'){
+          if(copySelectedImage(current)){event.preventDefault();event.stopPropagation();return true;}
+        }
         if(event.key!=='Tab'||event.isComposing||event.ctrlKey||event.metaKey||event.altKey||!current)return false;
         // Code blocks own indentation. Other Tab presses stay inside the editor,
         // including the first list item where there is no preceding parent yet.
@@ -149,9 +164,14 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
         return true;
       },
       handlePaste(_view,event){
-        const files=Array.from(event.clipboardData?.files??[]).filter(file=>mediaFileKind(file));
-        if(!files.length)return false;
-        event.preventDefault();event.stopPropagation();void insertFiles(files);return true;
+        const directFiles=Array.from(event.clipboardData?.files??[]).filter(file=>mediaFileKind(file));
+        const itemFiles=directFiles.length?[]:Array.from(event.clipboardData?.items??[]).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter((file):file is File=>!!file&&!!mediaFileKind(file));
+        const files=directFiles.length?directFiles:itemFiles;
+        if(files.length){event.preventDefault();event.stopPropagation();void insertFiles(files);return true;}
+        if(desktop&&!(event.clipboardData?.getData('text/plain'))&&!(event.clipboardData?.getData('text/html'))){
+          event.preventDefault();event.stopPropagation();void insertSystemClipboardImage();return true;
+        }
+        return false;
       },
       handleDrop(view,event,_slice,moved){
         if(moved)return false;const files=Array.from(event.dataTransfer?.files??[]).filter(file=>mediaFileKind(file));if(!files.length)return false;
@@ -159,7 +179,9 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
         if(position)view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(position.pos))));
         void insertFiles(files);return true;
       },
-      handleDOMEvents:{compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
+      handleDOMEvents:{
+        copy(_view,event){if(copySelectedImage(editorRef.current)){event.preventDefault();return true;}return false;},
+        compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
     onSelectionUpdate({editor:ed}){const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}},
     onUpdate({editor:ed}) {dirty.current=true;const nextSig=toolbarSignature(ed);if(nextSig!==toolbarSig.current){toolbarSig.current=nextSig;selectionTick(value=>value+1);}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
   },[id]);
@@ -197,6 +219,8 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
       editor.view.focus();
       const pendingPaste=takePendingBodyPaste(id);
       if(pendingPaste){try{insertClipboardTextIntoEditor(editor,pendingPaste);}catch(error){showError(error);}}
+      const pendingNode=takePendingBodyNode(id);
+      if(pendingNode){try{editor.chain().focus().insertContent(pendingNode).run();}catch(error){showError(error);}}
     });return()=>cancelAnimationFrame(frame);
   },[editor,entryPoint,entryScroll,fullPage]);
   useEffect(()=>{
@@ -206,6 +230,16 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
   },[editor,id]);
   useEffect(()=>{if(!editor)return;const current=getState().doc?.nodes[id]?.body;if(current&&JSON.stringify(current)!==last.current){dirty.current=false;editor.commands.setContent(current,{emitUpdate:false});last.current=JSON.stringify(editor.getJSON());}},[body,editor,id]);
   if(!editor)return null;
+  async function insertSystemClipboardImage() {
+    const currentEditor=editorRef.current;
+    if(!currentEditor||currentEditor.isDestroyed)return;
+    try{
+      const asset=await pasteSystemClipboardImage();
+      if(!asset||currentEditor.isDestroyed||getState().doc?.id!==originDoc.current)return;
+      addAsset(asset);
+      currentEditor.chain().focus().insertContent({type:'assetImage',attrs:{assetId:asset.id,alt:asset.name}}).run();
+    }catch(error){showError(error);}
+  }
   async function insertFiles(files:File[]) {
     const editor=editorRef.current;
     if(!editor||editor.isDestroyed)return;
