@@ -1,25 +1,31 @@
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import CodeBlock from '@tiptap/extension-code-block';
 import {attachDiagram,isMermaid,openDiagram} from './diagram-runtime';
 import {attachWidget,isHtmlWidgetLanguage,openWidgetFullscreen} from './widget-runtime';
+import {createSmartCodeHighlightPlugin} from './smart-code-highlight';
 import '../styles-diagrams.css';
 import '../styles-widgets.css';
 
-// Preserve the existing codeBlock schema, clipboard semantics and Lowlight marks,
-// while providing live inline preview for both Mermaid diagrams and HTML interactive widgets.
-export const DiagramCodeBlock=CodeBlockLowlight.extend({
+// Preserve the existing codeBlock schema and keyboard indentation,
+// using per-block memoized & IME-safe highlighting plus live Mermaid / HTML widget preview.
+export const DiagramCodeBlock=CodeBlock.extend({
+  addProseMirrorPlugins(){
+    return [...(this.parent?.() ?? []), createSmartCodeHighlightPlugin(this.name)];
+  },
   addNodeView(){return ({node})=>{
     let current=node;
+    let prevLanguage:string|undefined;
     let diagram:ReturnType<typeof attachDiagram>|undefined;
     let widget:ReturnType<typeof attachWidget>|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
     let closeModal:(()=>void)|undefined;
-    let sourceCollapsed=isHtmlWidgetLanguage(String(node.attrs.language??''))&&node.textContent.trim().length>360;
+    const initLang=String(node.attrs.language??'');
+    let sourceCollapsed=isHtmlWidgetLanguage(initLang)&&node.nodeSize>360;
     let userToggledCollapse=false;
 
     const dom=document.createElement('div');dom.className='editor-code-block';
     const pre=document.createElement('pre'),code=document.createElement('code');pre.append(code);
 
-    const preview=document.createElement('section');preview.contentEditable='false';
+    const preview=document.createElement('section');preview.contentEditable='false';preview.hidden=true;
     const tools=document.createElement('div');
     const label=document.createElement('span');
     const actions=document.createElement('div');actions.className='widget-actions';
@@ -57,15 +63,22 @@ export const DiagramCodeBlock=CodeBlockLowlight.extend({
 
     const refresh=()=>{
       const language=String(current.attrs.language??'');
-      pre.dataset.language=language;code.className=language?'language-'+language:'';
       const mermaidActive=isMermaid(language);
       const widgetActive=isHtmlWidgetLanguage(language);
       const active=mermaidActive||widgetActive;
 
+      // Fast path: when typing inside an ordinary code block whose language did not change,
+      // skip all DOM attribute writes, string allocations, and classList mutations.
+      if(!active&&language===prevLanguage)return;
+
+      prevLanguage=language;
+      pre.dataset.language=language;
+      code.className=language?'language-'+language:'';
+
       preview.hidden=!active;
       dom.classList.toggle('has-diagram',mermaidActive);
       dom.classList.toggle('has-widget',widgetActive);
-      if(widgetActive&&!userToggledCollapse&&current.textContent.trim().length>360){
+      if(widgetActive&&!userToggledCollapse&&current.nodeSize>360){
         sourceCollapsed=true;
       }
       if(!widgetActive){
@@ -86,7 +99,9 @@ export const DiagramCodeBlock=CodeBlockLowlight.extend({
         tools.className='diagram-tools';
         surface.className='diagram-surface';
         label.textContent='Mermaid 实时预览';
+        label.className='';
         expandBtn.textContent='放大图表';
+        expandBtn.className='';
         if(!diagram)diagram=attachDiagram(surface,current.textContent);
         else timer=setTimeout(()=>diagram?.update(current.textContent),150);
       }else{

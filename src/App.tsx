@@ -16,6 +16,8 @@ import {version as appVersion} from '../package.json';
 import DefaultNodeKind from './components/DefaultNodeKind';
 import ParentsEditor from './components/ParentsEditor';
 import ImageViewer from './components/ImageViewer';
+import CommentOverlay from './components/CommentPopover';
+import MathPopover from './components/MathPopover';
 import {installMarkdownSelection} from './components/markdown-selection';
 const MarkdownWorkspace=lazy(()=>import('./components/MarkdownWorkspace'));
 const PdfWorkspace=lazy(()=>import('./components/PdfWorkspace'));
@@ -287,7 +289,9 @@ export default function App() {
           <DefaultNodeKind value={library?.defaultNodeKind??null} saving={state.preferenceSaving} onChange={kind=>void setDefaultNodeKind(kind)}/>
           <div className="settings-separator"/><div className="preference"><strong>完全本地</strong><span>不需要账号，安装后可离线使用</span></div><div className="preference"><strong>轻图 {appVersion}</strong><span>安装位置和存储位置相互独立</span></div></>}
     </section></div>}
-    {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><section className="help-modal" onClick={e=>e.stopPropagation()}><h2>让操作更顺手</h2>{[['Ctrl + Shift + L','从选中节点连接子节点'],['Ctrl + Shift + M','更换选中节点的父节点'],['连线时靠近画布边缘','自动平移以寻找屏幕外节点'],['点击连线，再按 Delete','断开此连接，保留节点'],['Esc','取消连线'],['Tab','画布添加子节点；正文缩进列表'],['Shift + Tab','正文列表提升一级'],['Enter','画布添加同级节点；列表添加同级条目'],['Delete','删除节点和后代'],['Ctrl + Z','撤销'],['Ctrl + Shift + Z','重做'],['Ctrl + S','立即保存'],['Space + 拖动','平移画布'],['双击标题 / 卡片','编辑标题或正文'],['双击图片 / PDF','放大图片 / 顶部标签页阅读 PDF']].map(([key,value])=><div className="shortcut" key={key}><span>{value}</span><kbd>{key}</kbd></div>)}<button className="primary-button" onClick={()=>setHelp(false)}>知道了</button></section></div>}
+    {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><section className="help-modal" onClick={e=>e.stopPropagation()}><h2>让操作更顺手</h2>{[['选中文字右键 → 评论','为词句添加彩虹文字评论（右键含复制 / 粘贴 / 评论）'],['单击带虚线评论的文字','弹出原位气泡查看、修改或删除评论'],['Ctrl + Shift + L','从选中节点连接子节点'],['Ctrl + Shift + M','更换选中节点的父节点'],['连线时靠近画布边缘','自动平移以寻找屏幕外节点'],['点击连线，再按 Delete','断开此连接，保留节点'],['Esc','取消连线 / 关闭评论气泡'],['Tab','画布添加子节点；正文缩进列表'],['Shift + Tab','正文列表提升一级'],['Enter','画布添加同级节点；列表添加同级条目'],['Delete','删除节点和后代'],['Ctrl + Z','撤销'],['Ctrl + Shift + Z','重做'],['Ctrl + S','立即保存'],['Space + 拖动','平移画布'],['双击标题 / 卡片','编辑标题或正文'],['双击图片 / PDF','放大图片 / 顶部标签页阅读 PDF']].map(([key,value])=><div className="shortcut" key={key}><span>{value}</span><kbd>{key}</kbd></div>)}<button className="primary-button" onClick={()=>setHelp(false)}>知道了</button></section></div>}
+    <CommentOverlay/>
+    <MathPopover/>
     {state.error&&<div className="error-toast" role="alert"><AlertCircle size={19}/><span>{state.error}</span><button onClick={()=>patchState({error:''})}><X size={16}/></button></div>}
     {state.notice&&!state.notice.startsWith('image:')&&<div className="notice-toast"><Check size={17}/>{state.notice}</div>}
     {state.notice.startsWith('image:')&&<ImageViewer key={state.notice} url={state.notice.slice(6)} onClose={()=>patchState({notice:''})}/>}

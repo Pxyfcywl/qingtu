@@ -185,6 +185,19 @@ export async function mountWidgetFrame(id: string, html: string): Promise<{ src?
 export function unmountWidgetFrame(id: string): void {
   if (desktop) void invoke('release_widget_html', { id }).catch(() => {});
 }
+export async function writeClipboardText(text: string): Promise<void> {
+  if (desktop) {
+    await invoke('write_clipboard_text', { text });
+    return;
+  }
+  await navigator.clipboard.writeText(text);
+}
+export async function readClipboardText(): Promise<string> {
+  if (desktop) {
+    return await invoke<string>('read_clipboard_text');
+  }
+  return await navigator.clipboard.readText();
+}
 export function assetUrl(id: string,thumbnail = false): Promise<string> {
   if (id.startsWith('builtin:')) return Promise.resolve('/demo/'+id.slice(8)+(id==='builtin:lesson'?'.mp4':'.png'));
   if(!desktop&&import.meta.env.DEV&&thumbnail&&preview.posters?.[id])return Promise.resolve(preview.posters[id]);

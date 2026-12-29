@@ -35,14 +35,16 @@ describe('Gemini 风格交互式 HTML 组件支持', () => {
     expect(looksLikeStandaloneHtmlWidget('# 标题\n\n- 列表项 1\n- 列表项 2')).toBe(false);
   });
 
-  it('沙盒文档注入低优先级 Gemini 主题兜底变量、高度自适应桥接与 Esc 退出监听', () => {
-    const doc = buildWidgetDocument('<div id="app">测试</div><script>window.ok=1;</script>', 'qw-test-1', false);
+  it('沙盒文档注入低优先级 Gemini 主题兜底变量、高度自适应桥接、BFC 外边距闭合与纵向滚动锁定', () => {
+    const doc = buildWidgetDocument('<svg viewBox="0 0 820 440" style="margin:12px auto"></svg>', 'qw-test-1', false);
     expect(doc).toContain(':where(:root)');
     expect(doc).toContain('--foreground:');
+    expect(doc).toContain('display: flow-root !important');
+    expect(doc).toContain('overflow-y: hidden !important');
     expect(doc).toContain('qingtu-widget-resize');
     expect(doc).toContain('qingtu-widget-escape');
     expect(doc).toContain('"qw-test-1"');
-    expect(doc).toContain('<div id="app">测试</div>');
+    expect(doc).toContain('<svg viewBox="0 0 820 440"');
   });
 
   it('1:1 复刻的两套 Gemini 交互式论文组件示例可完整双向无损解析与序列化，且在幻灯片中保持完整块不拆碎', () => {

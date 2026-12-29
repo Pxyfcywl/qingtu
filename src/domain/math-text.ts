@@ -1,4 +1,5 @@
 import type {RichNode} from './types';
+import {normalizeInlineMarks} from './body';
 
 // Scan delimiters before splitting lines so display equations can contain newlines.
 export function mathTokens(text:string):RichNode[] {
@@ -51,8 +52,12 @@ export function convertMathContent(nodes:RichNode[]):RichNode[] {
   return nodes.flatMap(node=>{
     if(node.type==='codeBlock'||node.type==='mathInline'||node.type==='mathBlock')return [node];
     if(node.type==='paragraph'||node.type==='heading'){
-      const content=(node.content??[]).flatMap(child=>child.type==='text'&&!child.marks?.some(mark=>mark.type==='code')
-        ?mathTokens(child.text??'').map(token=>({...token,marks:child.marks})): [child]);
+      const content=(node.content??[]).flatMap(child=>{
+        if(child.type!=='text')return [child];
+        const safeMarks=normalizeInlineMarks(child.marks);
+        if(safeMarks?.some(mark=>mark.type==='code'))return [safeMarks?{...child,marks:safeMarks}:{type:'text',text:child.text}];
+        return mathTokens(child.text??'').map(token=>token.type==='mathBlock'?token:{...token,...(safeMarks?{marks:safeMarks}:{})});
+      });
       return splitBlocks(content,{...node,content:undefined});
     }
     return [{...node,...(node.content?{content:convertMathContent(node.content)}:{})}];

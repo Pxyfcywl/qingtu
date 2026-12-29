@@ -1,12 +1,49 @@
 import {Marked,type Token,type Tokens} from 'marked';
 import type {RichNode} from './types';
+import {normalizeInlineMarks} from './body';
 import {convertMathContent} from './math-text';
 import {normalizeCalloutKind} from './callout';
+import {createCommentId,findCommentMarkdownStart,scanCommentMarkdownToken} from './comment';
 
-type ExtendedInline=Token&{markType?:string;tokens?:Token[]};
+type ExtendedInline=Token&{node?:RichNode;markType?:string;markAttrs?:Record<string,unknown>;tokens?:Token[]};
 const text=(value:string):RichNode[]=>value?[{type:'text',text:value}]:[];
 
+function findInlineMathStart(s:string):number|undefined{
+  for(let i=0;i<s.length;i++){
+    if(s[i]==='\\'){
+      if(s[i+1]==='(')return i;
+      i++;continue;
+    }
+    if(s[i]==='$'){
+      if(s[i+1]==='$'){while(s[i+1]==='$')i++;continue;}
+      return i;
+    }
+  }
+  return undefined;
+}
+
 const pasteMarked=new Marked({gfm:true,extensions:[
+  {name:'pasteFlatTable',level:'block',start:s=>s.indexOf(':::table flat'),tokenizer(s){
+    const m=/^:::table flat\n([\s\S]*?)\n:::(?:\n|$)/.exec(s);
+    if(!m)return;
+    const inner=this.lexer.blockTokens(m[1].trim()).filter(tk=>tk.type!=='space');
+    if(inner.length!==1||inner[0].type!=='table')return;
+    const tableNode=blocks([inner[0]])[0];
+    return {type:'pasteFlatTable',raw:m[0],node:{...tableNode,attrs:{...(tableNode.attrs??{}),flat:true}}};
+  }},
+  {name:'pasteMathBlock',level:'block',start:s=>{const a=s.indexOf('$$'),b=s.indexOf('\\[');return a<0?(b<0?undefined:b):b<0?a:Math.min(a,b);},tokenizer(s){
+    const m=/^\$\$\s*\n([\s\S]*?)\n\s*\$\$(?:\n|$)/.exec(s)||/^\$\$([^\n$]+?)\$\$(?:\n|$)/.exec(s)||/^\\\[\s*\n?([\s\S]*?)\n?\s*\\\](?:\n|$)/.exec(s);
+    if(m&&m[1].trim())return {type:'pasteMathBlock',raw:m[0],node:{type:'mathBlock',attrs:{latex:m[1].trim()}}};
+  }},
+  {name:'pasteMathInline',level:'inline',start:s=>findInlineMathStart(s),tokenizer(s){
+    if(s.startsWith('$$'))return;
+    const m=/^\$(?!\s)([^$\n]*?\S)\$(?!\$)/.exec(s)||/^\$([^$\s\n])\$(?!\$)/.exec(s)||/^\\\(([\s\S]+?)\\\)/.exec(s);
+    if(m&&m[1].trim())return {type:'pasteMathInline',raw:m[0],node:{type:'mathInline',attrs:{latex:m[1].trim()}}};
+  }},
+  {name:'pasteComment',level:'inline',start:s=>findCommentMarkdownStart(s),tokenizer(s){
+    const hit=scanCommentMarkdownToken(s);
+    if(hit)return {type:'pasteComment',raw:hit.raw,markType:'comment',markAttrs:{id:createCommentId(),text:hit.text,color:hit.color},tokens:this.lexer.inlineTokens(hit.anchored)};
+  }},
   {name:'pasteHighlight',level:'inline',start:s=>s.indexOf('=='),tokenizer(s){
     const m=/^==(?=\S)([^=\n]*?\S)==/.exec(s)||/^==([^=\s\n])==/.exec(s);
     if(m)return {type:'pasteHighlight',raw:m[0],markType:'highlight',tokens:this.lexer.inlineTokens(m[1])};
@@ -26,17 +63,24 @@ const pasteMarked=new Marked({gfm:true,extensions:[
   }},
 ]});
 
+function withMark(node:RichNode,mark:{type:string;attrs?:Record<string,unknown>}):RichNode{
+  if(node.type!=='text'&&node.type!=='mathInline')return node;
+  const marks=normalizeInlineMarks([...(node.marks??[]),mark]);
+  return {...node,...(marks?{marks}:{})};
+}
 function inline(tokens:Token[]):RichNode[]{
   return tokens.flatMap(token=>{
     const ext=token as ExtendedInline;
+    if(ext.node)return [ext.node];
     if(ext.markType&&ext.tokens){
-      return inline(ext.tokens).map(node=>({...node,marks:[...(node.marks??[]),{type:ext.markType!}]}));
+      const mark={type:ext.markType,...(ext.markAttrs?{attrs:ext.markAttrs}:{})};
+      return inline(ext.tokens).map(node=>withMark(node,mark));
     }
     switch(token.type){
       case 'strong':case 'em':case 'del':case 'link':{
         const item=token as Tokens.Strong|Tokens.Link;
         const mark={type:token.type==='strong'?'bold':token.type==='em'?'italic':token.type==='del'?'strike':'link',...(token.type==='link'?{attrs:{href:(token as Tokens.Link).href}}:{})};
-        return inline(item.tokens??[]).map(node=>({...node,marks:[...(node.marks??[]),mark]}));
+        return inline(item.tokens??[]).map(node=>withMark(node,mark));
       }
       case 'codespan':return [{type:'text',text:(token as Tokens.Codespan).text,marks:[{type:'code'}]}];
       case 'br':return [{type:'hardBreak'}];
@@ -44,9 +88,14 @@ function inline(tokens:Token[]):RichNode[]{
     }
   });
 }
+function ensureListItemBlocks(nodes:RichNode[]):RichNode[]{
+  if(!nodes.length)return [{type:'paragraph'}];
+  if(nodes[0].type!=='paragraph')return [{type:'paragraph'},...nodes];
+  return nodes;
+}
 function convertList(list:Tokens.List):RichNode[]{
   if(list.ordered){
-    return [{type:'orderedList',attrs:{start:list.start||1},content:list.items.map(item=>({type:'listItem',content:blocks(item.tokens.filter(t=>t.type!=='checkbox'))}))}];
+    return [{type:'orderedList',attrs:{start:list.start||1},content:list.items.map(item=>({type:'listItem',content:ensureListItemBlocks(blocks(item.tokens.filter(t=>t.type!=='checkbox')))}))}];
   }
   const groups:{task:boolean;items:Tokens.ListItem[]}[]=[];
   for(const item of list.items){
@@ -56,12 +105,13 @@ function convertList(list:Tokens.List):RichNode[]{
     else groups.push({task:isTask,items:[item]});
   }
   return groups.map(group=>group.task
-    ?{type:'taskList',content:group.items.map(item=>{const inner=blocks(item.tokens.filter(t=>t.type!=='checkbox'));return {type:'taskItem',attrs:{checked:Boolean(item.checked)},content:inner.length?inner:[{type:'paragraph'}]};})}
-    :{type:'bulletList',content:group.items.map(item=>({type:'listItem',content:blocks(item.tokens)}))}
+    ?{type:'taskList',content:group.items.map(item=>{const inner=blocks(item.tokens.filter(t=>t.type!=='checkbox'));return {type:'taskItem',attrs:{checked:Boolean(item.checked)},content:ensureListItemBlocks(inner)};})}
+    :{type:'bulletList',content:group.items.map(item=>({type:'listItem',content:ensureListItemBlocks(blocks(item.tokens))}))}
   );
 }
 function blocks(tokens:Token[]):RichNode[]{
   return tokens.flatMap((token):RichNode[]=>{
+    if((token as ExtendedInline).node)return [(token as ExtendedInline).node!];
     switch(token.type){
       case 'space':return [];
       case 'code':{const code=token as Tokens.Code;return [{type:'codeBlock',attrs:{language:code.lang?.split(/\s/)[0]??null},content:text(code.text)}];}
@@ -79,7 +129,8 @@ function blocks(tokens:Token[]):RichNode[]{
           const inner=rest?blocks(pasteMarked.lexer(rest)):[];
           return [{type:'callout',attrs:{kind,...(customTitle?{title:customTitle}:{})},content:inner.length?inner:[{type:'paragraph'}]}];
         }
-        return [{type:'blockquote',content:blocks(bq.tokens)}];
+        const inner=blocks(bq.tokens);
+        return [{type:'blockquote',content:inner.length?inner:[{type:'paragraph'}]}];
       }
       case 'hr':return [{type:'horizontalRule'}];
       case 'table':{
@@ -95,7 +146,7 @@ export function markdownPaste(value:string):RichNode[]|null{
   const source=value.replace(/\r\n?/g,'\n');
   // Plain paragraphs and standalone formulas continue through the existing paste path.
   const tokens=pasteMarked.lexer(source);
-  const hasRichInline=/==[^=\n]+==|<u>[^\n]+?<\/u>/.test(source);
+  const hasRichInline=/==[^=\n]+==|<u>[^\n]+?<\/u>|\]\{>>[^\n]+?<<\}|\*\*`[^`\n]+`\*\*|\*`[^`\n]+`\*|\[`[^`\n]+`\]\([^\n)]+\)|^:::table flat\n/m.test(source);
   if(!hasRichInline&&!tokens.some(token=>['code','table','heading','list','blockquote','hr'].includes(token.type)))return null;
   return convertMathContent(blocks(tokens));
 }

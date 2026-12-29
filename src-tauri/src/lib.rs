@@ -18,6 +18,118 @@ pub struct AppState(pub Mutex<Store>,pub Mutex<Option<String>>,pub AtomicBool);
 pub struct WidgetRegistry(pub Mutex<Vec<(String,String)>>);
 const WIDGET_CSP:&str="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; img-src data: blob: https:; font-src data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'none';";
 
+#[cfg(windows)]
+mod win_clipboard {
+    use crate::store::{err, Result};
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut core::ffi::c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+        fn GetClipboardData(format: u32) -> *mut core::ffi::c_void;
+        fn SetClipboardData(format: u32, mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn IsClipboardFormatAvailable(format: u32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut core::ffi::c_void;
+        fn GlobalFree(mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn GlobalLock(mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn GlobalUnlock(mem: *mut core::ffi::c_void) -> i32;
+    }
+    const CF_UNICODETEXT: u32 = 13;
+    const GMEM_MOVEABLE: u32 = 0x0002;
+    pub fn read_text() -> Result<String> {
+        unsafe {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 { return Ok(String::new()); }
+            if OpenClipboard(core::ptr::null_mut()) == 0 { return Err(err(std::io::Error::last_os_error())); }
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            if handle.is_null() { CloseClipboard(); return Ok(String::new()); }
+            let ptr = GlobalLock(handle) as *const u16;
+            if ptr.is_null() { CloseClipboard(); return Ok(String::new()); }
+            let mut len = 0usize;
+            while *ptr.add(len) != 0 { len += 1; }
+            let text = String::from_utf16_lossy(core::slice::from_raw_parts(ptr, len));
+            GlobalUnlock(handle);
+            CloseClipboard();
+            Ok(text)
+        }
+    }
+    pub fn write_text(text: &str) -> Result<()> {
+        let wide: Vec<u16> = text.encode_utf16().chain(core::iter::once(0)).collect();
+        let bytes = wide.len() * 2;
+        unsafe {
+            if OpenClipboard(core::ptr::null_mut()) == 0 { return Err(err(std::io::Error::last_os_error())); }
+            EmptyClipboard();
+            let mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if mem.is_null() { CloseClipboard(); return Err("剪贴板内存分配失败".into()); }
+            let ptr = GlobalLock(mem) as *mut u16;
+            if ptr.is_null() { GlobalFree(mem); CloseClipboard(); return Err("剪贴板锁定失败".into()); }
+            core::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            GlobalUnlock(mem);
+            if SetClipboardData(CF_UNICODETEXT, mem).is_null() {
+                GlobalFree(mem);
+                CloseClipboard();
+                return Err(err(std::io::Error::last_os_error()));
+            }
+            CloseClipboard();
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+fn write_clipboard_text(text:String)->Result<()> {
+    if text.len()>5_000_000 { return Err("复制内容过大".into()); }
+    #[cfg(target_os="macos")]
+    {
+        use std::io::Write;
+        use std::process::{Command,Stdio};
+        let mut child=Command::new("/usr/bin/pbcopy")
+            .env("LC_CTYPE","UTF-8")
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(err)?;
+        if let Some(mut stdin)=child.stdin.take() {
+            stdin.write_all(text.as_bytes()).map_err(err)?;
+        }
+        let status=child.wait().map_err(err)?;
+        if !status.success() { return Err("写入系统剪贴板失败".into()); }
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        win_clipboard::write_text(&text)
+    }
+    #[cfg(not(any(target_os="macos",windows)))]
+    {
+        let _=text;
+        Err("当前平台请使用快捷键复制".into())
+    }
+}
+
+#[tauri::command]
+fn read_clipboard_text()->Result<String> {
+    #[cfg(target_os="macos")]
+    {
+        use std::process::Command;
+        let output=Command::new("/usr/bin/pbpaste")
+            .env("LC_CTYPE","UTF-8")
+            .output()
+            .map_err(err)?;
+        if !output.status.success() { return Err("读取系统剪贴板失败".into()); }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    #[cfg(windows)]
+    {
+        win_clipboard::read_text()
+    }
+    #[cfg(not(any(target_os="macos",windows)))]
+    {
+        Err("当前平台请使用快捷键粘贴".into())
+    }
+}
+
 #[tauri::command]
 fn stage_widget_html(app:tauri::AppHandle,id:String,html:String)->Result<()> {
     if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') {
@@ -206,7 +318,7 @@ pub fn run() {
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,stage_widget_html,release_widget_html])
+        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text])
         .build(tauri::generate_context!())
         .expect("无法启动轻图")
         .run(|app,event| {

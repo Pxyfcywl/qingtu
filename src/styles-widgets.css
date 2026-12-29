@@ -7,7 +7,7 @@
 .widget-tools button.widget-primary-btn{background:#eaf6f3;color:#157369;border-color:#bddcd5;font-weight:500}
 .widget-tools button.widget-primary-btn:hover{background:#daf0ea}
 .widget-surface{width:100%;min-width:0;background:transparent;overflow:hidden}
-.widget-iframe{display:block;width:100%;min-height:72px;border:0;background:transparent;transition:height .12s ease-out}
+.widget-iframe{display:block;width:100%;min-height:48px;border:0;background:transparent;overflow:hidden;transition:height .12s ease-out}
 .widget-source{border-top:1px solid #e2ecea;font-size:11px;background:#fafcfc}
 .widget-source summary{padding:6px 11px;color:#688086;cursor:pointer;user-select:none}
 .widget-source summary:hover{color:#1d7a70}

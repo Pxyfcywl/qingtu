@@ -47,7 +47,7 @@ export default function ParentConnector(){
       if(event.isComposing)return;
       if(active&&event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();cancel();return;}
       if((event.ctrlKey||event.metaKey)&&event.shiftKey&&!event.altKey&&['KeyL','KeyM'].includes(event.code)){
-        if((event.target as Element)?.closest('input,textarea,select,[contenteditable="true"]')||document.querySelector('.modal-backdrop,dialog[open]'))return;
+        if((event.target as Element)?.closest('input,textarea,select,[contenteditable="true"]')||document.querySelector('.modal-backdrop,dialog[open],.comment-popover,.qingtu-context-menu'))return;
         event.preventDefault();event.stopImmediatePropagation();if(event.repeat)return;const mode=event.code==='KeyM'?'replace':'child';if(active?.mode===mode)cancel();else if(getState().selectedId)start(getState().selectedId!,undefined,mode);
       }
     };

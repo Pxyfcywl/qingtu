@@ -239,6 +239,20 @@ fn validate_body(node:&Value,depth:usize,in_columns:bool,blocks:&mut usize,chars
     *chars+=node["text"].as_str().map(|s|s.chars().count()).unwrap_or(0);
     *chars+=node["attrs"]["latex"].as_str().map(|s|s.chars().count()).unwrap_or(0);
     if *blocks>500||*chars>200000 {return Err("正文超过 500 个块或 200000 字符，请拆分卡片".into());}
+    if let Some(marks)=node["marks"].as_array() {
+        for mark in marks {
+            if mark["type"]=="comment" {
+                let text=mark["attrs"]["text"].as_str().filter(|s|!s.trim().is_empty()&&s.chars().count()<=10000).ok_or("批注内容无效或超过 10000 字符")?;
+                let _=text;
+                if let Some(color)=mark["attrs"].get("color") {
+                    if !color.is_null()&&!matches!(color.as_str(),Some("red"|"orange"|"yellow"|"green"|"cyan"|"blue"|"purple")) {return Err("批注颜色无效".into());}
+                }
+                if let Some(id)=mark["attrs"].get("id") {
+                    if !id.is_null()&&id.as_str().filter(|s|!s.is_empty()&&s.len()<=64).is_none() {return Err("批注标识无效".into());}
+                }
+            }
+        }
+    }
     if kind=="taskList" {
         let children=node["content"].as_array().filter(|items|!items.is_empty()).ok_or("待办列表内容无效")?;
         if children.iter().any(|c|c["type"]!="taskItem") {return Err("待办列表项结构无效".into());}
@@ -260,7 +274,10 @@ fn validate_body(node:&Value,depth:usize,in_columns:bool,blocks:&mut usize,chars
     }
     if matches!(kind,"table"|"tableRow"|"tableCell"|"tableHeader") {
         let content=node["content"].as_array().filter(|items|!items.is_empty()).ok_or("表格内容无效")?;
-        if kind=="table"&&content.iter().any(|child|child["type"]!="tableRow"){return Err("表格行结构无效".into());}
+        if kind=="table"{
+            if content.iter().any(|child|child["type"]!="tableRow"){return Err("表格行结构无效".into());}
+            if let Some(flat)=node["attrs"].get("flat"){if !flat.is_null()&&!flat.is_boolean(){return Err("表格扁平化属性无效".into());}}
+        }
         if kind=="tableRow"&&content.iter().any(|child|!matches!(child["type"].as_str(),Some("tableCell"|"tableHeader"))){return Err("表格单元格结构无效".into());}
         if matches!(kind,"tableCell"|"tableHeader") {
             for attr in ["rowspan","colspan"] {if let Some(value)=node["attrs"].get(attr){if !value.as_u64().is_some_and(|n|(1..=100).contains(&n)){return Err("表格合并范围无效".into());}}}

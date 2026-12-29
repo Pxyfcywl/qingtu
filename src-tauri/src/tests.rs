@@ -415,3 +415,34 @@ fn large_interactive_html_widget_cards_survive_save_and_project_roundtrip() {
     let imported=other.store.import_project(&project).unwrap();
     assert_eq!(imported["nodes"]["root"]["body"],doc["nodes"]["root"]["body"]);
 }
+
+#[test]
+fn rainbow_text_comments_survive_save_and_validate_bounds() {
+    let mut t=TestLibrary::new();
+    let mut doc=document();
+    doc["nodes"]["root"]["kind"]=json!("card");
+    doc["nodes"]["root"]["body"]=json!({
+        "type":"doc",
+        "content":[
+            {
+                "type":"paragraph",
+                "content":[
+                    {"type":"text","text":"该调度器利用"},
+                    {"type":"text","text":"实时引擎吞吐量配置文件","marks":[{"type":"comment","attrs":{"id":"cm_01","color":"yellow","text":"这里记录当时的论文思考\n支持多行"}}]},
+                    {"type":"text","text":"完成验证。"}
+                ]
+            }
+        ]
+    });
+    t.store.save(patch(&doc,0,"comment-save")).unwrap();
+    let loaded=t.store.load("document-1").unwrap();
+    assert_eq!(loaded["nodes"]["root"]["body"],doc["nodes"]["root"]["body"]);
+
+    let mut bad_color=doc.clone();
+    bad_color["nodes"]["root"]["body"]["content"][0]["content"][1]["marks"][0]["attrs"]["color"]=json!("pink");
+    assert!(validate(&bad_color).is_err());
+
+    let mut empty_comment=doc.clone();
+    empty_comment["nodes"]["root"]["body"]["content"][0]["content"][1]["marks"][0]["attrs"]["text"]=json!("   ");
+    assert!(validate(&empty_comment).is_err());
+}

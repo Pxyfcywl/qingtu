@@ -1,25 +1,146 @@
-import type {NodeViewRenderer} from '@tiptap/core';
+import type { NodeViewRenderer } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
 import katex from 'katex';
+import { evaluateLatexPreview } from '../domain/latex-preview';
 
-export const mathNodeView=(name:string,inline:boolean):NodeViewRenderer=>({node,view,getPos})=>{
-  let current=node,composing=false,live=true;
-  const dom=document.createElement('span');dom.className=inline?'math-inline editor-math':'math-block editor-math';dom.contentEditable='false';
-  const controls=document.createElement('span');controls.className='math-source';controls.hidden=true;
-  const label=document.createElement('label');label.textContent='LaTeX 公式';
-  const input=document.createElement('textarea');input.setAttribute('aria-label','LaTeX 公式');input.rows=3;input.spellcheck=false;input.placeholder='例如 \\frac{x}{y}';label.append(input);
-  const done=document.createElement('button');done.type='button';done.textContent='完成';done.setAttribute('aria-label','完成公式编辑');
-  const preview=document.createElement('span');preview.className='math-live-preview';preview.setAttribute('aria-label','公式实时预览');preview.title='点击编辑公式';
-  controls.append(label,done);dom.append(controls,preview);
-  const render=(latex:string)=>{preview.innerHTML=latex?katex.renderToString(latex,{displayMode:!inline,throwOnError:false,trust:false,maxExpand:500,maxSize:20,strict:'warn'}):'<span class="math-empty">输入公式，右侧实时预览</span>';};
-  const open=()=>{controls.hidden=false;dom.classList.add('is-math-editing');input.value=String(current.attrs.latex);input.focus();};
-  const close=()=>{controls.hidden=true;dom.classList.remove('is-math-editing');view.focus();};
-  const apply=()=>{render(input.value);if(composing)return;const pos=getPos();if(typeof pos==='number'&&input.value!==current.attrs.latex)view.dispatch(view.state.tr.setNodeMarkup(pos,undefined,{...current.attrs,latex:input.value}));};
-  input.addEventListener('input',apply);input.addEventListener('compositionstart',()=>composing=true);input.addEventListener('compositionend',()=>{composing=false;apply();});
-  input.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();close();}});
-  done.onclick=event=>{event.stopPropagation();if(!composing)close();};
-  preview.onclick=event=>{event.stopPropagation();open();};dom.ondblclick=event=>{event.stopPropagation();if(controls.hidden)open();};
-  input.value=String(current.attrs.latex);render(input.value);
-  if(!input.value)queueMicrotask(()=>{if(live&&dom.isConnected)open();});
-  return {dom,stopEvent:event=>controls.contains(event.target as globalThis.Node),ignoreMutation:mutation=>mutation.type!=='selection',
-    update(next){if(next.type.name!==name)return false;current=next;if(!composing&&input.value!==next.attrs.latex)input.value=String(next.attrs.latex);render(String(next.attrs.latex));return true;},destroy(){live=false;}};
+export interface MathEditorSession {
+  anchor: HTMLElement;
+  inline: boolean;
+  initialLatex: string;
+  initialHtml: string;
+  onValidChange: (validLatex: string, renderedHtml: string) => void;
+  onFinish: (finalValidLatex: string, restoreEditorFocus: boolean) => void;
+  onDelete: () => void;
+}
+
+export function openMathEditorPopover(session: MathEditorSession): void {
+  window.dispatchEvent(new CustomEvent<MathEditorSession>('qingtu-open-math-editor', { detail: session }));
+}
+
+function renderFallbackHtml(latex: string, inline: boolean): string {
+  const trimmed = latex.trim();
+  if (!trimmed) {
+    return `<span class="math-empty">${inline ? 'Σ 公式' : 'Σ 点击输入 LaTeX 公式'}</span>`;
+  }
+  const checked = evaluateLatexPreview(latex, !inline);
+  if (checked.valid && checked.html) return checked.html;
+  return katex.renderToString(latex, {
+    displayMode: !inline,
+    throwOnError: false,
+    trust: false,
+    maxExpand: 500,
+    maxSize: 20,
+    strict: 'ignore',
+  });
+}
+
+export const mathNodeView = (name: string, inline: boolean): NodeViewRenderer => ({ node, view, getPos }) => {
+  let current = node;
+  let live = true;
+
+  const dom = document.createElement('span');
+  dom.className = inline ? 'math-inline editor-math' : 'math-block editor-math';
+  dom.contentEditable = 'false';
+
+  const preview = document.createElement('span');
+  preview.className = 'math-live-preview';
+  preview.setAttribute('aria-label', '公式实时预览');
+  preview.title = '点击弹出悬浮框修改公式';
+  dom.append(preview);
+
+  const commitLatex = (nextLatex: string) => {
+    if (view.isDestroyed) return;
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    if (typeof pos === 'number' && nextLatex !== String(current.attrs.latex ?? '')) {
+      view.dispatch(
+        view.state.tr.setNodeMarkup(pos, undefined, {
+          ...current.attrs,
+          latex: nextLatex,
+        })
+      );
+    }
+  };
+
+  const open = () => {
+    if (!live || view.isDestroyed) return;
+    const currentLatex = String(current.attrs.latex ?? '');
+    const currentHtml = currentLatex.trim() ? preview.innerHTML : '';
+    openMathEditorPopover({
+      anchor: dom,
+      inline,
+      initialLatex: currentLatex,
+      initialHtml: currentHtml,
+      onValidChange(validLatex, renderedHtml) {
+        preview.innerHTML = renderedHtml;
+        commitLatex(validLatex);
+      },
+      onFinish(finalValidLatex, restoreEditorFocus) {
+        if (view.isDestroyed) return;
+        const pos = typeof getPos === 'function' ? getPos() : undefined;
+        if (!finalValidLatex.trim()) {
+          if (typeof pos === 'number') {
+            view.dispatch(view.state.tr.delete(pos, pos + current.nodeSize));
+          }
+          if (restoreEditorFocus) view.focus();
+          return;
+        }
+        preview.innerHTML = renderFallbackHtml(finalValidLatex, inline);
+        commitLatex(finalValidLatex);
+        if (restoreEditorFocus) {
+          const nextPos = typeof getPos === 'function' ? getPos() : undefined;
+          if (typeof nextPos === 'number') {
+            const after = Math.min(view.state.doc.content.size, nextPos + current.nodeSize);
+            view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(after))));
+          }
+          view.focus();
+        }
+      },
+      onDelete() {
+        if (view.isDestroyed) return;
+        const pos = typeof getPos === 'function' ? getPos() : undefined;
+        if (typeof pos === 'number') {
+          view.dispatch(view.state.tr.delete(pos, pos + current.nodeSize));
+          view.focus();
+        }
+      },
+    });
+  };
+
+  dom.addEventListener('click', event => {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    open();
+  });
+
+  dom.addEventListener('dblclick', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    open();
+  });
+
+  const initial = String(current.attrs.latex ?? '');
+  preview.innerHTML = renderFallbackHtml(initial, inline);
+  if (!initial.trim()) {
+    queueMicrotask(() => {
+      if (live && dom.isConnected) open();
+    });
+  }
+
+  return {
+    dom,
+    ignoreMutation: mutation => mutation.type !== 'selection',
+    update(next) {
+      if (next.type.name !== name) return false;
+      current = next;
+      if (!dom.hasAttribute('data-math-active')) {
+        preview.innerHTML = renderFallbackHtml(String(next.attrs.latex ?? ''), inline);
+      }
+      return true;
+    },
+    destroy() {
+      live = false;
+    },
+  };
 };

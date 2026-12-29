@@ -1,9 +1,11 @@
-import { lazy,memo,Suspense,type ReactNode } from 'react';
+import { lazy,memo,Suspense,useEffect,useRef,type ReactNode } from 'react';
 import { AlertOctagon,AlertTriangle,Flame,Info,Lightbulb } from 'lucide-react';
 import { ImageAsset,VideoAsset } from './Media';
 import type { RichNode } from '../domain/types';
 import {orderedListNumbers,orderedStart} from '../domain/list-numbers';
 import {CALLOUT_META,normalizeCalloutKind,type CalloutKind} from './TyporaExtensions';
+import {normalizeCommentColor} from '../domain/comment';
+import {installFlatTableAutoScaler} from './flat-table';
 
 const TypesetFormula=lazy(()=>import('./Formula'));
 const CodeBlock=lazy(()=>import('./CodeBlock'));
@@ -25,12 +27,41 @@ export function toggleBodyTaskAtPath(body: RichNode, path: number[], checked: bo
     cursor.attrs = { ...(cursor.attrs ?? {}), checked };
   }
 }
-function render(node: RichNode,key: string,path: number[],numbers:Record<string,string>,onToggleTask?:(path:number[],checked:boolean)=>void): ReactNode {
-  const children=node.content?.map((x,i)=>render(x,key+'.'+i,[...path,i],numbers,onToggleTask));
+export function toggleBodyTableFlatAtPath(body: RichNode, path: number[], flat: boolean): void {
+  let cursor: RichNode | undefined = body;
+  for (const idx of path) cursor = cursor?.content?.[idx];
+  if (cursor && cursor.type === 'table') {
+    cursor.attrs = { ...(cursor.attrs ?? {}), flat };
+  }
+}
+function RichTable({flat,children,onToggle}:{flat:boolean;children:ReactNode;onToggle?:()=>void}) {
+  const wrapperRef=useRef<HTMLDivElement>(null),stageRef=useRef<HTMLDivElement>(null),tableRef=useRef<HTMLTableElement>(null);
+  useEffect(()=>{
+    if(!wrapperRef.current||!stageRef.current||!tableRef.current)return;
+    return installFlatTableAutoScaler(wrapperRef.current,stageRef.current,tableRef.current,()=>flat);
+  },[flat,children]);
+  return <div className="table-shell" data-flat={String(flat)}>
+    {onToggle&&<div className="table-floating-tools nodrag" onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}>
+      <button type="button" className={`table-flat-toggle ${flat?'is-active':''}`} aria-pressed={flat}
+        title={flat?'当前：单栏一行紧凑展示（超宽自动等比微缩）· 点击恢复常规换行':'点击开启扁平化：每栏一行写完（保留手动换行）并自动适配一屏宽度'}
+        onClick={e=>{e.preventDefault();e.stopPropagation();onToggle();}}>
+        {flat?'✓ 已扁平化':'⇄ 扁平化'}
+      </button>
+    </div>}
+    <div ref={wrapperRef} className="tableWrapper nodrag nowheel">
+      <div ref={stageRef} className="table-scale-stage">
+        <table ref={tableRef} data-flat={flat?'true':undefined}><tbody>{children}</tbody></table>
+      </div>
+    </div>
+  </div>;
+}
+function render(node: RichNode,key: string,path: number[],numbers:Record<string,string>,onToggleTask?:(path:number[],checked:boolean)=>void,onToggleTableFlat?:(path:number[],flat:boolean)=>void): ReactNode {
+  const children=node.content?.map((x,i)=>render(x,key+'.'+i,[...path,i],numbers,onToggleTask,onToggleTableFlat));
   switch(node.type) {
     case 'doc':return <div key={key} className="rich-doc">{children}</div>;
     case 'text': {
       let text:ReactNode=node.text??'';
+      let commentMark:{id:string;text:string;color:string}|null=null;
       for(const mark of node.marks??[]) {
         if(mark.type==='bold')text=<strong>{text}</strong>;
         if(mark.type==='italic')text=<em>{text}</em>;
@@ -41,8 +72,19 @@ function render(node: RichNode,key: string,path: number[],numbers:Record<string,
         if(mark.type==='superscript')text=<sup>{text}</sup>;
         if(mark.type==='code')text=<code>{text}</code>;
         if(mark.type==='link') {const href=safeLink(String(mark.attrs?.href??''));text=href?<a href={href} onClick={event=>{event.preventDefault();void import('@tauri-apps/plugin-opener').then(m=>m.openUrl(href));}}>{text}</a>:text;}
+        if(mark.type==='comment') {
+          const note=String(mark.attrs?.text??'');
+          if(note.trim()){
+            const color=normalizeCommentColor(mark.attrs?.color,note);
+            const id=String(mark.attrs?.id||`legacy_${color}_${note.slice(0,24)}`);
+            commentMark={id,text:note,color};
+          }
+        }
       }
-      return <span key={key}>{text}</span>;
+      if(commentMark){
+        return <span key={key} data-rich-path={path.join('.')} className={`rich-comment comment-color-${commentMark.color}`} data-comment-id={commentMark.id} data-comment-color={commentMark.color} data-comment-text={commentMark.text}>{text}</span>;
+      }
+      return <span key={key} data-rich-path={path.join('.')}>{text}</span>;
     }
     case 'paragraph':return <p key={key}>{children??<br/>}</p>;
     case 'heading':{const Tag=(`h${Math.max(1,Math.min(6,Number(node.attrs?.level??1)))}`) as 'h1'|'h2'|'h3'|'h4'|'h5'|'h6';return <Tag key={key}>{children}</Tag>;}
@@ -76,7 +118,7 @@ function render(node: RichNode,key: string,path: number[],numbers:Record<string,
     }
     case 'blockquote':return <blockquote key={key}>{children}</blockquote>;
     case 'codeBlock':{const code=node.content?.map(n=>n.text??'').join('')??'';return <Suspense key={key} fallback={<pre data-content-loading="true"><code>{code}</code></pre>}><CodeBlock code={code} language={typeof node.attrs?.language==='string'?node.attrs.language:undefined}/></Suspense>;}
-    case 'table':return <div key={key} className="tableWrapper nodrag nowheel"><table><tbody>{children}</tbody></table></div>;
+    case 'table':{const flat=Boolean(node.attrs?.flat);return <RichTable key={key} flat={flat} onToggle={onToggleTableFlat?()=>onToggleTableFlat(path,!flat):undefined}>{children}</RichTable>;}
     case 'tableRow':return <tr key={key}>{children}</tr>;
     case 'tableCell':case 'tableHeader':{const Tag=node.type==='tableHeader'?'th':'td';const align=node.attrs?.align;return <Tag key={key} colSpan={Number(node.attrs?.colspan??1)} rowSpan={Number(node.attrs?.rowspan??1)} style={{textAlign:['left','center','right'].includes(String(align))?align as 'left'|'center'|'right':undefined}}>{children}</Tag>;}
     case 'hardBreak':return <br key={key}/>;
@@ -89,4 +131,4 @@ function render(node: RichNode,key: string,path: number[],numbers:Record<string,
     default:return <span key={key}>{children}</span>;
   }
 }
-export const RichContent=memo(function RichContent({body,onToggleTask}:{body:RichNode;onToggleTask?:(path:number[],checked:boolean)=>void}) {return <>{render(body,'root',[],orderedListNumbers(body),onToggleTask)}</>;});
+export const RichContent=memo(function RichContent({body,onToggleTask,onToggleTableFlat}:{body:RichNode;onToggleTask?:(path:number[],checked:boolean)=>void;onToggleTableFlat?:(path:number[],flat:boolean)=>void}) {return <>{render(body,'root',[],orderedListNumbers(body),onToggleTask,onToggleTableFlat)}</>;});

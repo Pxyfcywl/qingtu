@@ -19,8 +19,8 @@ export function attachWidget(container: HTMLElement, initialSource: string) {
     if (disposed || !event.data || typeof event.data !== 'object') return;
     const msg = event.data as { type?: string; id?: string; height?: number };
     if (msg.type === 'qingtu-widget-resize' && msg.id === activeId && typeof msg.height === 'number' && Number.isFinite(msg.height)) {
-      const clamped = Math.max(72, Math.min(3600, Math.ceil(msg.height)));
-      if (iframe && Math.abs(clamped - currentHeight) >= 2) {
+      const clamped = Math.max(48, Math.min(3600, Math.ceil(msg.height)));
+      if (iframe && Math.abs(clamped - currentHeight) >= 1) {
         currentHeight = clamped;
         iframe.style.height = `${clamped}px`;
       }
@@ -45,6 +45,7 @@ export function attachWidget(container: HTMLElement, initialSource: string) {
         const frame = document.createElement('iframe');
         frame.className = 'widget-iframe';
         frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('scrolling', 'no');
         frame.setAttribute('referrerpolicy', 'no-referrer');
         frame.setAttribute('title', '交互式 HTML 组件');
         frame.style.height = `${currentHeight}px`;

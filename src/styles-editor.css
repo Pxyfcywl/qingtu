@@ -1,5 +1,41 @@
-.editor-math.is-math-editing{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:stretch;white-space:normal;width:100%;box-sizing:border-box;outline:1px solid #9ecabb;text-align:left}
-.math-source{display:flex;flex-direction:column;gap:7px;min-width:0;font-family:inherit;font-size:11px;color:#607d79}.math-source[hidden]{display:none}.math-source label{display:block}.math-source textarea{display:block;box-sizing:border-box;width:100%;min-height:84px;resize:vertical;border:1px solid #d5e5df;border-radius:5px;padding:7px;color:#34465b;background:#fff;font-family:Consolas,monospace;font-size:12px;line-height:1.5}.math-source button{align-self:flex-start;border:1px solid #bcd9cd;background:#fff;border-radius:5px;padding:4px 10px;font-size:11px;color:#298b7c}.math-live-preview{display:inline-block;min-width:0;max-width:100%;overflow-x:auto;vertical-align:middle;cursor:text}.is-math-editing .math-live-preview{align-content:center;text-align:center}.math-empty{font-family:inherit;font-size:11px;color:#91a8a2}
+.editor-math{transition:box-shadow .14s ease,background-color .14s ease}.editor-math:hover{background:#eaf5f1}.editor-math[data-math-active="true"]{background:#e3f3ed;box-shadow:0 0 0 2px #178e87,0 0 0 5px #178e871f;border-radius:5px}
+.math-live-preview{display:inline-block;min-width:0;max-width:100%;overflow:visible;vertical-align:middle;cursor:pointer}.math-block .math-live-preview{display:block;width:100%;overflow:visible}.math-live-preview::-webkit-scrollbar{display:none}.math-empty{font-family:inherit;font-size:11.5px;color:#7d9d96;padding:0 3px}
+.math-popover{position:fixed;z-index:238;width:min(684px,calc(100vw - 24px));background:#fcfefd;border:1.5px solid #9fd4c7;border-top:3px solid #178e87;border-radius:13px;box-shadow:0 14px 38px rgba(24,54,66,.18),0 2px 8px rgba(24,54,66,.07);padding:10px 13px 11px;color:#2c3e50;animation:math-pop-in .12s cubic-bezier(.2,.85,.3,1)}
+@keyframes math-pop-in{from{opacity:0;transform:translateY(4px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.math-popover-arrow{position:absolute;left:var(--math-arrow-left,48px);width:10px;height:10px;background:#fcfefd;transform:translateX(-50%) rotate(45deg);pointer-events:none}
+.math-popover.is-above .math-popover-arrow{bottom:-6px;border-right:1.5px solid #9fd4c7;border-bottom:1.5px solid #9fd4c7}
+.math-popover.is-below .math-popover-arrow{top:-7px;background:#178e87}
+.math-popover-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.math-popover-title-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.math-popover-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#187c73;background:#eaf6f2;padding:2px 9px;border-radius:999px}
+.math-popover-badge strong{font-family:Georgia,serif;font-size:13px}
+.math-popover-autofix{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;color:#157f73;background:#e4f7ef;border:1px solid #ace3cd;padding:1.5px 8px;border-radius:999px}
+.math-popover-actions{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+.math-popover-icon{width:24px;height:24px;padding:0;border-radius:6px;display:grid;place-items:center;color:#6a7f91;background:transparent}
+.math-popover-icon:hover{background:rgba(52,70,91,.08);color:#2e4254}
+.math-popover-icon.is-danger:hover{background:#fee2e2;color:#dc2626}
+.math-popover-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:11px;align-items:stretch}
+.math-popover-input-pane{display:flex;flex-direction:column;min-width:0}
+.math-popover textarea{display:block;box-sizing:border-box;width:100%;min-height:92px;max-height:280px;overflow-y:auto;resize:vertical;border:1px solid #c5ded8;border-radius:9px;padding:9px 11px;color:#243748;background:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;outline:none}
+.math-popover textarea:focus{border-color:#178e87;box-shadow:0 0 0 2.5px #178e8722}
+.math-popover-preview-pane{display:flex;flex-direction:column;min-width:0;border:1px solid #d5e8e3;border-radius:9px;background:#f5faf8;overflow:hidden;transition:border-color .15s ease,background-color .15s ease}
+.math-popover-preview-pane.is-frozen{border-color:#ebd296;background:#fffcf4}
+.math-popover-preview-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 10px;border-bottom:1px solid #e3efec;font-size:11px;color:#63807c;background:rgba(255,255,255,.55)}
+.math-popover-preview-pane.is-frozen .math-popover-preview-bar{border-bottom-color:#f3e3ba}
+.math-popover-preview-bar>span{font-weight:600;flex-shrink:0}
+.math-popover-preview-bar>small{color:#1b8a7d;font-size:10.5px;font-weight:500}
+.math-popover-preview-bar>em{font-style:normal;display:inline-flex;align-items:center;gap:4px;color:#b57308;font-size:10.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.math-popover-preview-bar>em.is-shaking{animation:math-hint-shake .28s ease}
+@keyframes math-hint-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.math-popover-preview-stage{flex:1;display:flex;align-items:center;justify-content:center;padding:12px 14px;min-height:66px;max-height:252px;overflow:auto;scrollbar-width:thin;color:#315c60}
+.math-popover-preview-render{max-width:100%;font-size:16px;text-align:center}
+.math-popover-preview-render .katex-display{margin:0}
+.math-popover-preview-placeholder{font-size:11.5px;color:#8fa6a1}
+.math-popover-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.math-popover-footer>span{font-size:10.5px;color:#8597a3}
+.math-popover-done{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 12px;border-radius:6px;background:#178e87;color:#fff;font-size:12px;font-weight:500;flex-shrink:0}
+.math-popover-done:hover{background:#137a74}
+@media (max-width:560px){.math-popover-grid{grid-template-columns:1fr}}
 .editor-content .editor-video{position:relative;margin:8px 0;padding:0;border-radius:8px;overflow:hidden;background:#203143;user-select:none}
 .editor-content .editor-video video{width:100%;height:auto;max-height:none;display:block;border-radius:8px}
 .editor-content .editor-video:not([data-expanded="true"]) video{pointer-events:none}
@@ -13,4 +49,3 @@
 .editor-content .editor-video.ProseMirror-selectednode{outline:2.5px solid #178e87;outline-offset:3px;box-shadow:0 0 0 5px #178e871f}
 .editor-content .editor-video.ProseMirror-selectednode:not([data-expanded="true"])::after{content:"已选中 · 按 Delete 删除 · 双击播放";position:absolute;top:8px;right:8px;padding:3px 9px;border-radius:6px;background:#142834d9;color:#eef8f6;font-size:11px;line-height:1.4;pointer-events:none;box-shadow:0 2px 8px #0000002e}
 .editor-video-error{display:block;padding:10px;font-size:12px;color:#f3c6c0}.editor-video-error[hidden]{display:none}
-@container (width < 300px){.editor-math.is-math-editing{grid-template-columns:1fr}}

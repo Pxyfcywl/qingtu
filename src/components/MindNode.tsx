@@ -4,7 +4,7 @@ import { ChevronDown,ChevronUp,GraduationCap,BookOpen,Triangle,Plus,Image as Ima
 import type { MindNode as Item } from '../domain/types';
 import { editDocument,getState,patchState,useAppValue,showError } from '../state';
 import { registerDraft,commitDrafts,recordBodyEditPoint,openMarkdownCard,openPdfNode } from '../editing';
-import { RichContent,toggleBodyTaskAtPath } from './RichContent';
+import { RichContent,toggleBodyTaskAtPath,toggleBodyTableFlatAtPath } from './RichContent';
 import { EmptyImage,ImageAsset,PdfAsset,VideoAsset,openImagePreview } from './Media';
 import { cleanAssetTitle } from '../media-import';
 import {beginChildConnection} from './ParentConnector';
@@ -63,7 +63,7 @@ export const MindNode=memo(function MindNode({data,selected}:NodeProps<FlowNode>
     {item.kind==='card'&&<>
       <header className="card-header drag-handle">{label}<button className="card-fullpage-button nodrag" title="全页编辑卡片" aria-label="全页编辑卡片" onClick={event=>{event.stopPropagation();try{openMarkdownCard(item.id);}catch(error){showError(error);}}}><Maximize size={15}/></button><button className="body-toggle nodrag" onClick={event=>{event.stopPropagation();toggleBody();}} aria-label={item.contentCollapsed?'展开正文':'收起正文'} aria-expanded={!item.contentCollapsed} title="仅展开或收起卡片正文">{item.contentCollapsed?<ChevronDown size={19}/>:<ChevronUp size={19}/>}</button></header>
       {!item.contentCollapsed&&<div ref={bodyRef} className="card-body nodrag nowheel nopan" style={editing?{minHeight:`min(${editingHeight}px,clamp(220px,60vh,560px))`}:undefined} onScroll={event=>{if(!exporting)bodyScroll.current=event.currentTarget.scrollTop;}} onDoubleClick={event=>{event.stopPropagation();if(!editing)beginBodyEditing({x:event.clientX,y:event.clientY});}}>
-        {editing?<Suspense fallback={<div className="editor-loading" style={{minHeight:loadingHeight}}>正在打开编辑器…</div>}><BodyEditor id={item.id} body={item.body} scrollTop={editingScroll}/></Suspense>:<RichContent body={item.body} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[item.id])toggleBodyTaskAtPath(doc.nodes[item.id].body,path,checked);})}/>}
+        {editing?<Suspense fallback={<div className="editor-loading" style={{minHeight:loadingHeight}}>正在打开编辑器…</div>}><BodyEditor id={item.id} body={item.body} scrollTop={editingScroll}/></Suspense>:<RichContent body={item.body} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[item.id])toggleBodyTaskAtPath(doc.nodes[item.id].body,path,checked);})} onToggleTableFlat={(path,flat)=>editDocument(doc=>{if(doc.nodes[item.id])toggleBodyTableFlatAtPath(doc.nodes[item.id].body,path,flat);})}/>}
         {!editing&&<footer className="card-insert-tools"><button title="编辑正文" aria-label="编辑卡片正文" onClick={event=>{event.stopPropagation();beginBodyEditing();}}><ImageIcon size={17}/><Film size={17}/><Sigma size={18}/><List size={18}/><span>双击编辑</span></button></footer>}
       </div>}
     </>}

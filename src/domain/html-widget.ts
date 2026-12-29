@@ -64,6 +64,11 @@ const GEMINI_COMPAT_STYLE = `<style data-qingtu-widget-base>
 html[data-qingtu-inline="true"], html[data-qingtu-inline="true"] body {
   min-height: 0 !important;
   height: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior: none;
+}
+html[data-qingtu-inline="true"] body {
+  display: flow-root !important;
 }
 </style>`;
 
@@ -87,19 +92,20 @@ function buildBridgeScript(instanceId: string, fullscreen: boolean): string {
     if (!body || !docEl) return;
     var style = getComputedStyle(body);
     var margin = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
-    var rectH = body.getBoundingClientRect().height + margin;
+    var bRect = body.getBoundingClientRect();
+    var rectH = bRect.height + margin;
     var childMax = 0;
     for (var i = 0; i < body.children.length; i++) {
       var el = body.children[i];
       if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
       var r = el.getBoundingClientRect();
-      var bRect = body.getBoundingClientRect();
-      var bottom = (r.bottom - bRect.top) + (parseFloat(style.paddingBottom) || 0) + margin;
+      var elMb = parseFloat(getComputedStyle(el).marginBottom) || 0;
+      var bottom = (r.bottom - bRect.top) + elMb + (parseFloat(style.paddingBottom) || 0) + margin;
       if (bottom > childMax) childMax = bottom;
     }
-    var h = Math.ceil(Math.max(rectH, childMax, body.offsetHeight + margin, 64));
+    var h = Math.ceil(Math.max(rectH, childMax, body.offsetHeight + margin, 48));
     if (h > 3600) h = 3600;
-    if (Math.abs(h - lastHeight) >= 2) {
+    if (Math.abs(h - lastHeight) >= 1) {
       lastHeight = h;
       parent.postMessage({ type: 'qingtu-widget-resize', id: WIDGET_ID, height: h }, '*');
     }
