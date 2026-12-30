@@ -45,6 +45,11 @@ import {
   getPresentationPageSession,
   setPresentationPageSession,
 } from '../domain/workspace-session';
+import {
+  createPresentationFullscreenController,
+  type PresentationFullscreenController,
+} from '../domain/presentation-fullscreen';
+import { desktop, getWindowFullscreen, setWindowFullscreen } from '../bridge';
 import { presentationMeasurer } from './presentation-measure';
 import { fitPresentationWideElements } from './presentation-fit';
 import { PresentationBodyView, RichSlideTitle } from './PresentationBodyView';
@@ -597,7 +602,9 @@ export default function MarkdownPresentation({
   const [outline, setOutline] = useState(() => window.innerWidth >= 1100);
   const [scale, setScale] = useState(0.7);
   const [controls, setControls] = useState(true);
-  const [fullscreen, setFullscreen] = useState(() => !!document.fullscreenElement);
+  const [fullscreen, setFullscreen] = useState(
+    () => !desktop && typeof document !== 'undefined' && !!document.fullscreenElement
+  );
 
   const [focusMode, setFocusMode] = useState(false);
   const [focusStep, setFocusStep] = useState(0);
@@ -612,7 +619,9 @@ export default function MarkdownPresentation({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(true);
 
-  const ownsFullscreen = useRef(false);
+  const outlineRef = useRef(outline);
+  outlineRef.current = outline;
+  const fullscreenController = useRef<PresentationFullscreenController | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const updateTheme = useCallback((next: PresentationTheme) => {
@@ -714,20 +723,44 @@ export default function MarkdownPresentation({
     const target = dialog.current!;
     const previous = document.activeElement as HTMLElement | null;
     target.showModal();
+
+    const controller = createPresentationFullscreenController({
+      isDesktop: desktop,
+      getFullscreen: getWindowFullscreen,
+      setFullscreen: setWindowFullscreen,
+      onStateChange: setFullscreen,
+      onOutlineChange: setOutline,
+    });
+    fullscreenController.current = controller;
+    void controller.syncInitial().catch(() => {});
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
     const resize = () => {
       if (innerWidth < 1100) setOutline(false);
+      if (desktop) {
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          void controller.syncFromExternal().catch(() => {});
+        }, 140);
+      }
     };
     window.addEventListener('resize', resize);
-    const fullscreenChange = () => setFullscreen(!!document.fullscreenElement);
+
+    const fullscreenChange = () => {
+      if (!desktop) {
+        void controller.syncFromExternal().catch(() => {});
+      }
+    };
     document.addEventListener('fullscreenchange', fullscreenChange);
+
     return () => {
       prunePresentationCache();
       window.removeEventListener('resize', resize);
       document.removeEventListener('fullscreenchange', fullscreenChange);
+      if (resizeTimer) clearTimeout(resizeTimer);
       if (hideTimer.current) clearTimeout(hideTimer.current);
-      if (ownsFullscreen.current && document.fullscreenElement) {
-        void document.exitFullscreen().catch(() => {});
-      }
+      controller.dispose();
+      fullscreenController.current = null;
       target.close();
       previous?.focus();
     };
@@ -834,18 +867,20 @@ export default function MarkdownPresentation({
   useLayoutEffect(() => {
     const target = stage.current;
     if (!target) return;
+    const padX = fullscreen ? 24 : 40;
+    const padY = fullscreen ? 48 : 64;
     const resize = () =>
       setScale(
         Math.max(
           0.1,
-          Math.min((target.clientWidth - 40) / dims.width, (target.clientHeight - 64) / dims.height)
+          Math.min((target.clientWidth - padX) / dims.width, (target.clientHeight - padY) / dims.height)
         )
       );
     const observer = new ResizeObserver(resize);
     observer.observe(target);
     resize();
     return () => observer.disconnect();
-  }, [outline, notesOpen, pages.length, dims.width, dims.height]);
+  }, [outline, notesOpen, fullscreen, pages.length, dims.width, dims.height]);
 
   // Proportionally scale wide display/inline math formulas, wide tables, and
   // moderately tall single-block content so nothing clips or requires horizontal dragging
@@ -927,19 +962,14 @@ export default function MarkdownPresentation({
     return clearClasses;
   }, [focusMode, focusStep, page]);
 
-  const toggleFullscreen = async () => {
+  const toggleFullscreen = useCallback(async () => {
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        ownsFullscreen.current = false;
-      } else {
-        await document.documentElement.requestFullscreen();
-        ownsFullscreen.current = true;
-      }
+      setError('');
+      await fullscreenController.current?.toggle(outlineRef.current);
     } catch {
       setError('当前窗口无法进入系统全屏，可继续在演示窗口播放');
     }
-  };
+  }, []);
 
   const jumpToRoadmapItem = (item: PresentationRoadmapItem) => {
     const idx = pages.findIndex(
@@ -994,12 +1024,18 @@ export default function MarkdownPresentation({
       className="markdown-presentation"
       data-theme={theme}
       data-aspect={aspect}
+      data-fullscreen={fullscreen ? 'true' : undefined}
       data-laser={laserMode ? 'true' : undefined}
       aria-label="Markdown 演示"
       onCancel={event => {
         event.preventDefault();
+        if (event.target !== event.currentTarget) return;
         if (overviewOpen) {
           setOverviewOpen(false);
+          return;
+        }
+        if (desktop && fullscreen && fullscreenController.current?.isOwnedFullscreen()) {
+          void fullscreenController.current.handleEscape(outlineRef.current);
           return;
         }
         onClose();
@@ -1062,6 +1098,17 @@ export default function MarkdownPresentation({
         } else if (key === 't' || key === 'T') {
           event.preventDefault();
           cycleTheme();
+        } else if (key === 'F11') {
+          event.preventDefault();
+          void toggleFullscreen();
+        } else if (
+          key === 'Escape' &&
+          desktop &&
+          fullscreen &&
+          fullscreenController.current?.isOwnedFullscreen()
+        ) {
+          event.preventDefault();
+          void fullscreenController.current.handleEscape(outlineRef.current);
         }
       }}
     >

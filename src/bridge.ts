@@ -236,6 +236,31 @@ export async function pasteSystemClipboardImage(): Promise<Asset | null> {
   }
   return null;
 }
+export async function getWindowFullscreen(): Promise<boolean> {
+  if (desktop) {
+    return await invoke<boolean>('get_window_fullscreen');
+  }
+  return typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+}
+export async function setWindowFullscreen(fullscreen: boolean): Promise<boolean> {
+  if (desktop) {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+    }
+    return await invoke<boolean>('set_window_fullscreen', { fullscreen });
+  }
+  if (typeof document === 'undefined') return false;
+  if (fullscreen) {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    }
+    return true;
+  }
+  if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  }
+  return false;
+}
 export function assetUrl(id: string,thumbnail = false): Promise<string> {
   if (id.startsWith('builtin:')) return Promise.resolve('/demo/'+id.slice(8)+(id==='builtin:lesson'?'.mp4':'.png'));
   if(!desktop&&import.meta.env.DEV&&thumbnail&&preview.posters?.[id])return Promise.resolve(preview.posters[id]);

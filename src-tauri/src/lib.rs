@@ -415,6 +415,20 @@ fn ready(app:tauri::AppHandle)->Result<Value> {
     app.emit("qingtu-ready",()).map_err(err)?;
     Ok(json!({"ok":true}))
 }
+#[tauri::command]
+fn get_window_fullscreen(app:tauri::AppHandle)->Result<bool> {
+    let window=app.get_webview_window("main").ok_or("主窗口未就绪")?;
+    window.is_fullscreen().map_err(err)
+}
+#[tauri::command]
+fn set_window_fullscreen(app:tauri::AppHandle,fullscreen:bool)->Result<bool> {
+    let window=app.get_webview_window("main").ok_or("主窗口未就绪")?;
+    let current=window.is_fullscreen().map_err(err)?;
+    if current!=fullscreen {
+        window.set_fullscreen(fullscreen).map_err(err)?;
+    }
+    Ok(fullscreen)
+}
 #[cfg(target_os="macos")]
 fn build_macos_menu<R:tauri::Runtime>(app_handle:&tauri::AppHandle<R>)->tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{AboutMetadata,Menu,MenuItem,PredefinedMenuItem,Submenu,HELP_SUBMENU_ID,WINDOW_SUBMENU_ID};
@@ -540,7 +554,7 @@ pub fn run() {
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text,copy_image_to_clipboard,paste_system_clipboard_image])
+        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,get_window_fullscreen,set_window_fullscreen,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text,copy_image_to_clipboard,paste_system_clipboard_image])
         .build(tauri::generate_context!())
         .expect("无法启动轻图")
         .run(|app,event| {

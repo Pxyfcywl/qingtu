@@ -167,6 +167,9 @@
 .markdown-presentation[data-laser='true'] .presentation-stage {
   cursor: crosshair;
 }
+.markdown-presentation[data-fullscreen='true'] .presentation-stage {
+  padding: 8px 12px 42px;
+}
 
 .presentation-shell {
   height: 100%;

@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.36 · 幻灯片演示原生系统全屏修复（彻底消除 macOS WebKit `Click to Exit Full Screen` 灰屏）
+
+2026-12-30，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **桌面端原生窗口全屏替代 WebKit DOM 元素全屏**：新增 Rust 端 `get_window_fullscreen` / `set_window_fullscreen` 命令（`src-tauri/src/lib.rs`、`src-tauri/capabilities/default.json`）、前端桥接（`src/bridge.ts`）与全屏状态协调器（`src/domain/presentation-fullscreen.ts`）；桌面应用内幻灯片演示点击「全屏 / 退出全屏」（或按 `F11`）改为直接调用系统主窗口原生全屏（macOS `NSWindow.toggleFullScreen:`），彻底根治 `WKWebView` 下对顶层 `<dialog>` 调用 `document.documentElement.requestFullscreen()` 导致整个窗口变成 `Click to Exit Full Screen` 灰屏无法展示的问题（浏览器开发预览继续保持标准 HTML5 Fullscreen 回退）。
+- **macOS 空间切换动画防抖对账、目录自动收起恢复与 `Esc` 逐级退出**：进入演示全屏时自动收起左侧「演示目录」并压缩舞台留白以最大化投影画面，退出全屏时自动还原进入前的目录开合状态；内置 macOS 全屏动画过渡保护期与动画结束自动对账，同时监听系统绿色全屏按钮 / `Ctrl+Cmd+F` 外部全屏切换；在演示发起的全屏状态下按 `Esc` 先退出全屏保留当前幻灯片，再次按 `Esc` 退出演示，直接点击「退出演示」则在卸载时自动恢复常规窗口（若进入演示前窗口本就处于系统全屏则原样保留）。
+
+138 项前端单元测试（28 个测试套件）与 32 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.35 · 多文档跨标签精准位置记忆（PDF 页内段落锚点还原 · Markdown 三视图滚动与选区保持）
 
 2026-12-30，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

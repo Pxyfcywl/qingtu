@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.35](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.35) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.36](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.36) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,17 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.35 · 多文档跨标签精准位置记忆与现代幻灯片演示 2.0（PDF 页码与页内段落零偏差还原 · Markdown 三视图滚动与光标保持 · 二维 Bento/双栏智能母版与长公式等比微缩）（2026-12-30）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.36 · 幻灯片演示原生系统全屏修复与跨标签精准位置记忆（彻底解决 macOS 全屏灰屏 `Click to Exit Full Screen` · PDF 页内段落零偏差还原 · 二维 Bento 智能母版）（2026-12-30）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.36：幻灯片演示原生窗口全屏修复（彻底消除 macOS `Click to Exit Full Screen` 灰屏）
+
+针对 macOS 桌面端在幻灯片演示模式点击「全屏」时，WebKit `WKWebView` 拦截 DOM `Element.requestFullscreen()` 后无法弹出独立投影窗口、而是把整个应用画面替换成灰底 **`Click to Exit Full Screen`** 占位页导致无法展示的问题，本版重构为原生系统窗口全屏管线：
+
+- **Tauri 原生系统窗口全屏直连**：新增 `get_window_fullscreen` / `set_window_fullscreen` 桌面桥接与 `presentation-fullscreen` 状态协调器，桌面端点击「全屏 / 退出全屏」（或按 `F11`）直接驱动系统主窗口进入原生全屏空间（与 macOS 左上角绿色全屏按钮同源），100% 保留 Retina 高分幻灯片画布、激光笔、聚焦揭示与局部放大弹窗，彻底告别 WebKit 灰屏占位；Web 预览与自动化测试环境自动回退标准 HTML5 Fullscreen API。
+- **沉浸式大屏目录自动收起恢复与 macOS 空间切换防闪烁**：进入全屏时自动收起左侧「演示目录」把 100% 屏幕让给幻灯片，退出全屏时自动恢复原有目录显隐状态；针对 macOS `NSWindow` 全屏切换约 `0.5s` 的动画过渡窗口做防抖锁定与动画后状态对账，并与系统左上角绿色按钮 / `Ctrl+Cmd+F` 双向实时同步。
+- **符合直觉的 `Esc` 逐级退出与安全兜底**：由演示模式发起全屏时，按第 1 次 `Esc` 先平滑退出全屏回到窗口化演示，再按 `Esc` 退出演示（直接点击「退出演示」则一步退出演示并恢复普通窗口；若打开演示前应用本就处于系统全屏，退出演示时保留用户原有的系统全屏状态）。
+
+[v0.1.36 安装与修复说明](docs/release/0.1.36-install.md)
 
 ## v0.1.35：多文章 / PDF 跨标签切换精准位置保持（翻到第 75 页切走再切回原位）
 
