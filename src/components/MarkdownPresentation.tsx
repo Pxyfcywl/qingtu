@@ -41,6 +41,10 @@ import {
   type SlideAspect,
 } from '../domain/presentation';
 import { COMMENT_COLOR_META } from '../domain/comment';
+import {
+  getPresentationPageSession,
+  setPresentationPageSession,
+} from '../domain/workspace-session';
 import { presentationMeasurer } from './presentation-measure';
 import { fitPresentationWideElements } from './presentation-fit';
 import { PresentationBodyView, RichSlideTitle } from './PresentationBodyView';
@@ -572,11 +576,22 @@ export default function MarkdownPresentation({
     [scope, aspect, branchNodeId, activeTitle, body, doc]
   );
 
+  const presSessionKey = useMemo(
+    () =>
+      `${doc?.id ?? 'single'}:${scope}:${
+        scope === 'document' ? (doc?.rootId ?? 'root') : (branchNodeId ?? title)
+      }`,
+    [doc?.id, doc?.rootId, scope, branchNodeId, title]
+  );
+
   const [pages, setPages] = useState<PresentationPage[]>(
     () => getCachedPresentationPages(cacheKey) ?? []
   );
   const [paginating, setPaginating] = useState(() => pages.length === 0);
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState(() => {
+    const savedIdx = getPresentationPageSession(presSessionKey);
+    return pages.length > 0 ? Math.min(savedIdx, pages.length - 1) : savedIdx;
+  });
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [outline, setOutline] = useState(() => window.innerWidth >= 1100);
@@ -718,14 +733,21 @@ export default function MarkdownPresentation({
     };
   }, []);
 
+  useEffect(() => {
+    if (pages.length > 0 && current >= 0 && current < pages.length) {
+      setPresentationPageSession(presSessionKey, current);
+    }
+  }, [presSessionKey, current, pages.length]);
+
   // Fast cached pagination (theme-independent — switching themes never re-paginates!)
   useEffect(() => {
     setError('');
+    const savedIdx = getPresentationPageSession(presSessionKey);
     const cached = getCachedPresentationPages(cacheKey);
     if (cached) {
       setPages(cached);
       setPaginating(false);
-      setCurrent(prev => (prev < cached.length ? prev : 0));
+      setCurrent(cached.length > 0 ? Math.min(savedIdx, cached.length - 1) : 0);
       setFocusStep(0);
       return;
     }
@@ -754,7 +776,7 @@ export default function MarkdownPresentation({
         setCachedPresentationPages(cacheKey, value);
         setPages(value);
         setPaginating(false);
-        setCurrent(prev => (prev < value.length ? prev : 0));
+        setCurrent(value.length > 0 ? Math.min(savedIdx, value.length - 1) : 0);
         setFocusStep(0);
 
         // Lightweight idle prefetch of the alternate aspect ratio (bounded by 6-entry LRU + 5-min TTL)
@@ -807,7 +829,7 @@ export default function MarkdownPresentation({
       prefetchController?.abort();
       prefetchMeasure?.dispose();
     };
-  }, [cacheKey, sections, aspect, dims.bodyHeight, scope, branchNodeId, activeTitle, body, doc]);
+  }, [cacheKey, presSessionKey, sections, aspect, dims.bodyHeight, scope, branchNodeId, activeTitle, body, doc]);
 
   useLayoutEffect(() => {
     const target = stage.current;

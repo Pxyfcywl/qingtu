@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -18,21 +18,21 @@ import {
 import { assetUrl } from '../bridge';
 import type { MindNode } from '../domain/types';
 import { loadPdfDocument, TextLayer, type PDFDocumentProxy } from './pdf-runtime';
+import {
+  computePdfScrollAnchor,
+  getCachedPdfMeta,
+  getPdfSession,
+  makeNodeSessionKey,
+  resolvePdfTargetScrollTop,
+  savePdfSession,
+  setCachedPdfMeta,
+  type PdfReadingSession,
+} from '../domain/workspace-session';
 import '../styles-pdf.css';
 
 type OutlineItem = { title: string; page: number; level: number };
 type PageMetric = { page: number; width: number; height: number; top: number };
 type SearchMatch = { page: number; itemIndex: number };
-type PdfSession = {
-  page: number;
-  scrollRatio: number;
-  scale: number;
-  fitWidth: boolean;
-  sidebarOpen: boolean;
-  sidebarTab: 'outline' | 'pages';
-};
-
-const pdfSessions = new Map<string, PdfSession>();
 
 function PdfPageCanvas({
   pdfDoc,
@@ -171,18 +171,23 @@ export default function PdfWorkspace({
   onReturn: () => void;
   toolbarContainer: HTMLElement | null;
 }) {
-  const sessionKey = `${documentId}:${node.id}`;
-  const saved = pdfSessions.get(sessionKey);
+  const sessionKey = makeNodeSessionKey(documentId, node.id);
+  const initialSavedRef = useRef<PdfReadingSession | undefined>(getPdfSession(sessionKey));
+  const saved = initialSavedRef.current;
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
-  const [baseSizes, setBaseSizes] = useState<{ width: number; height: number }[]>([]);
-  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [baseSizes, setBaseSizes] = useState<{ width: number; height: number }[]>(
+    () => (node.assetId ? getCachedPdfMeta(node.assetId)?.baseSizes ?? [] : [])
+  );
+  const [outline, setOutline] = useState<OutlineItem[]>(
+    () => (node.assetId ? getCachedPdfMeta(node.assetId)?.outline ?? [] : [])
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [scale, setScale] = useState(saved?.scale ?? 1.25);
   const [fitWidth, setFitWidth] = useState(saved?.fitWidth ?? true);
-  const [stageWidth, setStageWidth] = useState(900);
+  const [stageWidth, setStageWidth] = useState(0);
   const [currentPage, setCurrentPage] = useState(saved?.page ?? 1);
   const [pageInput, setPageInput] = useState(String(saved?.page ?? 1));
   const [sidebarOpen, setSidebarOpen] = useState(saved?.sidebarOpen ?? true);
@@ -195,102 +200,114 @@ export default function PdfWorkspace({
   const [searching, setSearching] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const sidebarListRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const restoredSessionRef = useRef(false);
   const pageTextsRef = useRef<string[] | null>(null);
+  const metricsRef = useRef<PageMetric[]>([]);
 
   useEffect(() => {
     setPageInput(String(currentPage));
-  }, [currentPage]);
+    const activeItem = sidebarListRef.current?.querySelector<HTMLElement>('.is-current');
+    activeItem?.scrollIntoView({ block: 'nearest' });
+  }, [currentPage, sidebarOpen, sidebarTab]);
 
-  // Persist session state across mindmap <-> PDF tab switches
-  const persistSession = useCallback(
-    (patch?: Partial<PdfSession>) => {
-      const stage = stageRef.current;
-      const maxScroll = stage ? Math.max(1, stage.scrollHeight - stage.clientHeight) : 1;
-      const prev = pdfSessions.get(sessionKey);
-      pdfSessions.set(sessionKey, {
-        page: patch?.page ?? currentPage,
-        scrollRatio: patch?.scrollRatio ?? (stage ? stage.scrollTop / maxScroll : prev?.scrollRatio ?? 0),
-        scale: patch?.scale ?? scale,
-        fitWidth: patch?.fitWidth ?? fitWidth,
-        sidebarOpen: patch?.sidebarOpen ?? sidebarOpen,
-        sidebarTab: patch?.sidebarTab ?? sidebarTab,
-      });
-    },
-    [sessionKey, currentPage, scale, fitWidth, sidebarOpen, sidebarTab]
-  );
-
+  // Persist non-scroll UI preferences without ever clobbering saved page / scroll offset
   useEffect(() => {
-    persistSession();
-  }, [scale, fitWidth, sidebarOpen, sidebarTab, persistSession]);
+    savePdfSession(sessionKey, {
+      scale,
+      fitWidth,
+      sidebarOpen,
+      sidebarTab,
+    });
+  }, [sessionKey, scale, fitWidth, sidebarOpen, sidebarTab]);
 
-  // Load PDF document, page dimensions, and outline
+  // Load PDF document, using cached page dimensions & outline when switching back to tab
   useEffect(() => {
     if (!node.assetId) {
       setError('当前节点尚未选择 PDF 文件');
       setLoading(false);
       return;
     }
+    const assetId = node.assetId;
     const controller = new AbortController();
     let loadedDoc: PDFDocumentProxy | null = null;
+    initialSavedRef.current = getPdfSession(sessionKey);
     restoredSessionRef.current = false;
     pageTextsRef.current = null;
     setLoading(true);
     setError('');
     setPdfDoc(null);
-    setBaseSizes([]);
-    setOutline([]);
 
     const load = async () => {
       try {
-        const url = await assetUrl(node.assetId!);
+        const url = await assetUrl(assetId);
         controller.signal.throwIfAborted();
         const doc = await loadPdfDocument(url, controller.signal);
         loadedDoc = doc;
 
-        const sizes: { width: number; height: number }[] = [];
-        for (let i = 1; i <= doc.numPages; i++) {
-          const page = await doc.getPage(i);
-          controller.signal.throwIfAborted();
-          const vp = page.getViewport({ scale: 1 });
-          sizes.push({ width: vp.width, height: vp.height });
-          page.cleanup();
-        }
+        const cachedMeta = getCachedPdfMeta(assetId);
+        let sizes: { width: number; height: number }[];
+        let extractedOutline: OutlineItem[];
 
-        const extractedOutline: OutlineItem[] = [];
-        try {
-          const rawOutline = await doc.getOutline();
-          const resolveDestPage = async (dest: unknown): Promise<number | null> => {
-            const explicit = typeof dest === 'string' ? await doc.getDestination(dest) : Array.isArray(dest) ? dest : null;
-            if (!explicit || !explicit[0]) return null;
-            try {
-              const ref = explicit[0];
-              if (typeof ref === 'number') return ref + 1;
-              const idx = await doc.getPageIndex(ref);
-              return idx + 1;
-            } catch {
-              return null;
-            }
-          };
-          const walk = async (items: NonNullable<typeof rawOutline>, level: number) => {
-            for (const item of items) {
-              const page = await resolveDestPage(item.dest);
-              if (page && page >= 1 && page <= doc.numPages) {
-                extractedOutline.push({ title: item.title?.trim() || `第 ${page} 页`, page, level });
+        if (cachedMeta && cachedMeta.baseSizes.length === doc.numPages) {
+          sizes = cachedMeta.baseSizes;
+          extractedOutline = cachedMeta.outline;
+        } else {
+          sizes = [];
+          for (let i = 1; i <= doc.numPages; i++) {
+            const page = await doc.getPage(i);
+            controller.signal.throwIfAborted();
+            const vp = page.getViewport({ scale: 1 });
+            sizes.push({ width: vp.width, height: vp.height });
+            page.cleanup();
+          }
+
+          extractedOutline = [];
+          try {
+            const rawOutline = await doc.getOutline();
+            const resolveDestPage = async (dest: unknown): Promise<number | null> => {
+              const explicit =
+                typeof dest === 'string'
+                  ? await doc.getDestination(dest)
+                  : Array.isArray(dest)
+                    ? dest
+                    : null;
+              if (!explicit || !explicit[0]) return null;
+              try {
+                const ref = explicit[0];
+                if (typeof ref === 'number') return ref + 1;
+                const idx = await doc.getPageIndex(ref);
+                return idx + 1;
+              } catch {
+                return null;
               }
-              if (item.items?.length) await walk(item.items, Math.min(level + 1, 4));
-            }
-          };
-          if (rawOutline?.length) await walk(rawOutline, 0);
-        } catch {
-          /* Outline is optional in PDFs */
+            };
+            const walk = async (items: NonNullable<typeof rawOutline>, level: number) => {
+              for (const item of items) {
+                const page = await resolveDestPage(item.dest);
+                if (page && page >= 1 && page <= doc.numPages) {
+                  extractedOutline.push({
+                    title: item.title?.trim() || `第 ${page} 页`,
+                    page,
+                    level,
+                  });
+                }
+                if (item.items?.length) await walk(item.items, Math.min(level + 1, 4));
+              }
+            };
+            if (rawOutline?.length) await walk(rawOutline, 0);
+          } catch {
+            /* Outline is optional in PDFs */
+          }
+
+          setCachedPdfMeta(assetId, { baseSizes: sizes, outline: extractedOutline });
         }
 
         controller.signal.throwIfAborted();
         setBaseSizes(sizes);
         setOutline(extractedOutline);
-        if (!pdfSessions.has(sessionKey)) {
+        if (!initialSavedRef.current) {
           setSidebarTab(extractedOutline.length > 0 ? 'outline' : 'pages');
         }
         setPdfDoc(doc);
@@ -310,11 +327,15 @@ export default function PdfWorkspace({
     };
   }, [node.assetId, sessionKey]);
 
-  // Observe stage width for responsive fit-width scaling
-  useEffect(() => {
+  // Measure real stage width synchronously before first paint so metrics match actual viewport
+  useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const measure = () => setStageWidth(Math.max(320, stage.clientWidth));
+    const measure = () => {
+      if (stage.clientWidth > 0) {
+        setStageWidth(Math.max(320, stage.clientWidth));
+      }
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
@@ -327,8 +348,9 @@ export default function PdfWorkspace({
   );
 
   const effectiveScale = useMemo(() => {
+    const activeWidth = stageWidth > 0 ? stageWidth : 900;
     if (!fitWidth) return scale;
-    return Math.max(0.4, Math.min(2.6, (stageWidth - 64) / maxBaseWidth));
+    return Math.max(0.4, Math.min(2.6, (activeWidth - 64) / maxBaseWidth));
   }, [fitWidth, scale, stageWidth, maxBaseWidth]);
 
   const metrics = useMemo<PageMetric[]>(() => {
@@ -342,66 +364,100 @@ export default function PdfWorkspace({
       return item;
     });
   }, [baseSizes, effectiveScale]);
+  metricsRef.current = metrics;
 
   const jumpToPage = useCallback(
     (targetPage: number, smooth = false) => {
       if (!metrics.length || !stageRef.current) return;
       const clamped = Math.max(1, Math.min(metrics.length, Math.floor(targetPage)));
       const metric = metrics[clamped - 1];
+      const stage = stageRef.current;
+      const nextTop = Math.max(0, metric.top - 16);
       setCurrentPage(clamped);
-      stageRef.current.scrollTo({
-        top: Math.max(0, metric.top - 16),
+      stage.scrollTo({
+        top: nextTop,
         behavior: smooth ? 'smooth' : 'auto',
       });
-      persistSession({ page: clamped });
+      const maxScroll = Math.max(1, stage.scrollHeight - stage.clientHeight);
+      savePdfSession(sessionKey, {
+        page: clamped,
+        pageOffsetRatio: 0,
+        scrollRatio: Math.max(0, Math.min(1, nextTop / maxScroll)),
+      });
     },
-    [metrics, persistSession]
+    [metrics, sessionKey]
   );
 
-  // Restore saved scroll position once metrics are ready
-  useEffect(() => {
-    if (restoredSessionRef.current || !pdfDoc || !metrics.length || !stageRef.current) return;
-    restoredSessionRef.current = true;
-    const session = pdfSessions.get(sessionKey);
-    if (!session) return;
-    requestAnimationFrame(() => {
-      const stage = stageRef.current;
-      if (!stage) return;
-      if (session.scrollRatio > 0) {
-        const maxScroll = Math.max(0, stage.scrollHeight - stage.clientHeight);
-        stage.scrollTop = Math.round(session.scrollRatio * maxScroll);
-      } else if (session.page > 1) {
-        jumpToPage(session.page, false);
-      }
-    });
-  }, [pdfDoc, metrics, sessionKey, jumpToPage]);
+  // Restore exact saved page & intra-page scroll offset synchronously before paint
+  // once real stageWidth and metrics are ready — zero flash of Page 1 and zero overwrite!
+  useLayoutEffect(() => {
+    if (
+      restoredSessionRef.current ||
+      loading ||
+      !pdfDoc ||
+      stageWidth <= 0 ||
+      !metrics.length ||
+      !stageRef.current
+    ) {
+      return;
+    }
+    const stage = stageRef.current;
+    const realWidth = Math.max(320, stage.clientWidth);
+    if (stage.clientWidth > 0 && Math.abs(realWidth - stageWidth) > 1) {
+      setStageWidth(realWidth);
+      return;
+    }
 
-  // Track current visible page on scroll
+    const session = initialSavedRef.current;
+    if (session && (session.page > 1 || session.pageOffsetRatio > 0 || session.scrollRatio > 0)) {
+      const clampedPage = Math.max(1, Math.min(metrics.length, Math.floor(session.page)));
+      const targetTop = resolvePdfTargetScrollTop(
+        metrics,
+        session,
+        stage.clientHeight,
+        stage.scrollHeight
+      );
+      stage.scrollTop = targetTop;
+      setCurrentPage(clampedPage);
+    }
+    restoredSessionRef.current = true;
+  }, [loading, pdfDoc, stageWidth, metrics]);
+
+  // Snapshot exact page & scroll offset right before DOM detachment on tab switch
+  useLayoutEffect(() => {
+    return () => {
+      if (!restoredSessionRef.current) return;
+      const stage = stageRef.current;
+      if (!stage || !metricsRef.current.length || stage.clientHeight <= 0) return;
+      const anchor = computePdfScrollAnchor(
+        metricsRef.current,
+        stage.scrollTop,
+        stage.clientHeight,
+        stage.scrollHeight
+      );
+      savePdfSession(sessionKey, anchor);
+    };
+  }, [sessionKey]);
+
+  // Track current visible page on scroll (gated until restoration is complete)
   const scrollFrame = useRef(0);
   const handleScroll = useCallback(() => {
+    if (!restoredSessionRef.current) return;
     if (scrollFrame.current) cancelAnimationFrame(scrollFrame.current);
     scrollFrame.current = requestAnimationFrame(() => {
+      if (!restoredSessionRef.current) return;
       const stage = stageRef.current;
-      if (!stage || !metrics.length) return;
-      const probeY = stage.scrollTop + stage.clientHeight * 0.32;
-      let found = 1;
-      for (const m of metrics) {
-        if (m.top <= probeY) found = m.page;
-        else break;
-      }
-      setCurrentPage(prev => (prev === found ? prev : found));
-      const maxScroll = Math.max(1, stage.scrollHeight - stage.clientHeight);
-      const prev = pdfSessions.get(sessionKey);
-      pdfSessions.set(sessionKey, {
-        page: found,
-        scrollRatio: stage.scrollTop / maxScroll,
-        scale: prev?.scale ?? scale,
-        fitWidth: prev?.fitWidth ?? fitWidth,
-        sidebarOpen: prev?.sidebarOpen ?? sidebarOpen,
-        sidebarTab: prev?.sidebarTab ?? sidebarTab,
-      });
+      if (!stage || !metrics.length || !stage.isConnected || stage.clientHeight <= 0) return;
+      const anchor = computePdfScrollAnchor(
+        metrics,
+        stage.scrollTop,
+        stage.clientHeight,
+        stage.scrollHeight
+      );
+      setCurrentPage(prev => (prev === anchor.page ? prev : anchor.page));
+      savePdfSession(sessionKey, anchor);
     });
-  }, [metrics, sessionKey, scale, fitWidth, sidebarOpen, sidebarTab]);
+  }, [metrics, sessionKey]);
 
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
 
@@ -640,7 +696,7 @@ export default function PdfWorkspace({
                 页码列表{pdfDoc ? ` (${pdfDoc.numPages})` : ''}
               </button>
             </div>
-            <div className="pdf-sidebar-list">
+            <div ref={sidebarListRef} className="pdf-sidebar-list">
               {sidebarTab === 'outline' ? (
                 outline.length ? (
                   outline.map((item, idx) => (

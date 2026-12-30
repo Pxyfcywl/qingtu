@@ -1,13 +1,19 @@
-import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {getSchema,type Editor} from '@tiptap/core';
 import {ArrowLeft,ListTree,Columns2,Code2,BookOpen,Presentation} from 'lucide-react';
-import BodyEditor,{bodyExtensions} from './Editor';
+import BodyEditor,{bodyExtensions,getEditorScrollContainer,type EditorViewportSnapshot} from './Editor';
 import {DockedMarkdownOutline,FloatingOutlineRail,useOutlinePreferences} from './MarkdownOutline';
 import {RichContent,toggleBodyTaskAtPath,toggleBodyTableFlatAtPath} from './RichContent';
 import type {MindDocument,MindNode,RichNode} from '../domain/types';
 import {collectMarkdownHeadingOffsets,extractOutlineItems,findActiveHeadingIndexAtOffset,findMarkdownHeadingOffset} from '../domain/outline';
 import {parseMarkdownDocument,serializeMarkdownDocument} from '../domain/markdown-document';
+import {
+  getMarkdownSession,
+  makeNodeSessionKey,
+  resolveRestoredScrollTop,
+  saveMarkdownSession,
+} from '../domain/workspace-session';
 import {commitDrafts,registerDraft} from '../editing';
 import {editDocument,getState,showError} from '../state';
 import '../styles-markdown.css';
@@ -15,10 +21,14 @@ import '../styles-markdown.css';
 type Mode='rich'|'source'|'split';
 const MarkdownPresentation=lazy(()=>import('./MarkdownPresentation'));
 export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node:MindNode;onReturn:()=>void;toolbarContainer:HTMLElement|null}){
-  const [mode,setMode]=useState<Mode>('rich'),[source,setSource]=useState(''),[error,setError]=useState('');
-  const [outlineVisible,setOutlineVisible]=useState(true);
-  const [activeHeadingIndex,setActiveHeadingIndex]=useState(0);
-  const [readingProgress,setReadingProgress]=useState(0);
+  const sessionKey=useMemo(()=>makeNodeSessionKey(getState().doc?.id,node.id),[node.id]);
+  const initialSessionRef=useRef(getMarkdownSession(sessionKey));
+  const [mode,setMode]=useState<Mode>(()=>initialSessionRef.current?.mode??'rich');
+  const [source,setSource]=useState(()=>initialSessionRef.current?.mode&&initialSessionRef.current.mode!=='rich'?serializeMarkdownDocument(node.body):'');
+  const [error,setError]=useState('');
+  const [outlineVisible,setOutlineVisible]=useState(()=>initialSessionRef.current?.outlineVisible??true);
+  const [activeHeadingIndex,setActiveHeadingIndex]=useState(()=>initialSessionRef.current?.activeHeadingIndex??0);
+  const [readingProgress,setReadingProgress]=useState(()=>initialSessionRef.current?.readingProgress??0);
   const {width:outlineWidth,updateWidth:setOutlineWidth,resetWidth:resetOutlineWidth,numbered:outlineNumbered,toggleNumbered:toggleOutlineNumbered}=useOutlinePreferences();
   const [presentation,setPresentation]=useState<{body:RichNode;doc?:MindDocument}|null>(null);
   const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
@@ -72,10 +82,140 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     try{commitSource();}catch(reason){setError(String(reason).replace(/^Error:\s*/,''));}
   };
   const switchMode=(next:Mode)=>{
-    try{commitDrafts();if(next!=='rich'&&mode==='rich'){const body=getState().doc?.nodes[node.id]?.body;if(body){lastSyncedBody.current=body;sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}}setMode(next);}catch(reason){showError(reason);}
+    try{
+      // Snapshot current scroll & selection before leaving the active view mode
+      if(mode==='rich'){
+        const ed=editorRef.current;
+        const pane=getEditorScrollContainer(ed,true);
+        if(ed&&!ed.isDestroyed&&pane&&pane.clientHeight>0){
+          const maxS=Math.max(1,pane.scrollHeight-pane.clientHeight);
+          saveMarkdownSession(sessionKey,{
+            richScrollTop:pane.scrollTop,
+            richScrollRatio:Math.max(0,Math.min(1,pane.scrollTop/maxS)),
+            richSelectionFrom:ed.state.selection.from,
+            richSelectionTo:ed.state.selection.to,
+          });
+        }
+      }else{
+        const field=sourceField.current;
+        if(field&&field.clientHeight>0){
+          const maxS=Math.max(1,field.scrollHeight-field.clientHeight);
+          saveMarkdownSession(sessionKey,{
+            sourceScrollTop:field.scrollTop,
+            sourceScrollRatio:Math.max(0,Math.min(1,field.scrollTop/maxS)),
+            sourceSelectionStart:field.selectionStart??0,
+            sourceSelectionEnd:field.selectionEnd??0,
+          });
+        }
+        const pv=preview.current;
+        if(mode==='split'&&pv&&pv.clientHeight>0){
+          const maxP=Math.max(1,pv.scrollHeight-pv.clientHeight);
+          saveMarkdownSession(sessionKey,{
+            splitPreviewScrollTop:pv.scrollTop,
+            splitPreviewScrollRatio:Math.max(0,Math.min(1,pv.scrollTop/maxP)),
+          });
+        }
+      }
+      commitDrafts();
+      if(next!=='rich'&&mode==='rich'){
+        const body=getState().doc?.nodes[node.id]?.body;
+        if(body){lastSyncedBody.current=body;sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}
+      }
+      saveMarkdownSession(sessionKey,{mode:next});
+      setMode(next);
+    }catch(reason){showError(reason);}
   };
   const editorReady=useCallback((editor:Editor|null)=>{editorRef.current=editor;},[]);
   const outline=useMemo(()=>extractOutlineItems(node.body),[node.body]);
+
+  useEffect(()=>{
+    saveMarkdownSession(sessionKey,{mode,outlineVisible,activeHeadingIndex,readingProgress});
+  },[sessionKey,mode,outlineVisible,activeHeadingIndex,readingProgress]);
+
+  const handleRichSessionChange=useCallback((snap:EditorViewportSnapshot)=>{
+    saveMarkdownSession(sessionKey,{
+      richScrollTop:snap.scrollTop,
+      richScrollRatio:snap.scrollRatio,
+      richSelectionFrom:snap.selectionFrom,
+      richSelectionTo:snap.selectionTo,
+    });
+  },[sessionKey]);
+
+  // Restore & persist source / split preview scroll & selection across tab switches
+  useLayoutEffect(()=>{
+    if(mode==='rich')return;
+    const saved=getMarkdownSession(sessionKey);
+    const field=sourceField.current;
+    const pv=preview.current;
+    let restored=false;
+    let settleRaf=0;
+    let scrollRaf=0;
+
+    const applySourceAndSplitRestore=()=>{
+      if(field&&saved){
+        const fallbackRatio=saved.sourceScrollTop===0&&saved.sourceScrollRatio===0?saved.richScrollRatio:saved.sourceScrollRatio;
+        const targetTop=resolveRestoredScrollTop(saved.sourceScrollTop,fallbackRatio,field.scrollHeight,field.clientHeight);
+        if(targetTop>0)field.scrollTop=targetTop;
+        const len=field.value.length;
+        const sStart=Math.max(0,Math.min(len,saved.sourceSelectionStart));
+        const sEnd=Math.max(0,Math.min(len,saved.sourceSelectionEnd));
+        if(sStart>0||sEnd>0){
+          try{field.setSelectionRange(sStart,sEnd);}catch{/* ignore */}
+        }
+      }
+      if(mode==='split'&&pv&&saved){
+        const pvRatio=saved.splitPreviewScrollTop===0&&saved.splitPreviewScrollRatio===0?saved.richScrollRatio:saved.splitPreviewScrollRatio;
+        const pvTop=resolveRestoredScrollTop(saved.splitPreviewScrollTop,pvRatio,pv.scrollHeight,pv.clientHeight);
+        if(pvTop>0)pv.scrollTop=pvTop;
+      }
+    };
+
+    applySourceAndSplitRestore();
+    settleRaf=requestAnimationFrame(()=>{
+      applySourceAndSplitRestore();
+      restored=true;
+    });
+
+    const captureSourceAndSplit=()=>{
+      if(!restored)return;
+      const patch:Parameters<typeof saveMarkdownSession>[1]={};
+      if(field&&field.clientHeight>0){
+        const maxS=Math.max(1,field.scrollHeight-field.clientHeight);
+        patch.sourceScrollTop=field.scrollTop;
+        patch.sourceScrollRatio=Math.max(0,Math.min(1,field.scrollTop/maxS));
+        patch.sourceSelectionStart=field.selectionStart??0;
+        patch.sourceSelectionEnd=field.selectionEnd??0;
+      }
+      if(mode==='split'&&pv&&pv.clientHeight>0){
+        const maxP=Math.max(1,pv.scrollHeight-pv.clientHeight);
+        patch.splitPreviewScrollTop=pv.scrollTop;
+        patch.splitPreviewScrollRatio=Math.max(0,Math.min(1,pv.scrollTop/maxP));
+      }
+      saveMarkdownSession(sessionKey,patch);
+    };
+
+    const scheduleCapture=()=>{
+      if(scrollRaf)return;
+      scrollRaf=requestAnimationFrame(()=>{scrollRaf=0;captureSourceAndSplit();});
+    };
+
+    field?.addEventListener('scroll',scheduleCapture,{passive:true});
+    field?.addEventListener('select',scheduleCapture);
+    field?.addEventListener('click',scheduleCapture);
+    field?.addEventListener('keyup',scheduleCapture);
+    pv?.addEventListener('scroll',scheduleCapture,{passive:true});
+
+    return()=>{
+      captureSourceAndSplit();
+      cancelAnimationFrame(settleRaf);
+      if(scrollRaf)cancelAnimationFrame(scrollRaf);
+      field?.removeEventListener('scroll',scheduleCapture);
+      field?.removeEventListener('select',scheduleCapture);
+      field?.removeEventListener('click',scheduleCapture);
+      field?.removeEventListener('keyup',scheduleCapture);
+      pv?.removeEventListener('scroll',scheduleCapture);
+    };
+  },[mode,sessionKey]);
   useEffect(()=>{
     if(!outline.length){setActiveHeadingIndex(-1);setReadingProgress(0);return;}
     if(activeHeadingIndex<0||activeHeadingIndex>=outline.length)setActiveHeadingIndex(0);
@@ -244,7 +384,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
       {outlineVisible&&<DockedMarkdownOutline items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onCollapseToRail={()=>setOutlineVisible(false)} onJump={jump} onResizeWidth={setOutlineWidth} onResetWidth={resetOutlineWidth}/>}
       <div className="markdown-workspace-document">
         {!outlineVisible&&<FloatingOutlineRail items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onPinSidebar={()=>setOutlineVisible(true)} onJump={jump}/>}
-        {mode==='rich'?<BodyEditor id={node.id} body={node.body} fullPage onFinish={onReturn} onEditorReady={editorReady}/>:<>
+        {mode==='rich'?(()=>{const saved=getMarkdownSession(sessionKey);return <BodyEditor id={node.id} body={node.body} fullPage scrollTop={saved?.richScrollTop??0} initialScrollRatio={saved?.richScrollRatio??0} initialSelection={saved?.richSelectionFrom!==null&&saved?.richSelectionFrom!==undefined?{from:saved.richSelectionFrom,to:saved.richSelectionTo??saved.richSelectionFrom}:null} onFinish={onReturn} onEditorReady={editorReady} onSessionChange={handleRichSessionChange}/>;})():<>
           <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>支持 Typora / GFM 常用语法：<code>- [ ]</code> 待办列表、<code>==高亮==</code>、<code>[文字]&#123;&gt;&gt;批注&lt;&lt;&#125;</code> 彩虹文字批注、<code>:::table flat</code> 扁平化单行表格、<code>&lt;u&gt;下划线&lt;/u&gt;</code>、<code>~下标~</code> / <code>^上标^</code>、<code>&gt; [!NOTE]</code>（及 TIP / IMPORTANT / WARNING / CAUTION）提示块、<code>$$</code> 公式块、<code>```mermaid</code> 图表与 <code>```html-widget</code>（或 <code>```widget</code>）Gemini 交互式 HTML 组件。双栏使用 <code>:::columns 3:2</code> 与两个 <code>:::column</code> 分隔，末尾 <code>:::</code> 结束。</div></details></div>
           {error&&<div className="markdown-source-error" role="status">{error}。草稿保留在当前页，补全后自动同步。</div>}
           <div className={`markdown-source-layout ${mode==='split'?'is-split':''}`}>

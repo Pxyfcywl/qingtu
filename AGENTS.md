@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.34）
+## 二、核心架构与功能模块索引（截至 v0.1.35）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -44,6 +44,7 @@
   - **富文本标题提取**：完整保留并渲染标题内的行内数学公式（`$p(x)$`）与行内代码标签，按祖先栈归一化视觉深度（即使以 `H2` 起步或跳级也自动对齐层级）。
   - **知识库树形折叠 + `#` 论文编号 + Scroll-Spy**：支持父章节 `▾/▸` 折叠与一键收起子级、顶部 `#` 一键切换 `1 / 1.1 / 1.2.1` 论文式自动编号（不改写 Markdown 原文）、随滚动与光标实时高亮当前章节及阅读进度百分比、拖拽右边缘自由调节大纲宽度（`188px ~ 440px`，记忆于本地偏好）。
   - **Notion 式极简悬浮刻度条**：收起左侧大纲栏把全屏宽度让给正文和大表时，左侧边缘保留精巧的悬浮进度刻度条，悬停即浮出完整交互目录面板。
+- **跨标签精确阅读与编辑位置会话记忆**（`v0.1.35`，`src/domain/workspace-session.ts`、`src/components/PdfWorkspace.tsx`、`src/components/MarkdownWorkspace.tsx`、`src/components/Editor.tsx`）：有界 LRU 会话状态库完整记忆并无闪烁还原各标签的精确位置——PDF 阅读器按「页码 + 页内相对偏移」在首帧绘制前同步定位（并内置 PDF 尺寸/目录元数据缓存消除百页重扫与挂载覆盖竞态，即使收起侧栏或改变窗口宽度切回仍精确回到原页原段）；Markdown 全页工作区跨标签与跨模式完整保持即时编辑/源码/分屏视图模式、大纲收起状态、精确像素滚动条与光标选区（`focus({ preventScroll: true })` 杜绝跳回文首）；画布内嵌卡片与幻灯片演示页码同步支持会话记忆。
 
 ### 4. 现代卡片式幻灯片、二维智能母版与导图串联路演（`v0.1.34`）
 - **二维空间智能排版与有界缓存引擎**（`src/domain/presentation.ts`、`src/components/PresentationBodyView.tsx`、`src/components/presentation-measure.tsx`）：

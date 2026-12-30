@@ -3,7 +3,7 @@ import { Node,mergeAttributes,type Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import CodeMark from '@tiptap/extension-code';
 import { Bold,Italic,Underline as UnderlineIcon,Strikethrough,Highlighter,Code,List,ListOrdered,ListTodo,Quote,Info,Minus,Columns2,Sigma,ImagePlus,Film,Link,Check,Code2,Sparkles,Table2,Maximize,AlignLeft,AlignCenter,AlignRight } from 'lucide-react';
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useLayoutEffect,useRef,useState } from 'react';
 import {TableKit} from '@tiptap/extension-table';
 import {QingtuTable} from './flat-table';
 import {DiagramCodeBlock} from './DiagramCodeBlock';
@@ -31,6 +31,15 @@ import {CalloutNode,HighlightMark,SubscriptMark,SuperscriptMark,TaskList,TyporaS
 import {CommentMark,registerActiveBodyEditor} from './CommentExtension';
 import {seedPmRichCache,serializePmDocIncremental,syncEditorBodyIncremental} from './editor-body-sync';
 import {inspectEditorToolbarState,type EditorToolbarState} from './editor-toolbar-state';
+import {resolveRestoredScrollTop} from '../domain/workspace-session';
+
+export function getEditorScrollContainer(editor:Editor|null,fullPage:boolean):HTMLElement|null{
+  if(!editor||editor.isDestroyed)return null;
+  const dom=editor.view.dom;
+  if(!fullPage)return dom.closest<HTMLElement>('.card-body');
+  const parent=dom.parentElement;
+  return parent&&!parent.classList.contains('body-editor')?parent:dom;
+}
 
 function validateProseMirrorStructure(root:PMNode):void{
   const walk=(node:PMNode,depth:number,insideColumns:boolean)=>{
@@ -99,10 +108,22 @@ export function computeEditorCommitDelay(docContentSize:number):number{
   return 450;
 }
 
+export interface EditorViewportSnapshot {
+  scrollTop: number;
+  scrollRatio: number;
+  selectionFrom: number;
+  selectionTo: number;
+}
+
 function InlineEditorTools({children}:{id:string;children:React.ReactNode}){return <div className="editor-tools markdown-format-tools" aria-label="正文格式工具栏" onMouseDown={event=>{if(!(event.target instanceof HTMLSelectElement))event.preventDefault();}}>{children}</div>;}
-export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,onEditorReady}:{id:string;body:RichNode;scrollTop?:number;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void}) {
+export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,onFinish,onEditorReady,onSessionChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void}) {
   const [entryPoint]=useState(()=>takeBodyEditPoint(id));const [,selectionTick]=useState(0);
   const [entryScroll]=useState(scrollTop);
+  const [entryScrollRatio]=useState(initialScrollRatio);
+  const [entrySelection]=useState(initialSelection);
+  const sessionChangeRef=useRef(onSessionChange);
+  sessionChangeRef.current=onSessionChange;
+  const viewportRestoredRef=useRef(false);
   const originDoc=useRef(getState().doc?.id);
   const lastPmDoc=useRef<PMNode|null>(null);
   const committedBodyRef=useRef<RichNode>(body);
@@ -265,17 +286,92 @@ export default function BodyEditor({id,body,scrollTop=0,fullPage=false,onFinish,
     return()=>{cancelAnimationFrame(frame);remove?.();};
   },[editor]);
   useEffect(()=>{
-    if(!editor)return;const frame=requestAnimationFrame(()=>{if(editor.isDestroyed)return;
-      const pane=editor.view.dom.closest('.card-body');if(pane)pane.scrollTop=entryScroll;
-      const position=fullPage?0:entryPoint?editor.view.posAtCoords({left:entryPoint.x,top:entryPoint.y})?.pos:editor.state.doc.content.size;
-      if(position!==undefined)editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(position))));
-      editor.view.focus();
+    if(!editor)return;
+    let settleFrame=0;
+    const frame=requestAnimationFrame(()=>{
+      if(editor.isDestroyed)return;
+      const pane=getEditorScrollContainer(editor,fullPage);
+      const docSize=editor.state.doc.content.size;
+      if(fullPage){
+        if(entrySelection&&typeof entrySelection.from==='number'){
+          const from=Math.max(0,Math.min(docSize,entrySelection.from));
+          const to=Math.max(0,Math.min(docSize,entrySelection.to??from));
+          try{
+            editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(editor.state.doc.resolve(from),editor.state.doc.resolve(to))));
+          }catch{
+            editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(from))));
+          }
+        }else{
+          editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(0))));
+        }
+        editor.view.dom.focus({preventScroll:true});
+      }else{
+        const rawPos=entryPoint?editor.view.posAtCoords({left:entryPoint.x,top:entryPoint.y})?.pos:docSize;
+        if(rawPos!==undefined){
+          const clampedPos=Math.max(0,Math.min(docSize,rawPos));
+          editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(clampedPos))));
+        }
+        editor.view.dom.focus({preventScroll:true});
+      }
+      const applyPaneScroll=()=>{
+        if(!pane||editor.isDestroyed)return;
+        const targetTop=resolveRestoredScrollTop(entryScroll,entryScrollRatio,pane.scrollHeight,pane.clientHeight);
+        if(targetTop>0)pane.scrollTop=targetTop;
+      };
+      applyPaneScroll();
+      if(entryScroll>0||entryScrollRatio>0){
+        settleFrame=requestAnimationFrame(()=>{
+          applyPaneScroll();
+          viewportRestoredRef.current=true;
+        });
+      }else{
+        viewportRestoredRef.current=true;
+      }
       const pendingPaste=takePendingBodyPaste(id);
       if(pendingPaste){try{insertClipboardTextIntoEditor(editor,pendingPaste);}catch(error){showError(error);}}
       const pendingNode=takePendingBodyNode(id);
       if(pendingNode){try{editor.chain().focus().insertContent(pendingNode).run();}catch(error){showError(error);}}
-    });return()=>cancelAnimationFrame(frame);
-  },[editor,entryPoint,entryScroll,fullPage]);
+    });
+    return()=>{cancelAnimationFrame(frame);if(settleFrame)cancelAnimationFrame(settleFrame);};
+  },[editor,entryPoint,entryScroll,entryScrollRatio,entrySelection,fullPage]);
+  useLayoutEffect(()=>{
+    if(!editor||!fullPage)return;
+    let scrollRaf=0;
+    let attachRaf=0;
+    let detachScroll:(()=>void)|undefined;
+    const emitSnapshot=()=>{
+      if(!viewportRestoredRef.current||editor.isDestroyed||!sessionChangeRef.current)return;
+      const pane=getEditorScrollContainer(editor,true);
+      if(!pane||pane.clientHeight<=0)return;
+      const maxS=Math.max(1,pane.scrollHeight-pane.clientHeight);
+      sessionChangeRef.current({
+        scrollTop:pane.scrollTop,
+        scrollRatio:Math.max(0,Math.min(1,pane.scrollTop/maxS)),
+        selectionFrom:editor.state.selection.from,
+        selectionTo:editor.state.selection.to,
+      });
+    };
+    const scheduleEmit=()=>{
+      if(scrollRaf)return;
+      scrollRaf=requestAnimationFrame(()=>{scrollRaf=0;emitSnapshot();});
+    };
+    attachRaf=requestAnimationFrame(()=>{
+      if(editor.isDestroyed)return;
+      const pane=getEditorScrollContainer(editor,true);
+      if(!pane)return;
+      pane.addEventListener('scroll',scheduleEmit,{passive:true});
+      detachScroll=()=>pane.removeEventListener('scroll',scheduleEmit);
+    });
+    editor.on('selectionUpdate',scheduleEmit);
+    return()=>{
+      emitSnapshot();
+      cancelAnimationFrame(attachRaf);
+      if(scrollRaf)cancelAnimationFrame(scrollRaf);
+      detachScroll?.();
+      editor.off('selectionUpdate',scheduleEmit);
+    };
+  },[editor,fullPage]);
+
   useEffect(()=>{
     if(!editor)return;
     const remove=registerDraft('body:'+id,{commit:()=>commit(editor),composing:()=>composing.current||(!editor.isDestroyed&&editor.view.composing)});
