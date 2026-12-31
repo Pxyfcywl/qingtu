@@ -74,7 +74,7 @@ impl Store {
             if manifest["schemaVersion"].as_u64()!=Some(1) {return Err("不支持此项目版本".into());}
             let bytes=fs::read(stage.join("document.json")).map_err(err)?;
             if manifest["documentHash"].as_str()!=Some(hex::encode(Sha256::digest(&bytes)).as_str()) {return Err("文档内容哈希不匹配".into());}
-            let mut doc:Value=serde_json::from_slice(&bytes).map_err(err)?; validate(&doc)?;
+            let mut doc:Value=serde_json::from_slice(&bytes).map_err(err)?; crate::store::merge_legacy_network_brief_bodies(&mut doc); validate(&doc)?;
             let assets=manifest["assets"].as_array().ok_or("项目缺少素材清单")?;
             let mut available=HashSet::new(); let mut media_total=0u64;
             for asset in assets {

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {Immer} from 'immer';
 import { call, libraryInfo } from './bridge';
 import { newDocument, validateDocument } from './domain/tree';
-import { isNetworkDocument, newNetworkDocument } from './domain/network';
+import { isNetworkDocument, migrateLegacyNetworkDocument, newNetworkDocument } from './domain/network';
 import { uid, type Asset, type LibraryInfo, type LibraryWorkspace, type MindDocument, type NodeKind, type RichNode } from './domain/types';
 import { commitDrafts,hasComposingDraft } from './editing';
 import {cancelOperations} from './operations';
@@ -139,10 +139,11 @@ export async function flushSave(): Promise<void> {
 export async function activateDocument(doc: MindDocument,newDoc = false) {
   cancelOperations();
   await flushSave();
+  const migrated = !newDoc && migrateLegacyNetworkDocument(doc);
   validateDocument(doc);
-  undo.length=0;redo.length=0;undoWeights.length=0;historyBytes=0;lastGroup='';persisted=newDoc?null:doc;baseRevision=newDoc?0:doc.revision;
-  patchState({doc,selectedId:doc.rootId,editingId:null,titleEditing:null,canUndo:false,canRedo:false,saving:newDoc?'dirty':'saved',busy:'',notice:''});
-  if(newDoc) await flushSave();
+  undo.length=0;redo.length=0;undoWeights.length=0;historyBytes=0;lastGroup='';persisted=newDoc?null:(migrated?null:doc);baseRevision=newDoc?0:doc.revision;
+  patchState({doc,selectedId:doc.rootId,editingId:null,titleEditing:null,canUndo:false,canRedo:false,saving:(newDoc||migrated)?'dirty':'saved',busy:'',notice:''});
+  if(newDoc||migrated) await flushSave();
   if(!snapshot.library?.workspace?.openIds.includes(doc.id))await updateWorkspace(w=>{w.openIds.push(doc.id);});
 }
 let navigating=false;

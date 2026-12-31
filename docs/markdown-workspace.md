@@ -77,4 +77,4 @@
 
 从 0.1.29 至 0.1.33，轻图**已取消单张卡片的块数与字数硬上限**，并通过零 `toJSON()` 多级列表编号、工具栏状态 `O(1)` 有界提取、编辑态与阅读态双端代码块 LRU 缓存及局部装饰修补、`RichContent` 顶层块级 `memo` 隔离、双向 `WeakMap<PMNode, RichNode>` 增量块差异撤销同步（撤回跨多块外部粘贴时未改动 DOM / 公式 / 表格 / 交互组件零重建，且每次粘贴独立成帧）、macOS 原生 `⌘Z` 统一历史路由、源码大纲 `O(log H)` 二分追踪、SQLite 零冗余 `fsync` 增量落盘以及交互式 `html-widget` 双阈值视口懒挂载休眠，全面保障几十万字及十余套交互组件同卡书写、全选拖选、分屏预览、大段粘贴与随时撤回重做的流畅度。
 
-[下载体验导图](https://github.com/Pxyfcywl/qingtu/releases/download/v0.1.23/qingtu-0.1.23-markdown-example.qmap) · [同心双环知识网络指南](knowledge-network.md) · [v0.1.38 安装与更新](release/0.1.38-install.md) · [历史验证记录](release/0.1.24-verification.json)
+[下载体验导图](https://github.com/Pxyfcywl/qingtu/releases/download/v0.1.23/qingtu-0.1.23-markdown-example.qmap) · [同心双环知识网络指南](knowledge-network.md) · [v0.1.39 安装与更新](release/0.1.39-install.md) · [历史验证记录](release/0.1.24-verification.json)

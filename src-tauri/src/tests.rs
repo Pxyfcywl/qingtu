@@ -660,7 +660,16 @@ fn knowledge_network_cycles_dual_cards_and_1000_word_brief_limit_roundtrip() {
         .unwrap();
     assert_eq!(listed["docKind"], "network");
 
-    // 1001 words in briefBody must be rejected cleanly without advancing revision
+    // Re-loading automatically merges legacy briefBody + body (placing full body below briefBody)
+    let loaded = t.store.load("network-1").unwrap();
+    assert!(loaded["nodes"]["q-1"].get("briefBody").is_none());
+    let merged_q1 = loaded["nodes"]["q-1"]["body"]["content"].as_array().unwrap();
+    assert_eq!(merged_q1.len(), 3);
+    assert_eq!(merged_q1[0]["content"][0]["text"], "省流版核心结论");
+    assert_eq!(merged_q1[1]["type"], "horizontalRule");
+    assert_eq!(merged_q1[2]["content"][0]["text"], "完整版实验分析");
+
+    // 1001 words in legacy briefBody payload is still rejected if sent unmerged
     let mut over_limit = net_doc.clone();
     over_limit["nodes"]["q-1"]["briefBody"] = json!({
         "type": "doc",
@@ -669,13 +678,13 @@ fn knowledge_network_cycles_dual_cards_and_1000_word_brief_limit_roundtrip() {
     let err_msg = t.store.save(patch(&over_limit, 1, "net-over-1000")).unwrap_err();
     assert!(err_msg.contains("1000"), "Expected 1000-word limit error, got: {err_msg}");
 
-    // Export & import .qmap roundtrip preserves cyclic networkEdges and dual bodies
+    // Export & import .qmap roundtrip preserves cyclic networkEdges and merged unified body
     let archive = t.base.join("dspark-network.qmap");
     t.store.export_project("network-1", &archive).unwrap();
     let mut other = TestLibrary::new();
     let imported = other.store.import_project(&archive).unwrap();
     assert_eq!(imported["docKind"], "network");
     assert_eq!(imported["networkEdges"].as_array().unwrap().len(), 3);
-    assert_eq!(imported["nodes"]["q-1"]["difficulty"], "medium");
+    assert!(imported["nodes"]["q-1"].get("briefBody").is_none());
     assert_eq!(imported["nodes"]["q-1"]["mastery"], "mastered");
 }

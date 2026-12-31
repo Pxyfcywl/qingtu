@@ -179,12 +179,78 @@ impl Store {
             let (id,data)=row.map_err(err)?; nodes.insert(id,serde_json::from_str(&data).map_err(err)?);
         }
         doc["nodes"]=Value::Object(nodes);
+        merge_legacy_network_brief_bodies(&mut doc);
         validate(&doc)?;
         Ok(doc)
     }
 }
 
 pub const MAX_BRIEF_WORDS: usize = 1000;
+
+fn is_rich_body_meaningful(body: &Value) -> bool {
+    let Some(content) = body.get("content").and_then(|v| v.as_array()) else {
+        return false;
+    };
+    if content.is_empty() {
+        return false;
+    }
+    if content.len() == 1 && content[0].get("type").and_then(|v| v.as_str()) == Some("paragraph") {
+        let Some(inner) = content[0].get("content").and_then(|v| v.as_array()) else {
+            return false;
+        };
+        if inner.is_empty() {
+            return false;
+        }
+        if inner.len() == 1
+            && inner[0].get("type").and_then(|v| v.as_str()) == Some("text")
+            && inner[0]
+                .get("text")
+                .and_then(|v| v.as_str())
+                .map_or(true, |s| s.trim().is_empty())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn merge_legacy_network_brief_bodies(doc: &mut Value) {
+    if doc.get("docKind").and_then(|v| v.as_str()) != Some("network") {
+        return;
+    }
+    let Some(nodes) = doc.get_mut("nodes").and_then(|v| v.as_object_mut()) else {
+        return;
+    };
+    for node in nodes.values_mut() {
+        let Some(obj) = node.as_object_mut() else {
+            continue;
+        };
+        if let Some(brief) = obj.remove("briefBody") {
+            if !brief.is_null() {
+                let has_brief = is_rich_body_meaningful(&brief);
+                let has_full = obj.get("body").is_some_and(is_rich_body_meaningful);
+                if has_brief && has_full {
+                    let mut merged = brief
+                        .get("content")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    merged.push(json!({ "type": "horizontalRule" }));
+                    if let Some(full_items) = obj
+                        .get("body")
+                        .and_then(|b| b.get("content"))
+                        .and_then(|v| v.as_array())
+                    {
+                        merged.extend(full_items.iter().cloned());
+                    }
+                    obj.insert("body".into(), json!({ "type": "doc", "content": merged }));
+                } else if has_brief {
+                    obj.insert("body".into(), brief);
+                }
+            }
+        }
+    }
+}
 
 fn is_cjk_cp(cp: u32) -> bool {
     (0x4E00..=0x9FFF).contains(&cp)

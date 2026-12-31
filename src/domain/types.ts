@@ -1,6 +1,7 @@
 export type NodeKind = 'text' | 'card' | 'image' | 'video' | 'pdf';
 export type DocumentKind = 'map' | 'network';
 export type CardBodyVariant = 'brief' | 'full';
+export type NetworkNodeColor = 'green' | 'orange' | 'red' | 'purple';
 export type QuestionDifficulty = 'basic' | 'medium' | 'deep';
 export type QuestionMastery = 'todo' | 'learning' | 'mastered';
 export type Side = 'left' | 'right';

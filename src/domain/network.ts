@@ -7,6 +7,7 @@ import {
   type MindDocument,
   type MindNode,
   type NetworkEdge,
+  type NetworkNodeColor,
   type QuestionDifficulty,
   type QuestionMastery,
   type RichNode,
@@ -14,29 +15,121 @@ import {
 
 export const MAX_BRIEF_WORDS = 1000;
 export const BRIEF_TARGET_SUFFIX = '::brief';
+export const NETWORK_COLORS: readonly NetworkNodeColor[] = [
+  'green',
+  'orange',
+  'red',
+  'purple',
+] as const;
+
+const VALID_NETWORK_COLORS = new Set<string>(NETWORK_COLORS);
 const VALID_DIFFICULTIES = new Set<QuestionDifficulty>(['basic', 'medium', 'deep']);
 const VALID_MASTERY = new Set<QuestionMastery>(['todo', 'learning', 'mastered']);
-const NODE_COLORS = ['teal', 'blue', 'orange', 'rose', 'purple'] as const;
 
-export const DIFFICULTY_META: Record<
-  QuestionDifficulty,
-  { label: string; shortLabel: string; hint: string }
+export const NETWORK_COLOR_META: Record<
+  NetworkNodeColor,
+  { label: string; dot: string; border: string; tint: string }
 > = {
-  basic: { label: '基础词义', shortLabel: '基础', hint: '每个词与参数的精确定义' },
-  medium: { label: '机制与公式', shortLabel: '进阶', hint: '公式推导、方向变化与因果关系' },
-  deep: { label: '源码与实验细节', shortLabel: '深水区', hint: '源码行级衔接、控制变量与具体 Case' },
+  green: { label: '绿色', dot: '#16a34a', border: '#86efac', tint: '#f0fdf4' },
+  orange: { label: '橙色', dot: '#ea580c', border: '#fdba74', tint: '#fff7ed' },
+  red: { label: '红色', dot: '#dc2626', border: '#fca5a5', tint: '#fef2f2' },
+  purple: { label: '紫色', dot: '#7c3aed', border: '#c4b5fd', tint: '#f5f3ff' },
 };
 
-export const MASTERY_META: Record<QuestionMastery, { label: string; shortLabel: string }> = {
-  todo: { label: '待厘清', shortLabel: '待厘清' },
-  learning: { label: '能讲大意', shortLabel: '梳理中' },
-  mastered: { label: '已能讲透', shortLabel: '已讲透' },
+export const MASTERY_META: Record<
+  QuestionMastery,
+  { symbol: '✕' | '○' | '✓'; label: string }
+> = {
+  todo: { symbol: '✕', label: '未理清' },
+  learning: { symbol: '○', label: '能讲大意' },
+  mastered: { symbol: '✓', label: '已讲透' },
 };
 
 export function isNetworkDocument(
   doc: Pick<MindDocument, 'docKind'> | null | undefined
 ): boolean {
   return doc?.docKind === 'network';
+}
+
+export function resolveNetworkNodeColor(
+  node: Pick<MindNode, 'color' | 'difficulty'>
+): NetworkNodeColor {
+  if (node.difficulty === 'deep') return 'red';
+  if (node.difficulty === 'medium') return 'orange';
+  if (node.difficulty === 'basic') return 'green';
+  if (VALID_NETWORK_COLORS.has(node.color)) {
+    return node.color as NetworkNodeColor;
+  }
+  if (node.color === 'rose') return 'red';
+  if (node.color === 'blue') return 'purple';
+  return 'green';
+}
+
+export function isRichBodyMeaningful(body: RichNode | undefined): boolean {
+  if (!body || !Array.isArray(body.content) || body.content.length === 0) return false;
+  if (body.content.length === 1 && body.content[0].type === 'paragraph') {
+    const inner = body.content[0].content;
+    if (!inner || inner.length === 0) return false;
+    if (
+      inner.length === 1 &&
+      inner[0].type === 'text' &&
+      !(inner[0].text ?? '').trim()
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Losslessly merges legacy `briefBody` (省流版) and `body` (完整版) into a single
+ * unified `node.body` (placing `briefBody` first and appending `body` below it
+ * when both have content), then clears `briefBody` and normalizes 4-color values.
+ * Returns `true` if any migration change was applied.
+ */
+export function migrateLegacyNetworkNode(node: MindNode): boolean {
+  let mutated = false;
+
+  if (node.briefBody !== undefined) {
+    const hasBrief = isRichBodyMeaningful(node.briefBody);
+    const hasFull = isRichBodyMeaningful(node.body);
+    if (hasBrief && hasFull) {
+      node.body = {
+        type: 'doc',
+        content: [
+          ...structuredClone(node.briefBody.content ?? []),
+          { type: 'horizontalRule' },
+          ...structuredClone(node.body.content ?? []),
+        ],
+      };
+    } else if (hasBrief && !hasFull) {
+      node.body = structuredClone(node.briefBody);
+    }
+    delete node.briefBody;
+    mutated = true;
+  }
+
+  const mappedColor = resolveNetworkNodeColor(node);
+  if (node.color !== mappedColor) {
+    node.color = mappedColor;
+    mutated = true;
+  }
+
+  if (node.difficulty !== undefined) {
+    delete node.difficulty;
+    mutated = true;
+  }
+
+  return mutated;
+}
+
+export function migrateLegacyNetworkDocument(doc: MindDocument): boolean {
+  if (!isNetworkDocument(doc)) return false;
+  let changed = false;
+  for (const node of Object.values(doc.nodes)) {
+    if (migrateLegacyNetworkNode(node)) changed = true;
+  }
+  return changed;
 }
 
 export function isCjkCodePoint(cp: number): boolean {
@@ -61,12 +154,6 @@ export function isWordTokenCodePoint(cp: number): boolean {
   );
 }
 
-/**
- * Deterministic CJK + Latin/Math mixed word count shared identically between
- * TypeScript and Rust backend validation:
- * - Each CJK character counts as 1 word;
- * - Each contiguous ASCII/Latin/Greek/digit/underscore run (e.g. `BF16`, `past_key_values`, `α_1`) counts as 1 word.
- */
 export function countTextWords(text: string): number {
   if (!text) return 0;
   let words = 0;
@@ -188,10 +275,6 @@ export function validateNetworkDocument(doc: MindDocument): void {
     validateBody(node.body);
     if (node.briefBody !== undefined) {
       validateBody(node.briefBody);
-      const briefWords = countRichBodyWords(node.briefBody);
-      if (briefWords > MAX_BRIEF_WORDS) {
-        throw new Error(`省流版内容不能超过 ${MAX_BRIEF_WORDS} 词（当前 ${briefWords} 词）`);
-      }
     }
   }
 
@@ -236,12 +319,11 @@ export function newNetworkDocument(title = '未命名知识网络'): MindDocumen
     childIds: [],
     title,
     body: blankBody(),
-    briefBody: blankBody(),
     mastery: 'todo',
     contentCollapsed: false,
     childrenCollapsed: false,
     side: 'right',
-    color: 'teal',
+    color: 'green',
     position: { x: 0, y: 0 },
   };
   return {
@@ -309,7 +391,7 @@ export function addQuestionNode(
   fromNodeId?: string,
   options: {
     title?: string;
-    difficulty?: QuestionDifficulty;
+    color?: NetworkNodeColor;
     edgeLabel?: string;
   } = {}
 ): string {
@@ -317,7 +399,7 @@ export function addQuestionNode(
   const count = Object.keys(doc.nodes).length;
   if (count >= 5000) throw new Error('最多支持 5000 个节点');
   const anchorId = fromNodeId && doc.nodes[fromNodeId] ? fromNodeId : doc.rootId;
-  const color = NODE_COLORS[count % NODE_COLORS.length];
+  const color: NetworkNodeColor = options.color ?? 'green';
   const node: MindNode = {
     id: uid(),
     kind: 'card',
@@ -325,8 +407,6 @@ export function addQuestionNode(
     childIds: [],
     title: options.title?.trim() || '新问题：这里的具体含义与变化是什么？',
     body: blankBody(),
-    briefBody: blankBody(),
-    difficulty: options.difficulty ?? 'basic',
     mastery: 'todo',
     contentCollapsed: false,
     childrenCollapsed: false,
@@ -352,7 +432,80 @@ export function removeNetworkNode(doc: MindDocument, nodeId: string): void {
   validateNetworkDocument(doc);
 }
 
-// ---- Type ② Concentric Dual-Ring 2-Hop Ego Graph Layout ----
+// ---- Top-Left Directory Tree Builder (Cycle-Safe BFS Spanning Tree from Core Action Root) ----
+
+export interface NetworkTreeItem {
+  id: string;
+  parentId: string | null;
+  depth: number;
+  childIds: string[];
+  isOrphan: boolean;
+}
+
+export interface NetworkDirectoryTree {
+  rootId: string;
+  itemsById: Record<string, NetworkTreeItem>;
+  orphanIds: string[];
+}
+
+export function buildNetworkDirectoryTree(doc: MindDocument): NetworkDirectoryTree {
+  const adj = buildNetworkAdjacency(doc);
+  const itemsById: Record<string, NetworkTreeItem> = {};
+  const visited = new Set<string>();
+
+  if (doc.nodes[doc.rootId]) {
+    visited.add(doc.rootId);
+    itemsById[doc.rootId] = {
+      id: doc.rootId,
+      parentId: null,
+      depth: 0,
+      childIds: [],
+      isOrphan: false,
+    };
+    const queue = [doc.rootId];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const curItem = itemsById[current];
+      for (const { neighborId } of adj[current] ?? []) {
+        if (!visited.has(neighborId) && doc.nodes[neighborId]) {
+          visited.add(neighborId);
+          curItem.childIds.push(neighborId);
+          itemsById[neighborId] = {
+            id: neighborId,
+            parentId: current,
+            depth: curItem.depth + 1,
+            childIds: [],
+            isOrphan: false,
+          };
+          queue.push(neighborId);
+        }
+      }
+    }
+  }
+
+  const orphanIds: string[] = [];
+  for (const id of Object.keys(doc.nodes)) {
+    if (!visited.has(id)) {
+      visited.add(id);
+      orphanIds.push(id);
+      itemsById[id] = {
+        id,
+        parentId: null,
+        depth: 0,
+        childIds: [],
+        isOrphan: true,
+      };
+    }
+  }
+
+  return {
+    rootId: doc.rootId,
+    itemsById,
+    orphanIds,
+  };
+}
+
+// ---- Type ② Concentric Dual-Ring 2-Hop Ego Graph Layout & Previous-Node Red Trail ----
 
 export interface ConcentricNodePlacement {
   id: string;
@@ -392,6 +545,72 @@ export function buildNetworkAdjacency(
   return adj;
 }
 
+/**
+ * Computes which visible edges form the shortest return trail from `focusId`
+ * back to `prevFocusId` (so the user can immediately spot the red line leading
+ * back to the question they clicked from). If `prevFocusId` is visible in the
+ * 2-hop window, returns the set of edge IDs on that shortest visible path; if
+ * `prevFocusId` was jumped to non-locally (e.g. from the directory tree) and is
+ * not within 2 hops, returns an empty set (`directGuideNeeded: false` unless
+ * visible).
+ */
+export function resolvePreviousFocusTrail(
+  neighborhood: ConcentricNeighborhood,
+  prevFocusId: string | null | undefined
+): {
+  redEdgeIds: Set<string>;
+  isPrevVisible: boolean;
+  needsVirtualRedArc: boolean;
+} {
+  const redEdgeIds = new Set<string>();
+  if (
+    !prevFocusId ||
+    prevFocusId === neighborhood.focusId ||
+    !neighborhood.placementById[prevFocusId]
+  ) {
+    return { redEdgeIds, isPrevVisible: false, needsVirtualRedArc: false };
+  }
+
+  // BFS restricted to visible nodes in the 2-hop neighborhood
+  const visibleAdj: Record<string, { to: string; edgeId: string }[]> = {};
+  for (const p of neighborhood.placements) visibleAdj[p.id] = [];
+  for (const edge of neighborhood.visibleEdges) {
+    if (visibleAdj[edge.source] && visibleAdj[edge.target]) {
+      visibleAdj[edge.source].push({ to: edge.target, edgeId: edge.id });
+      visibleAdj[edge.target].push({ to: edge.source, edgeId: edge.id });
+    }
+  }
+
+  const parentStep = new Map<string, { from: string; edgeId: string }>();
+  const visited = new Set<string>([neighborhood.focusId]);
+  const queue = [neighborhood.focusId];
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur === prevFocusId) break;
+    for (const step of visibleAdj[cur] ?? []) {
+      if (!visited.has(step.to)) {
+        visited.add(step.to);
+        parentStep.set(step.to, { from: cur, edgeId: step.edgeId });
+        queue.push(step.to);
+      }
+    }
+  }
+
+  if (parentStep.has(prevFocusId)) {
+    let cursor = prevFocusId;
+    while (cursor !== neighborhood.focusId) {
+      const step = parentStep.get(cursor);
+      if (!step) break;
+      redEdgeIds.add(step.edgeId);
+      cursor = step.from;
+    }
+    return { redEdgeIds, isPrevVisible: true, needsVirtualRedArc: false };
+  }
+
+  return { redEdgeIds, isPrevVisible: true, needsVirtualRedArc: true };
+}
+
 function normalizeAngle(rad: number): number {
   let a = rad % (Math.PI * 2);
   if (a < -Math.PI) a += Math.PI * 2;
@@ -424,7 +643,6 @@ export function computeConcentricNeighborhood(
     }
   }
 
-  // Global reachability check to detect completely isolated nodes (degree 0 or disconnected component)
   const disconnectedIds = Object.keys(doc.nodes).filter(
     id => id !== doc.rootId && (adj[id]?.length ?? 0) === 0 && id !== focusId
   );
@@ -444,7 +662,6 @@ export function computeConcentricNeighborhood(
     else if (hop === 2) ring2Ids.push(id);
   }
 
-  // Anchor rootId at 12 o'clock (-PI/2) when present on Ring 1 for stable spatial orientation
   ring1Ids.sort((a, b) => {
     if (a === doc.rootId) return -1;
     if (b === doc.rootId) return 1;
@@ -495,7 +712,6 @@ export function computeConcentricNeighborhood(
   }
 
   if (n2 > 0) {
-    // Align each 2-hop node toward the angular barycenter of its connected 1-hop parent(s)
     const desired = ring2Ids.map((id, idx) => {
       let sinSum = 0;
       let cosSum = 0;
@@ -517,7 +733,6 @@ export function computeConcentricNeighborhood(
 
     desired.sort((a, b) => a.ideal - b.ideal);
 
-    // Enforce minimum angular separation around the 2*PI circle to prevent pill collisions
     const minSep = Math.min((Math.PI * 2) / n2, 0.36);
     const angles = desired.map(item => item.ideal);
     for (let pass = 0; pass < 6; pass++) {
@@ -571,8 +786,8 @@ export function computeConcentricNeighborhood(
 
 export interface RadarPoint {
   id: string;
-  nx: number; // normalized [0.08, 0.92]
-  ny: number; // normalized [0.10, 0.90]
+  nx: number;
+  ny: number;
 }
 
 export function computeGlobalRadarLayout(doc: MindDocument): Record<string, RadarPoint> {

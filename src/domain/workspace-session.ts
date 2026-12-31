@@ -1,13 +1,11 @@
-import type { CardBodyVariant } from './types';
-
 export type MarkdownViewMode = 'rich' | 'source' | 'split';
 
 export interface NetworkViewSession {
   focusId: string;
-  history: string[];
-  cardVariant: CardBodyVariant;
+  prevFocusId: string | null;
+  treeOpen: boolean;
+  collapsedTreeIds: string[];
   drawerOpen: boolean;
-  drawerWidth: number;
 }
 
 export interface PdfReadingSession {
@@ -238,10 +236,10 @@ export function saveNetworkViewSession(
   const prev = networkSessions.get(docId);
   const next: NetworkViewSession = {
     focusId: patch.focusId ?? prev?.focusId ?? '',
-    history: patch.history ?? prev?.history ?? [],
-    cardVariant: patch.cardVariant ?? prev?.cardVariant ?? 'brief',
+    prevFocusId: patch.prevFocusId !== undefined ? patch.prevFocusId : (prev?.prevFocusId ?? null),
+    treeOpen: patch.treeOpen ?? prev?.treeOpen ?? true,
+    collapsedTreeIds: patch.collapsedTreeIds ?? prev?.collapsedTreeIds ?? [],
     drawerOpen: patch.drawerOpen ?? prev?.drawerOpen ?? true,
-    drawerWidth: Math.max(380, Math.min(820, Math.round(patch.drawerWidth ?? prev?.drawerWidth ?? 520))),
   };
   setBoundedLru(networkSessions, docId, next, MAX_WORKSPACE_SESSIONS);
   return next;

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('首页新建知识网络，编辑省流版与完整版 Markdown、追问扩展 3 层及全页编辑均零报错稳定工作', async ({
+test('知识网络：左上角可折叠目录树、四色与✕/○/✓标记、点击展开全文进全页写及上一问题红线标记均稳定工作', async ({
   page,
 }) => {
   const pageErrors: string[] = [];
@@ -11,61 +11,42 @@ test('首页新建知识网络，编辑省流版与完整版 Markdown、追问�
   await expect(page.locator('.create-map-card')).toHaveCount(1);
   await expect(page.locator('.create-network-card')).toHaveCount(1);
 
-  // 1. 点击「创建新的知识网络」进入同心双环工作区
+  // 1. 新建知识网络：验证左上角目录树与右侧精简卡片（无直连节点栏、无省流/完整分栏）
   await page.getByRole('button', { name: /创建新的知识网络/ }).click();
   await expect(page.locator('.network-workspace')).toBeVisible();
+  await expect(page.locator('.network-tree-panel')).toBeVisible();
   await expect(page.locator('.network-card-drawer')).toBeVisible();
+  await expect(page.locator('.network-links-footer')).toHaveCount(0);
 
-  // 2. 编辑核心事项标题
-  const titleInput = page.getByLabel('核心事项标题');
-  await titleInput.fill('训练并评测 dspark 投机解码模型');
+  // 2. 编辑核心事项标题，测试左上角目录树最小化与重新展开
+  await page.getByLabel('核心事项标题').fill('dspark 源码阅读');
+  await page.getByRole('button', { name: '最小化目录树' }).click();
+  await expect(page.locator('.network-tree-panel')).toHaveCount(0);
+  await page.getByRole('button', { name: '展开目录树' }).click();
+  await expect(page.locator('.network-tree-panel')).toContainText('dspark 源码阅读');
 
-  // 3. 点击右侧省流版占位区进入 BodyEditor（此前未传 inlineTools 会触发 useViewport 崩溃空白）
-  await page.locator('.network-card-placeholder').click();
-  await expect(page.locator('.network-card-scroll .body-editor')).toBeVisible();
-  await expect(page.locator('.network-card-scroll .markdown-format-tools')).toBeVisible();
-
-  const editor = page.locator('.network-card-scroll .tiptap');
-  await editor.click();
-  await page.keyboard.type('省流版500字核心概述：使用 BF16 微调草稿头并由 Target 一次并行 Verify。');
-  await expect(page.locator('.network-word-budget')).toContainText('/ 1000 词');
-
-  // 点击完成按钮退回浏览态，确认内容正常渲染
-  await page.locator('.network-word-budget').getByRole('button', { name: /完成/ }).click();
-  await expect(page.locator('.network-card-browse .rich-doc')).toContainText(
-    '省流版500字核心概述'
-  );
-
-  // 4. 切换到「完整版」，点击「编辑」按钮输入详细 Markdown 并使用工具栏粗体按钮
-  await page.getByRole('tab', { name: /完整版/ }).click();
-  await page.locator('.network-word-budget').getByRole('button', { name: /编辑/ }).click();
-  await expect(page.locator('.network-card-scroll .tiptap')).toBeVisible();
-  await page.locator('.network-card-scroll .tiptap').click();
-  await page.getByRole('button', { name: '粗体', exact: true }).click();
-  await page.keyboard.type('完整版1000字详细实验记录与 Case Show');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.network-card-browse .rich-doc')).toContainText(
-    '完整版1000字详细实验记录'
-  );
-
-  // 5. 连续向外追问 3 层问题，验证同心双环最多只展示 2 层并折叠更深层
+  // 3. 追问新问题，测试绿/橙/红/紫四色切换与 ✕ / ○ / ✓ 状态图标切换
   await page.getByRole('button', { name: /追问新问题/ }).click();
-  await page.getByLabel('问题标题').fill('第1层问题：BF16 与 FP8 对 Verify 有什么影响？');
-  await page.getByRole('button', { name: /追问新问题/ }).click();
-  await page.getByLabel('问题标题').fill('第2层问题：Reject 后为什么从残差分布重采样？');
-  await page.getByRole('button', { name: /追问新问题/ }).click();
-  await page.getByLabel('问题标题').fill('第3层问题：KV Cache 回滚指针怎么写？');
+  await page.getByLabel('问题标题').fill('选择不同的 python 训练器的区别是什么？');
+  await page.getByRole('radio', { name: '颜色：紫色' }).click();
+  await page.getByRole('radio', { name: '已讲透' }).click();
+  await expect(page.locator('.network-node-card.hop-0')).toHaveClass(/node-color-purple/);
+  await expect(page.locator('.network-node-card.hop-0 .net-mastery-mark')).toHaveText('✓');
 
-  // 回到核心事项：应只看到核心事项(0层) + 第1层 + 第2层（共3个卡片），第3层被折叠为 +1
-  await page.getByRole('button', { name: '核心事项', exact: true }).click();
-  await expect(page.locator('.network-node-card')).toHaveCount(3);
-  await expect(page.locator('.network-hidden-hop-badge')).toContainText('+1');
+  // 4. 验证画布出现红线连接「上一问题」（核心事项 -> 当前追问问题）及 ↩ 上一题标记
+  await expect(page.locator('path.network-edge-line.is-prev-trail')).toHaveCount(1);
+  await expect(page.locator('.network-prev-badge')).toContainText('上一题');
 
-  // 6. 打开「全页编辑」并成功返回知识网络
-  await page.locator('.network-card-top-actions').getByRole('button', { name: /全页编辑/ }).click();
+  // 5. 点击「展开全文」直接进入全页 Markdown 读写，写完返回仍保留当前焦点与上一题红线
+  await page.getByRole('button', { name: /展开全文/ }).click();
   await expect(page.locator('.markdown-workspace')).toBeVisible();
+  await page.locator('.markdown-workspace .tiptap').click();
+  await page.keyboard.type('合并后的完整 Markdown 笔记：包含训练器对比、公式与源码行号。');
   await page.getByRole('button', { name: '返回知识网络' }).click();
+
   await expect(page.locator('.network-workspace')).toBeVisible();
+  await expect(page.locator('.network-expand-fulltext-btn')).toContainText('已写');
+  await expect(page.locator('path.network-edge-line.is-prev-trail')).toHaveCount(1);
 
   expect(pageErrors).toEqual([]);
 });
