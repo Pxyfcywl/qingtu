@@ -37,7 +37,7 @@ import {resolveRestoredScrollTop} from '../domain/workspace-session';
 export function getEditorScrollContainer(editor:Editor|null,fullPage:boolean):HTMLElement|null{
   if(!editor||editor.isDestroyed)return null;
   const dom=editor.view.dom;
-  if(!fullPage)return dom.closest<HTMLElement>('.card-body');
+  if(!fullPage)return dom.closest<HTMLElement>('.card-body,.network-card-scroll');
   const parent=dom.parentElement;
   return parent&&!parent.classList.contains('body-editor')?parent:dom;
 }
@@ -117,7 +117,7 @@ export interface EditorViewportSnapshot {
 }
 
 function InlineEditorTools({children}:{id:string;children:React.ReactNode}){return <div className="editor-tools markdown-format-tools" aria-label="正文格式工具栏" onMouseDown={event=>{if(!(event.target instanceof HTMLSelectElement))event.preventDefault();}}>{children}</div>;}
-export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,onFinish,onEditorReady,onSessionChange,onWordCountChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void;onWordCountChange?:(words:number)=>void}) {
+export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,inlineTools=false,onFinish,onEditorReady,onSessionChange,onWordCountChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;inlineTools?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void;onWordCountChange?:(words:number)=>void}) {
   const [entryPoint]=useState(()=>takeBodyEditPoint(id));const [,selectionTick]=useState(0);
   const [entryScroll]=useState(scrollTop);
   const [entryScrollRatio]=useState(initialScrollRatio);
@@ -197,7 +197,7 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
   };
   const editor=useEditor({extensions:bodyExtensions(),
     content:body,autofocus:false,editorProps:{attributes:{class:'rich-doc editor-content nodrag nopan nowheel'},
-      handleScrollToSelection(view){if(fullPage)return false;const rect=revealEditorCaret(view);window.dispatchEvent(new CustomEvent('qingtu-reveal-caret',{detail:{docId:originDoc.current,rect}}));return true;},
+      handleScrollToSelection(view){if(fullPage||inlineTools)return false;const rect=revealEditorCaret(view);window.dispatchEvent(new CustomEvent('qingtu-reveal-caret',{detail:{docId:originDoc.current,rect}}));return true;},
       handleKeyDown(_view,event){
         if(event.key==='Escape'&&!event.isComposing){finishEditing();return true;}
         const current=editorRef.current;
@@ -447,7 +447,7 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
   const tb=toolbarRef.current??inspectEditorToolbarState(editor.state);
   toolbarRef.current=tb;
   const button=(label:string,icon:React.ReactNode,action:()=>void,active=false)=><button type="button" title={label} aria-label={label} className={active?'active':''} onClick={action}>{icon}</button>;
-  const Tools=fullPage?InlineEditorTools:FloatingEditorTools;
+  const Tools=fullPage||inlineTools?InlineEditorTools:FloatingEditorTools;
   return <div className="body-editor nodrag nopan nowheel" onKeyDown={e=>{if(!((e.ctrlKey||e.metaKey)&&['s','z','/'].includes(e.key.toLowerCase())))e.stopPropagation();}} onPointerDown={e=>e.stopPropagation()}>
     <Tools id={id}>
       <select aria-label="段落格式" value={tb.headingLevel} onChange={event=>{const level=Number(event.target.value);if(level)editor.chain().focus().setHeading({level:level as 1|2|3|4|5|6}).run();else editor.chain().focus().setParagraph().run();}}><option value="0">正文</option>{[1,2,3,4,5,6].map(level=><option key={level} value={level}>标题 {level}</option>)}</select>

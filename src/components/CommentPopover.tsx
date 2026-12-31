@@ -784,7 +784,7 @@ export default function CommentOverlay() {
         browseSelection = snapshot.browseSelection;
       }
       const existingComment = !browseSelection && !domImageAssetId ? inspectExistingCommentSpan(target, nodeId) : null;
-      const canPasteIntoCard = Boolean(target.closest('.card-body'));
+      const canPasteIntoCard = Boolean(target.closest('.card-body,.network-card-scroll'));
       const coords = clampContextMenuCoords(event.clientX, event.clientY);
       setContextMenu({
         x: coords.x,

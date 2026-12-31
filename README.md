@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.37](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.37) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.38](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.38) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.37 · 同心双环 2 层「知识网络」与省流版/完整版双卡片工作区（首页并列知识网络 · 核心事项向外自由球网连线 · 单屏 2 层聚焦 + `+N` 深层折叠 · 省流版 `≤ 1000 词` 硬门禁与完整版无上限 Markdown）（2026-12-31）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.38 · 知识网络右侧卡片内联编辑修复与同心双环 2 层「知识网络」工作区（修复知识网络抽屉点击编辑空白崩溃 · 黏性内联格式工具栏与双击节点直入编辑 · 省流版 `≤ 1000 词` 硬门禁与完整版无上限 Markdown）（2026-12-31）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.38：知识网络右侧卡片内联编辑修复与黏性工具栏优化
+
+修复 `v0.1.37` 在同心双环知识网络右侧卡片点击「编辑」或占位区时，因编辑器默认挂载依赖 `ReactFlowProvider` 的画布悬浮工具栏（`useViewport`）导致整个应用界面变为空白的问题：
+
+- **抽屉独立黏性内联工具栏（`inlineTools`）**：知识网络右侧抽屉进入「省流版 / 完整版」编辑时切换为不依赖 React Flow 的黏性内联格式工具栏，长文滚动时工具栏常驻卡片顶部并启用原生光标滚动跟随。
+- **双击节点直编、浏览态右键直粘与真实浏览器端到端回归**：支持双击同心双环上的节点直接聚焦并打开右侧编辑器，补齐卡片浏览态右键直接「粘贴」及新增 Playwright 真实浏览器端到端编辑回归测试（`tests/ui/knowledge-network.spec.ts`）。[v0.1.38 安装与修复说明](docs/release/0.1.38-install.md)。
 
 ## v0.1.37：同心双环 2 层「知识网络」与省流版 / 完整版双卡片工作区
 

@@ -1064,3 +1064,41 @@
     display: none;
   }
 }
+
+.network-card-scroll .body-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 240px;
+}
+
+.network-card-scroll .markdown-format-tools {
+  position: sticky;
+  top: -16px;
+  z-index: 6;
+  margin: -16px -18px 12px;
+  padding: 8px 14px;
+  background: rgba(251, 253, 253, 0.96);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid #e5eef1;
+  gap: 3px;
+}
+
+.network-card-scroll .markdown-format-tools select {
+  border: 1px solid #dce6ea;
+  background: #ffffff;
+  border-radius: 5px;
+  max-width: 150px;
+  padding: 3px 6px;
+  color: #4f6478;
+  font-size: 12px;
+}
+
+.network-card-scroll .editor-content {
+  padding: 4px 2px 18px;
+  min-height: 200px;
+}
+
+.network-card-scroll .editor-hint {
+  padding: 8px 2px 0;
+  border-top: 1px dashed #ebf0f3;
+}

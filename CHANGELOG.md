@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.38 · 知识网络右侧卡片内联编辑白屏崩溃修复与黏性工具栏优化
+
+2026-12-31，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **修复知识网络抽屉点击编辑触发整页空白崩溃**：`BodyEditor`（`src/components/Editor.tsx`）新增 `inlineTools` 属性并在 `KnowledgeNetwork.tsx` 右侧抽屉中启用 `InlineEditorTools` 与原生滚动容器（`.network-card-scroll`），彻底消除在 `ReactFlowProvider` 外部挂载 `FloatingEditorTools`（调用 `@xyflow/react` 的 `useViewport()`）引发的未捕获渲染异常。
+- **黏性工具栏、双击直编与端到端回归防护**：为知识网络卡片编辑器配置顶部黏性格式工具栏样式（`src/styles-network.css`），支持双击同心环节点直接进入右侧卡片编辑，补齐浏览态卡片右键「粘贴」支持（`CommentPopover.tsx`），并新增 Playwright 真实浏览器端到端回归测试（`tests/ui/knowledge-network.spec.ts`）。
+
+142 项前端单元测试（29 个测试套件）、Playwright 浏览器端到端编辑回归与 33 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.37 · 同心双环 2 层「知识网络」与省流版/完整版双卡片工作区
 
 2026-12-31，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

@@ -142,7 +142,7 @@ export default function App() {
         if(compositionActive.current||getState().busy||document.querySelector('dialog[open]'))return;
         const active=document.activeElement;
         if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement){
-          if(active.closest('.comment-popover,.math-popover,.search-field,.pdf-workspace')||active.getAttribute('data-uncommitted-error')==='true'){
+          if(active.closest('.comment-popover,.math-popover,.search-field,.network-finder-input,.pdf-workspace')||active.getAttribute('data-uncommitted-error')==='true'){
             document.execCommand(event.payload==='redo'?'redo':'undo');
             return;
           }

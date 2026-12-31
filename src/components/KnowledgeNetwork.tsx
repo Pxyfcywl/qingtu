@@ -867,6 +867,15 @@ export default function KnowledgeNetwork({
                   data-net-node-id={node.id}
                   className={`network-node-card hop-${placement.hop} ${isRoot ? 'is-root-anchor' : ''} ${draggingNodeId === node.id ? 'is-dragging' : ''}`}
                   style={{ left: `${coords.x}px`, top: `${coords.y}px` }}
+                  onDoubleClick={e => {
+                    e.stopPropagation();
+                    navigateToNode(node.id, true);
+                    patchState({
+                      selectedId: node.id,
+                      editingId: encodeBodyTargetId(node.id, cardVariant),
+                      titleEditing: null,
+                    });
+                  }}
                 >
                   {placement.hiddenDeeperCount > 0 && (
                     <span
@@ -1302,6 +1311,7 @@ export default function KnowledgeNetwork({
                 key={targetBodyId}
                 id={targetBodyId}
                 body={activeBody}
+                inlineTools
                 onFinish={() => patchState({ editingId: null })}
                 onWordCountChange={
                   cardVariant === 'brief' ? words => setLiveBriefWords(words) : undefined

@@ -122,7 +122,8 @@ export async function importFiles(files:File[],targetId?:string,drop?:{position:
     editDocument(doc=>{const node=doc.nodes[target],intoCard=node.kind==='card'&&!drop;if(drop){doc.layoutMode='free';for(const [id,position] of Object.entries(drop.positions))if(doc.nodes[id])doc.nodes[id].position=position;}
       for(const [index,asset] of assets.entries()){
       const kind:NodeKind=asset.mime==='application/pdf'?'pdf':asset.mime.startsWith('video/')?'video':'image';
-      if(intoCard&&kind!=='pdf')(node.body.content??=[]).push({type:kind==='video'?'video':'assetImage',attrs:{assetId:asset.id,alt:asset.name}});
+      if(isNetworkDocument(doc)&&kind==='pdf')throw new Error('知识网络卡片支持内嵌图片与视频；PDF 文献请在思维导图中作为文献节点打开');
+      if((intoCard||isNetworkDocument(doc))&&kind!=='pdf')(node.body.content??=[]).push({type:kind==='video'?'video':'assetImage',attrs:{assetId:asset.id,alt:asset.name}});
       else{const id=addChild(doc,target,kind);doc.nodes[id].assetId=asset.id;doc.nodes[id].altText=asset.name;if(!doc.nodes[id].title&&(kind==='image'||kind==='pdf'))doc.nodes[id].title=cleanAssetTitle(asset.name,kind==='pdf'?'PDF 文档':'图片');if(drop)doc.nodes[id].position={x:drop.position.x+index*35,y:drop.position.y+index*35};selected=id;}
     }if(intoCard&&assets.some(a=>a.mime!=='application/pdf'))node.contentCollapsed=false;});patchState({selectedId:selected,editingId:null,titleEditing:null});
   }catch(error){if(current())showError(error);}
