@@ -1,8 +1,8 @@
-import { lazy,memo,Suspense,useCallback,useEffect,useRef,type ReactNode } from 'react';
+import { lazy,memo,Suspense,useCallback,useEffect,useRef,type CSSProperties,type ReactNode } from 'react';
 import { AlertOctagon,AlertTriangle,Flame,Info,Lightbulb } from 'lucide-react';
 import { ImageAsset,VideoAsset } from './Media';
 import type { RichNode } from '../domain/types';
-import {orderedListNumbers,orderedStart} from '../domain/list-numbers';
+import {orderedListMeta,orderedStart,type OrderedListMeta} from '../domain/list-numbers';
 import {CALLOUT_META,normalizeCalloutKind,type CalloutKind} from './TyporaExtensions';
 import {normalizeCommentColor} from '../domain/comment';
 import {installFlatTableAutoScaler} from './flat-table';
@@ -55,8 +55,8 @@ function RichTable({tableNode,flat,children,onToggle}:{tableNode:RichNode;flat:b
     </div>
   </div>;
 }
-function render(node: RichNode,key: string,path: number[],numbers:Record<string,string>,onToggleTask?:(path:number[],checked:boolean)=>void,onToggleTableFlat?:(path:number[],flat:boolean)=>void): ReactNode {
-  const children=node.content?.map((x,i)=>render(x,key+'.'+i,[...path,i],numbers,onToggleTask,onToggleTableFlat));
+function render(node: RichNode,key: string,path: number[],listMeta:OrderedListMeta,onToggleTask?:(path:number[],checked:boolean)=>void,onToggleTableFlat?:(path:number[],flat:boolean)=>void): ReactNode {
+  const children=node.content?.map((x,i)=>render(x,key+'.'+i,[...path,i],listMeta,onToggleTask,onToggleTableFlat));
   switch(node.type) {
     case 'doc':return <div key={key} className="rich-doc">{children}</div>;
     case 'text': {
@@ -90,7 +90,10 @@ function render(node: RichNode,key: string,path: number[],numbers:Record<string,
     case 'heading':{const Tag=(`h${Math.max(1,Math.min(6,Number(node.attrs?.level??1)))}`) as 'h1'|'h2'|'h3'|'h4'|'h5'|'h6';return <Tag key={key}>{children}</Tag>;}
     case 'bulletList':return <ul key={key}>{children}</ul>;
     case 'orderedList':return <ol key={key} start={orderedStart(node.attrs?.start)}>{children}</ol>;
-    case 'listItem':return <li key={key} data-list-number={numbers[key]}>{children}</li>;
+    case 'listItem':{
+      const num=listMeta.labels[key],pad=listMeta.pads[key];
+      return <li key={key} data-list-number={num} style={pad?{'--li-pad':pad} as CSSProperties:undefined}>{children}</li>;
+    }
     case 'taskList':return <ul key={key} className="task-list" data-type="taskList">{children}</ul>;
     case 'taskItem':{
       const checked=Boolean(node.attrs?.checked);
@@ -147,18 +150,22 @@ const MemoRichTopBlock=memo(function MemoRichTopBlock({
   onToggleTableFlat:(path:number[],flat:boolean)=>void;
 }){
   const blockKey='root.'+index;
-  // Compute orderedListNumbers locally for this top-level subtree so untouched
+  // Compute orderedListMeta locally for this top-level subtree so untouched
   // sibling blocks never invalidate when another block changes.
-  const numbers=orderedListNumbers({type:'doc',content:[node]});
-  const remapped:Record<string,string>={};
-  for(const [k,v] of Object.entries(numbers)){
-    remapped[k.replace(/^root\.0/,blockKey)]=v;
+  const localMeta=orderedListMeta({type:'doc',content:[node]});
+  const remappedLabels:Record<string,string>={};
+  const remappedPads:Record<string,string>={};
+  for(const [k,v] of Object.entries(localMeta.labels)){
+    remappedLabels[k.replace(/^root\.0/,blockKey)]=v;
+  }
+  for(const [k,v] of Object.entries(localMeta.pads)){
+    remappedPads[k.replace(/^root\.0/,blockKey)]=v;
   }
   return <>{render(
     node,
     blockKey,
     [index],
-    remapped,
+    {labels:remappedLabels,pads:remappedPads},
     hasTaskHandler?onToggleTask:undefined,
     hasTableFlatHandler?onToggleTableFlat:undefined
   )}</>;
@@ -172,7 +179,7 @@ export const RichContent=memo(function RichContent({body,onToggleTask,onToggleTa
   const stableToggleTask=useCallback((path:number[],checked:boolean)=>{taskRef.current?.(path,checked);},[]);
   const stableToggleFlat=useCallback((path:number[],flat:boolean)=>{flatRef.current?.(path,flat);},[]);
   if(body.type!=='doc'){
-    return <>{render(body,'root',[],orderedListNumbers(body),onToggleTask,onToggleTableFlat)}</>;
+    return <>{render(body,'root',[],orderedListMeta(body),onToggleTask,onToggleTableFlat)}</>;
   }
   return <div className="rich-doc">
     {body.content?.map((child,i)=><MemoRichTopBlock

@@ -12,7 +12,7 @@ import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,FormattedPaste,inse
 import FloatingEditorTools from './FloatingEditorTools';
 import {openImagePreview} from './Media';
 import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage } from '../bridge';
-import { addAsset,editDocument,getAssetById,patchState,redoCommand,showError,getState,undoCommand } from '../state';
+import { addAsset,editDocument,getAssetById,patchState,redoCommand,showError,getState,subscribeState,undoCommand } from '../state';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
 import { countRichBodyWords, decodeBodyTargetId, getNodeVariantBody, MAX_BRIEF_WORDS, setNodeVariantBody } from '../domain/network';
@@ -38,6 +38,8 @@ export function getEditorScrollContainer(editor:Editor|null,fullPage:boolean):HT
   if(!editor||editor.isDestroyed)return null;
   const dom=editor.view.dom;
   if(!fullPage)return dom.closest<HTMLElement>('.card-body,.network-card-scroll');
+  const scroll=dom.closest<HTMLElement>('.markdown-editor-scroll');
+  if(scroll)return scroll;
   const parent=dom.parentElement;
   return parent&&!parent.classList.contains('body-editor')?parent:dom;
 }
@@ -117,7 +119,9 @@ export interface EditorViewportSnapshot {
 }
 
 function InlineEditorTools({children}:{id:string;children:React.ReactNode}){return <div className="editor-tools markdown-format-tools" aria-label="正文格式工具栏" onMouseDown={event=>{if(!(event.target instanceof HTMLSelectElement))event.preventDefault();}}>{children}</div>;}
-export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,inlineTools=false,onFinish,onEditorReady,onSessionChange,onWordCountChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;inlineTools?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void;onWordCountChange?:(words:number)=>void}) {
+export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,inlineTools=false,headerSlot,onFocusHeader,onFinish,onEditorReady,onSessionChange,onWordCountChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;inlineTools?:boolean;headerSlot?:React.ReactNode;onFocusHeader?:()=>void;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void;onWordCountChange?:(words:number)=>void}) {
+  const focusHeaderRef=useRef(onFocusHeader);
+  focusHeaderRef.current=onFocusHeader;
   const [entryPoint]=useState(()=>takeBodyEditPoint(id));const [,selectionTick]=useState(0);
   const [entryScroll]=useState(scrollTop);
   const [entryScrollRatio]=useState(initialScrollRatio);
@@ -201,6 +205,13 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
       handleKeyDown(_view,event){
         if(event.key==='Escape'&&!event.isComposing){finishEditing();return true;}
         const current=editorRef.current;
+        if(fullPage&&focusHeaderRef.current&&event.key==='ArrowUp'&&!event.isComposing&&!event.shiftKey&&!event.altKey&&!event.metaKey&&!event.ctrlKey){
+          if(current&&current.state.selection.empty&&current.state.selection.from<=1){
+            event.preventDefault();
+            focusHeaderRef.current();
+            return true;
+          }
+        }
         if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='c'){
           if(copySelectedImage(current)){event.preventDefault();event.stopPropagation();return true;}
         }
@@ -256,11 +267,17 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
         drop(){prepareDiscreteEdit(editorRef.current);return false;},
         copy(_view,event){if(copySelectedImage(editorRef.current)){event.preventDefault();return true;}return false;},
         compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
+    onCreate({editor:ed}){
+      lastPmDoc.current=ed.state.doc;
+      dirty.current=false;
+      discretePending.current=false;
+      if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}
+      seedPmRichCache(ed.state.doc,committedBodyRef.current);
+    },
     onSelectionUpdate({editor:ed}){syncToolbar(ed);},
     onUpdate({editor:ed,transaction}) {if(transaction.getMeta('uiEvent')==='paste'||transaction.getMeta('uiEvent')==='drop')discretePending.current=true;dirty.current=true;syncToolbar(ed);if(wordCountChangeRef.current){wordCountChangeRef.current(countRichBodyWords(serializePmDocIncremental(ed.state.doc)));}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
   },[id]);
   editorRef.current=editor;
-  useEffect(()=>{if(editor&&!lastPmDoc.current){lastPmDoc.current=editor.state.doc;seedPmRichCache(editor.state.doc,committedBodyRef.current);}},[editor]);
   useEffect(()=>{
     if(!editor)return;
     const onDiscrete=()=>prepareDiscreteEdit(editor);
@@ -391,17 +408,22 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
   },[editor,id]);
   useEffect(()=>{
     if(!editor)return;
-    const {nodeId,variant}=decodeBodyTargetId(id);
-    const latestNode=getState().doc?.nodes[nodeId];
-    const current=latestNode?getNodeVariantBody(latestNode,variant):undefined;
-    if(!current||current===committedBodyRef.current)return;
-    committedBodyRef.current=current;
-    dirty.current=false;
-    discretePending.current=false;
-    syncEditorBodyIncremental(editor,current);
-    lastPmDoc.current=editor.state.doc;
-    wordCountChangeRef.current?.(countRichBodyWords(current));
-  },[body,editor,id]);
+    const syncFromStore=()=>{
+      if(editor.isDestroyed)return;
+      const {nodeId,variant}=decodeBodyTargetId(id);
+      const latestNode=getState().doc?.nodes[nodeId];
+      const current=latestNode?getNodeVariantBody(latestNode,variant):undefined;
+      if(!current||current===committedBodyRef.current)return;
+      committedBodyRef.current=current;
+      dirty.current=false;
+      discretePending.current=false;
+      syncEditorBodyIncremental(editor,current);
+      lastPmDoc.current=editor.state.doc;
+      wordCountChangeRef.current?.(countRichBodyWords(current));
+    };
+    syncFromStore();
+    return subscribeState(syncFromStore);
+  },[editor,id]);
   if(!editor)return null;
   async function insertSystemClipboardImage() {
     const currentEditor=editorRef.current;
@@ -477,7 +499,7 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
       {!fullPage&&button('全页编辑卡片',<Maximize size={16}/>,()=>openMarkdownCard(id))}
       {button('完成编辑',<Check size={16}/>,finishEditing)}
     </Tools>
-    <EditorContent editor={editor}/>
+    {fullPage&&headerSlot?<div className="markdown-editor-scroll">{headerSlot}<EditorContent editor={editor}/></div>:<EditorContent editor={editor}/>}
     {!fullPage&&<div className="editor-hint">支持 Typora 语法：[] 待办 · ==高亮== · &gt; [!NOTE] 提示块 · $$ 回车公式 · ```mermaid 图表 · ```widget 交互组件 · |a|b| 建表 · Esc 完成</div>}
   </div>;
 }

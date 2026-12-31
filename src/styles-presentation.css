@@ -797,10 +797,16 @@
 .bento-card-body p:last-child {
   margin-bottom: 0 !important;
 }
-.bento-card-body ul,
-.bento-card-body ol {
+.bento-card-body ul {
   margin: 0 !important;
   padding-left: 1.35em !important;
+}
+.bento-card-body ol {
+  margin: 0 !important;
+  padding-left: 0 !important;
+}
+.bento-card-body li[data-list-number] {
+  padding-left: var(--li-pad, 1.48em) !important;
 }
 .bento-card-body li {
   margin: 0 0 6px !important;
@@ -954,14 +960,20 @@
 .presentation-body h6:first-child {
   margin-top: 0;
 }
-.presentation-body ul,
-.presentation-body ol {
+.presentation-body ul {
   margin: 0 0 var(--pres-block-gap, 16px);
   padding-left: 1.55em;
+}
+.presentation-body ol {
+  margin: 0 0 var(--pres-block-gap, 16px);
+  padding-left: 0;
 }
 .presentation-body li {
   margin: 0 0 calc(var(--pres-block-gap, 16px) * 0.58);
   padding-left: 0.15em;
+}
+.presentation-body li[data-list-number] {
+  padding-left: var(--li-pad, 1.48em);
 }
 .presentation-body li::marker {
   color: var(--slide-branch-accent, var(--pres-accent));

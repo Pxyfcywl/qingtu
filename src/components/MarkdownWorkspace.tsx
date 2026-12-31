@@ -15,12 +15,150 @@ import {
   resolveRestoredScrollTop,
   saveMarkdownSession,
 } from '../domain/workspace-session';
-import {commitDrafts,registerDraft} from '../editing';
-import {editDocument,getState,showError} from '../state';
+import { commitDrafts,registerDraft } from '../editing';
+import { editDocument,getState,redoCommand,showError,subscribeState,undoCommand } from '../state';
 import '../styles-markdown.css';
 
 type Mode='rich'|'source'|'split';
 const MarkdownPresentation=lazy(()=>import('./MarkdownPresentation'));
+
+function sanitizePageTitle(raw:string):string{
+  return raw.replace(/[\r\n]+/g,' ');
+}
+
+function MarkdownPageTitle({
+  node,
+  variantStyle='page',
+  inputRef,
+  onEnterBody,
+  onEscape,
+}:{
+  node:MindNode;
+  variantStyle?:'page'|'source'|'preview';
+  inputRef?:React.RefObject<HTMLTextAreaElement|null>;
+  onEnterBody?:()=>void;
+  onEscape?:()=>void;
+}){
+  const [value,setValue]=useState(node.title);
+  const draftRef=useRef(node.title);
+  const composingRef=useRef(false);
+  const localRef=useRef<HTMLTextAreaElement|null>(null);
+  const setFieldRef=useCallback((el:HTMLTextAreaElement|null)=>{
+    localRef.current=el;
+    if(inputRef)(inputRef as React.MutableRefObject<HTMLTextAreaElement|null>).current=el;
+  },[inputRef]);
+
+  useEffect(()=>{
+    const syncTitle=()=>{
+      if(composingRef.current)return;
+      const live=getState().doc?.nodes[node.id]?.title;
+      if(typeof live==='string'&&live!==draftRef.current){
+        draftRef.current=live;
+        setValue(live);
+      }
+    };
+    syncTitle();
+    return subscribeState(syncTitle);
+  },[node.id]);
+
+  const syncHeight=useCallback(()=>{
+    const el=localRef.current;
+    if(!el)return;
+    el.style.height='0px';
+    el.style.height=`${Math.max(38,el.scrollHeight)}px`;
+  },[]);
+
+  useLayoutEffect(()=>{syncHeight();},[value,variantStyle,syncHeight]);
+  useEffect(()=>{
+    const el=localRef.current;
+    if(!el||typeof ResizeObserver==='undefined')return;
+    const ro=new ResizeObserver(()=>syncHeight());
+    ro.observe(el);
+    return()=>ro.disconnect();
+  },[syncHeight]);
+
+  const persistTitle=useCallback((raw:string)=>{
+    const clean=sanitizePageTitle(raw);
+    editDocument(doc=>{
+      const target=doc.nodes[node.id];
+      if(!target||target.title===clean)return;
+      target.title=clean;
+      if(node.id===doc.rootId){
+        doc.title=clean.trim()||(isNetworkDocument(doc)?'未命名知识网络':'未命名思维导图');
+      }
+    },{group:'title:'+node.id});
+  },[node.id]);
+
+  useEffect(()=>{
+    return registerDraft('markdown-page-title:'+node.id,{
+      commit:()=>persistTitle(draftRef.current),
+      composing:()=>composingRef.current,
+    });
+  },[node.id,persistTitle]);
+
+  const doc=getState().doc;
+  const isNet=isNetworkDocument(doc);
+  const placeholder=isNet?(node.id===doc?.rootId?'输入核心事项标题…':'输入问题标题…'):'输入标题…';
+
+  return <div className={`markdown-page-title-shell is-${variantStyle}`}>
+    <div className="markdown-page-title-inner">
+      <textarea
+        ref={setFieldRef}
+        rows={1}
+        className="markdown-page-title-input"
+        aria-label="标题一"
+        placeholder={placeholder}
+        value={value}
+        onChange={event=>{
+          const next=sanitizePageTitle(event.currentTarget.value);
+          draftRef.current=next;
+          setValue(next);
+          if(!composingRef.current)persistTitle(next);
+        }}
+        onCompositionStart={()=>{composingRef.current=true;}}
+        onCompositionEnd={event=>{
+          composingRef.current=false;
+          const next=sanitizePageTitle(event.currentTarget.value);
+          draftRef.current=next;
+          setValue(next);
+          persistTitle(next);
+        }}
+        onFocus={()=>{try{commitDrafts();}catch{/* ignore */}}}
+        onBlur={()=>{if(!composingRef.current)persistTitle(draftRef.current);}}
+        onKeyDown={event=>{
+          if(event.nativeEvent.isComposing||composingRef.current)return;
+          if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='z'){
+            event.preventDefault();
+            event.stopPropagation();
+            if(event.shiftKey)redoCommand();
+            else undoCommand();
+            return;
+          }
+          if(event.key==='Enter'){
+            event.preventDefault();
+            persistTitle(draftRef.current);
+            onEnterBody?.();
+            return;
+          }
+          if(event.key==='ArrowDown'){
+            const el=event.currentTarget;
+            if(el.selectionStart===el.value.length&&el.selectionEnd===el.value.length){
+              event.preventDefault();
+              onEnterBody?.();
+            }
+            return;
+          }
+          if(event.key==='Escape'){
+            event.preventDefault();
+            event.stopPropagation();
+            persistTitle(draftRef.current);
+            onEscape?.();
+          }
+        }}
+      />
+    </div>
+  </div>;
+}
 export default function MarkdownWorkspace({node,variant='full',onReturn,toolbarContainer}:{node:MindNode;variant?:CardBodyVariant;onReturn:()=>void;toolbarContainer:HTMLElement|null}){
   const targetBodyId=useMemo(()=>encodeBodyTargetId(node.id,variant),[node.id,variant]);
   const activeBody=useMemo(()=>getNodeVariantBody(node,variant),[node,variant]);
@@ -38,6 +176,24 @@ export default function MarkdownWorkspace({node,variant='full',onReturn,toolbarC
   const sourceCommitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sourceHeadingOffsetsCache=useRef<{text:string;offsets:number[]}>({text:'',offsets:[]});
   const sourceField=useRef<HTMLTextAreaElement>(null),preview=useRef<HTMLDivElement>(null),editorRef=useRef<Editor|null>(null);
+  const richTitleRef=useRef<HTMLTextAreaElement|null>(null),sourceTitleRef=useRef<HTMLTextAreaElement|null>(null);
+  const focusRichBodyStart=useCallback(()=>{
+    const ed=editorRef.current;
+    if(ed&&!ed.isDestroyed){ed.commands.focus('start');}
+  },[]);
+  const focusRichTitleEnd=useCallback(()=>{
+    const el=richTitleRef.current;
+    if(!el)return;
+    el.focus();
+    const len=el.value.length;
+    try{el.setSelectionRange(len,len);}catch{/* ignore */}
+  },[]);
+  const focusSourceBodyStart=useCallback(()=>{
+    const field=sourceField.current;
+    if(!field)return;
+    field.focus();
+    try{field.setSelectionRange(0,0);}catch{/* ignore */}
+  },[]);
   const schema=useMemo(()=>getSchema(bodyExtensions()),[]);
   const commitSource=()=>{
     if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}
@@ -256,7 +412,7 @@ export default function MarkdownWorkspace({node,variant='full',onReturn,toolbarC
         const editor=editorRef.current;
         if(!editor||editor.isDestroyed)return;
         const dom=editor.view.dom;
-        const scrollPane=(dom.parentElement&&dom.parentElement.classList.contains('body-editor')?dom:dom.parentElement)??dom;
+        const scrollPane=getEditorScrollContainer(editor,true)??dom;
         const onScroll=()=>{
           if(raf)return;
           raf=requestAnimationFrame(()=>{
@@ -390,12 +546,15 @@ export default function MarkdownWorkspace({node,variant='full',onReturn,toolbarC
       {outlineVisible&&<DockedMarkdownOutline items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onCollapseToRail={()=>setOutlineVisible(false)} onJump={jump} onResizeWidth={setOutlineWidth} onResetWidth={resetOutlineWidth}/>}
       <div className="markdown-workspace-document">
         {!outlineVisible&&<FloatingOutlineRail items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onPinSidebar={()=>setOutlineVisible(true)} onJump={jump}/>}
-        {mode==='rich'?(()=>{const saved=getMarkdownSession(sessionKey);return <BodyEditor id={targetBodyId} body={activeBody} fullPage scrollTop={saved?.richScrollTop??0} initialScrollRatio={saved?.richScrollRatio??0} initialSelection={saved?.richSelectionFrom!==null&&saved?.richSelectionFrom!==undefined?{from:saved.richSelectionFrom,to:saved.richSelectionTo??saved.richSelectionFrom}:null} onFinish={onReturn} onEditorReady={editorReady} onSessionChange={handleRichSessionChange}/>;})():<>
+        {mode==='rich'?(()=>{const saved=getMarkdownSession(sessionKey);return <BodyEditor id={targetBodyId} body={activeBody} fullPage headerSlot={<MarkdownPageTitle node={node} variantStyle="page" inputRef={richTitleRef} onEnterBody={focusRichBodyStart} onEscape={onReturn}/>} onFocusHeader={focusRichTitleEnd} scrollTop={saved?.richScrollTop??0} initialScrollRatio={saved?.richScrollRatio??0} initialSelection={saved?.richSelectionFrom!==null&&saved?.richSelectionFrom!==undefined?{from:saved.richSelectionFrom,to:saved.richSelectionTo??saved.richSelectionFrom}:null} onFinish={onReturn} onEditorReady={editorReady} onSessionChange={handleRichSessionChange}/>;})():<>
           <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>支持 Typora / GFM 常用语法：<code>- [ ]</code> 待办列表、<code>==高亮==</code>、<code>[文字]&#123;&gt;&gt;批注&lt;&lt;&#125;</code> 彩虹文字批注、<code>:::table flat</code> 扁平化单行表格、<code>&lt;u&gt;下划线&lt;/u&gt;</code>、<code>~下标~</code> / <code>^上标^</code>、<code>&gt; [!NOTE]</code>（及 TIP / IMPORTANT / WARNING / CAUTION）提示块、<code>$$</code> 公式块、<code>```mermaid</code> 图表与 <code>```html-widget</code>（或 <code>```widget</code>）Gemini 交互式 HTML 组件。双栏使用 <code>:::columns 3:2</code> 与两个 <code>:::column</code> 分隔，末尾 <code>:::</code> 结束。</div></details></div>
           {error&&<div className="markdown-source-error" role="status">{error}。草稿保留在当前页，补全后自动同步。</div>}
           <div className={`markdown-source-layout ${mode==='split'?'is-split':''}`}>
-            <textarea ref={sourceField} aria-label="Markdown 源码" data-uncommitted-error={Boolean(error)?'true':undefined} spellCheck={false} value={source} onChange={event=>changeSource(event.target.value)} onCompositionStart={()=>composing.current=true} onCompositionEnd={event=>{composing.current=false;changeSource(event.currentTarget.value);}} onKeyDown={event=>{if(event.key==='Tab'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){event.preventDefault();const field=event.currentTarget,start=field.selectionStart,end=field.selectionEnd;changeSource(source.slice(0,start)+'  '+source.slice(end));requestAnimationFrame(()=>field.setSelectionRange(start+2,start+2));}}}/>
-            {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><RichContent body={activeBody} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[node.id]){const next=structuredClone(getNodeVariantBody(doc.nodes[node.id],variant));toggleBodyTaskAtPath(next,path,checked);setNodeVariantBody(doc.nodes[node.id],variant,next);}})} onToggleTableFlat={(path,flat)=>editDocument(doc=>{if(doc.nodes[node.id]){const next=structuredClone(getNodeVariantBody(doc.nodes[node.id],variant));toggleBodyTableFlatAtPath(next,path,flat);setNodeVariantBody(doc.nodes[node.id],variant,next);}})}/></div>}
+            <div className="markdown-source-pane">
+              {mode==='source'&&<MarkdownPageTitle node={node} variantStyle="source" inputRef={sourceTitleRef} onEnterBody={focusSourceBodyStart} onEscape={onReturn}/>}
+              <textarea ref={sourceField} aria-label="Markdown 源码" data-uncommitted-error={Boolean(error)?'true':undefined} spellCheck={false} value={source} onChange={event=>changeSource(event.target.value)} onCompositionStart={()=>composing.current=true} onCompositionEnd={event=>{composing.current=false;changeSource(event.currentTarget.value);}} onKeyDown={event=>{if(event.key==='ArrowUp'&&mode==='source'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.nativeEvent.isComposing&&event.currentTarget.selectionStart===0&&event.currentTarget.selectionEnd===0&&sourceTitleRef.current){event.preventDefault();const t=sourceTitleRef.current;t.focus();try{t.setSelectionRange(t.value.length,t.value.length);}catch{/* ignore */}return;}if(event.key==='Tab'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){event.preventDefault();const field=event.currentTarget,start=field.selectionStart,end=field.selectionEnd;changeSource(source.slice(0,start)+'  '+source.slice(end));requestAnimationFrame(()=>field.setSelectionRange(start+2,start+2));}}}/>
+            </div>
+            {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><MarkdownPageTitle node={node} variantStyle="preview" onEnterBody={focusSourceBodyStart} onEscape={onReturn}/><RichContent body={activeBody} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[node.id]){const next=structuredClone(getNodeVariantBody(doc.nodes[node.id],variant));toggleBodyTaskAtPath(next,path,checked);setNodeVariantBody(doc.nodes[node.id],variant,next);}})} onToggleTableFlat={(path,flat)=>editDocument(doc=>{if(doc.nodes[node.id]){const next=structuredClone(getNodeVariantBody(doc.nodes[node.id],variant));toggleBodyTableFlatAtPath(next,path,flat);setNodeVariantBody(doc.nodes[node.id],variant,next);}})}/></div>}
           </div>
         </>}
       </div>

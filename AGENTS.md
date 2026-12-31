@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.39）
+## 二、核心架构与功能模块索引（截至 v0.1.40）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -33,14 +33,15 @@
 ### 2. Typora 级 Markdown 编辑、扩展语法与源码双向同步
 - **编辑器内核**（`src/components/Editor.tsx`、`src/components/TyporaExtensions.ts`）：基于 Tiptap 3 / ProseMirror，行内代码 `RichCodeMark` 解除与加粗/斜体/链接/高亮/评论的互斥（完整兼容 Gemini 网页复合格式粘贴）。
 - **扩展语法双向映射**（`src/domain/markdown-document.ts`、`src/domain/markdown-paste.ts`、`src/components/FormattedPaste.ts`）：
-  - `- [ ]` / `[] ` 待办任务列表（画布浏览态与分屏预览均可直接单击打钩保存）；
+  - `- [ ]` / `[] ` 待办任务列表（画布浏览态与分屏预览均可直接单击打钩保存）与 `1. / 1.1 / 1.1.1` **紧凑自适应多级有序列表**（`v0.1.40`，`src/domain/list-numbers.ts` `orderedListMeta` / `--li-pad`，首层贴边对齐正文、子级每层仅紧凑递进 `1.05em` 并按同级最大位数自动对齐文字）；
   - `[原文]{>>yellow: 评论<<}` **7 色彩虹原位文字评论**（`src/domain/comment.ts`、`src/components/CommentExtension.ts`、`src/components/CommentPopover.tsx`）：统一通过右键菜单「复制 / 粘贴 / 评论」触发，左键单击虚线文字在正上方弹出原位冒泡框查看、改色、编辑或删除；
   - `:::table flat` **左上角尖角扁平化微缩表格**（`src/components/flat-table.ts`、`src/components/RichContent.tsx`）：每栏强制单行展开（保留本人手动多行），超宽表格按论文 `\resizebox` 方式自动等比微缩至一屏看全（保底 `62%`）；
   - `$...$` / `$$...$$` **双栏防抖数学公式悬浮框**（`src/domain/latex-preview.ts`、`src/components/MathPopover.tsx`、`src/components/math-node-view.ts`）：点击公式弹出左右双栏气泡（不撑大原表格单元格），右侧实时预览在语法未闭合时锁定上一帧正确画面，内置 `、frac｛a｝｛b｝` → `\frac{a}{b}` 等中文输入法 1:1 光标安全纠错（保留 `\text{...}` 内正常顿号）；
   - ```` ```html-widget ````（及 `widget` / `interactive` / `gemini`）**沙盒交互式 HTML 组件**（`src/domain/html-widget.ts`、`src/components/widget-runtime.ts`、`src/components/HtmlWidgetBlock.tsx`）：通过独立无权限 `qwidget://` 自定义协议（`connect-src 'none'`）隔离运行，支持直接粘贴完整 HTML 自动封装、高度自适应与全屏交互；
   - ```` ```mermaid ```` 本地 Pele 1.6.0 实时矢量图表（`src/components/DiagramBlock.tsx`）与 `:::columns 3:2` 双栏布局。
 
-### 3. 全页 Markdown 结构化融合大纲（`v0.1.31`）
+### 3. 全页 Markdown 固定「标题一」联动与结构化融合大纲（`v0.1.31 ~ v0.1.40`）
+- **顶部固定内置「标题一」双向同步**（`v0.1.40`，`src/components/MarkdownWorkspace.tsx`、`src/components/Editor.tsx`）：全页编辑（即时编辑 / 源码 / 分屏预览）在正文首行上方固定内置多行自适应 `30px`「标题一」（`MarkdownPageTitle`），直接编辑标题一实时同步 `node.title`、顶部标签名与根节点文档标题，完整接入统一撤销/重做栈并支持 `Enter` / `↓` / `↑` 在标题一与正文间无感流转。
 - **大纲模型与视图**（`src/domain/outline.ts`、`src/components/MarkdownOutline.tsx`、`src/components/MarkdownWorkspace.tsx`）：
   - **富文本标题提取**：完整保留并渲染标题内的行内数学公式（`$p(x)$`）与行内代码标签，按祖先栈归一化视觉深度（即使以 `H2` 起步或跳级也自动对齐层级）。
   - **知识库树形折叠 + `#` 论文编号 + Scroll-Spy**：支持父章节 `▾/▸` 折叠与一键收起子级、顶部 `#` 一键切换 `1 / 1.1 / 1.2.1` 论文式自动编号（不改写 Markdown 原文）、随滚动与光标实时高亮当前章节及阅读进度百分比、拖拽右边缘自由调节大纲宽度（`188px ~ 440px`，记忆于本地偏好）。

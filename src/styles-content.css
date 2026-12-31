@@ -16,9 +16,11 @@
 .rich-doc pre .hljs-link{color:#569cd6;text-decoration:underline}
 .rich-doc pre .hljs-emphasis{font-style:italic}.rich-doc pre .hljs-strong{font-weight:700}
 .rich-doc pre .hljs-addition{color:#b5cea8;background:#233b27}.rich-doc pre .hljs-deletion{color:#f48771;background:#4b2424}
-.rich-doc ol{list-style:none;padding-left:3.5em}
+.rich-doc ol{list-style:none;padding-left:0;margin:8px 0}
+.rich-doc li[data-list-number]>ol{margin:3px 0 3px calc(1.05em - var(--li-pad,1.48em))}
 .rich-doc ol>li{position:relative;list-style:none}
-.rich-doc ol>li[data-list-number]::before{content:attr(data-list-number);position:absolute;right:calc(100% + .55em);top:0;white-space:nowrap;font-variant-numeric:tabular-nums;color:inherit}
+.rich-doc ol>li[data-list-number]{padding-left:var(--li-pad,1.48em)}
+.rich-doc ol>li[data-list-number]::before{content:attr(data-list-number);position:absolute;left:0;top:0;white-space:nowrap;font-variant-numeric:tabular-nums;color:inherit}
 .card-body{max-height:clamp(220px,60vh,560px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .card-body::-webkit-scrollbar{display:none}
 .exporting .card-body{max-height:none;min-height:0!important;overflow:visible}

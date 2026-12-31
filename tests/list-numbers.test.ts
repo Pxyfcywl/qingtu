@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {getSchema} from '@tiptap/core';
-import {orderedListNumbers,orderedStart} from '../src/domain/list-numbers';
+import {orderedListLabelPad,orderedListMeta,orderedListNumbers,orderedStart} from '../src/domain/list-numbers';
 import {buildListNumberDecorations,isSingleTextblockInlineEdit} from '../src/components/ListNumbers';
 import {bodyExtensions} from '../src/components/Editor';
 import {EditorState} from '@tiptap/pm/state';
@@ -39,4 +39,24 @@ it('零 toJSON() 的 ProseMirror 节点编号装饰与 JSON 编号完全一致�
  const state=EditorState.create({doc:pmDoc});
  const inlineTr=state.tr.insertText('新增文字',state.doc.content.size-2);
  expect(isSingleTextblockInlineEdit(inlineTr)).toBe(true);
+});
+it('紧凑有序列表自适应序号留白：单数位紧凑贴边，双数位同级自动对齐不挤压文字',()=>{
+ const nestedBody:RichNode={type:'doc',content:[list(item(list(item(list(item())))))]};
+ const nestedMeta=orderedListMeta(nestedBody);
+ expect(Object.values(nestedMeta.labels)).toEqual(['1.','1.1','1.1.1']);
+ expect(Object.values(nestedMeta.pads)).toEqual(['1.48em','1.88em','2.72em']);
+
+ const twelveItems=Array.from({length:12},()=>item());
+ const twelveMeta=orderedListMeta({type:'doc',content:[list(...twelveItems)]});
+ expect(twelveMeta.labels['root.0.0']).toBe('1.');
+ expect(twelveMeta.labels['root.0.11']).toBe('12.');
+ // All 12 siblings align to the 2-digit '12.' width so item 9 and item 10 align cleanly
+ expect(twelveMeta.pads['root.0.0']).toBe(orderedListLabelPad('12.'));
+ expect(twelveMeta.pads['root.0.11']).toBe(orderedListLabelPad('12.'));
+
+ const schema=getSchema(bodyExtensions());
+ const pmDoc=schema.nodeFromJSON(nestedBody);
+ const decos=[...buildListNumberDecorations(pmDoc).find()].sort((a,b)=>a.from-b.from);
+ const styles=decos.map(d=>(d as unknown as {type:{attrs:{style:string}}}).type.attrs.style);
+ expect(styles).toEqual(['--li-pad:1.48em','--li-pad:1.88em','--li-pad:2.72em']);
 });

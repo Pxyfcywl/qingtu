@@ -77,7 +77,7 @@ export default function App() {
   },[]);
   useEffect(()=>{
     if(activeMarkdown&&(activeMarkdown.documentId!==doc?.id||!markdownActive))setActiveMarkdown(null);
-    setMarkdownTabs(tabs=>{const next=tabs.filter(tab=>library?.workspace?.openIds.includes(tab.documentId)&&(tab.documentId!==doc?.id||doc.nodes[tab.nodeId]?.kind==='card'));return next.length===tabs.length?tabs:next;});
+    setMarkdownTabs(tabs=>{let changed=false;const next=tabs.filter(tab=>library?.workspace?.openIds.includes(tab.documentId)&&(tab.documentId!==doc?.id||doc.nodes[tab.nodeId]?.kind==='card')).map(tab=>{if(tab.documentId===doc?.id){const liveTitle=doc.nodes[tab.nodeId]?.title??'';if(liveTitle!==tab.title){changed=true;return {...tab,title:liveTitle};}}return tab;});return !changed&&next.length===tabs.length?tabs:next;});
     if(activePdf&&(activePdf.documentId!==doc?.id||!pdfActive))setActivePdf(null);
     setPdfTabs(tabs=>{const next=tabs.filter(tab=>library?.workspace?.openIds.includes(tab.documentId)&&(tab.documentId!==doc?.id||(doc.nodes[tab.nodeId]?.kind==='pdf'&&!!doc.nodes[tab.nodeId]?.assetId)));return next.length===tabs.length?tabs:next;});
   },[doc?.id,doc?.nodes,library?.workspace?.openIds,activeMarkdown,markdownActive,activePdf,pdfActive]);

@@ -3,7 +3,7 @@ import type {Node as PMNode} from '@tiptap/pm/model';
 import {Plugin,PluginKey,type Transaction} from '@tiptap/pm/state';
 import {ReplaceStep} from '@tiptap/pm/transform';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
-import {orderedStart} from '../domain/list-numbers';
+import {orderedListLabelPad,orderedStart,widestOrderedNumber} from '../domain/list-numbers';
 
 const key=new PluginKey<DecorationSet>('hierarchicalListNumbers');
 
@@ -15,12 +15,16 @@ export function buildListNumberDecorations(doc:PMNode):DecorationSet{
     if(node.isTextblock||node.isAtom)return;
     if(node.type.name==='orderedList'){
       const start=orderedStart(node.attrs?.start);
+      const widest=widestOrderedNumber(start,node.childCount);
       node.forEach((child,offset,index)=>{
         const childPos=pos+1+offset;
         const numbers=[...parents,start+index];
         if(child.type.name==='listItem'){
-          const label=numbers.join('.')+(numbers.length===1?'.':'');
-          items.push(Decoration.node(childPos,childPos+child.nodeSize,{'data-list-number':label}));
+          const suffix=numbers.length===1?'.':'';
+          const label=numbers.join('.')+suffix;
+          const widestLabel=[...parents,widest].join('.')+suffix;
+          const pad=orderedListLabelPad(widestLabel.length>=label.length?widestLabel:label);
+          items.push(Decoration.node(childPos,childPos+child.nodeSize,{'data-list-number':label,style:`--li-pad:${pad}`}));
         }
         walk(child,childPos,numbers);
       });

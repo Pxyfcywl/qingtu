@@ -1,5 +1,15 @@
 # 更新记录
 
+## v0.1.40 · 全页固定内置「标题一」双向同步与多级有序列表紧凑排版优化
+
+2026-12-31，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **全页 Markdown 顶部固定内置「标题一」双向联动**：`MarkdownWorkspace.tsx` 与 `Editor.tsx` 新增 `MarkdownPageTitle` 固定内置标题一区（覆盖即时编辑、源码与分屏预览），完整多行展示卡片或知识网络长问题标题；编辑标题一实时同步 `node.title`、顶部打开标签名与根节点文档名，完整接入统一撤销/重做栈并支持 `Enter` / `↓` / `↑` 在标题一与正文间无感流转。
+- **多级有序列表（`1. / 1.1 / 1.1.1`）紧凑缩进与同级位数对齐**：`src/domain/list-numbers.ts`、`ListNumbers.ts`、`RichContent.tsx` 与 `styles-content.css` 新增 `orderedListMeta` / `orderedListLabelPad` 自适应序号留白计算，首层 `1.` 与正文左边缘平齐（消除左侧冗余空白），嵌套子级每层仅递进 `1.05em`（较旧版 `3.5em/层` 节省 `55%+` 横向空间），且同级含双数位序号（如 `10.`）时自动对齐文字起始位置。
+- **编辑器挂载初始化与极速撤回同步加固**：`state.ts` 新增 `subscribeState` 直连订阅并在 `Editor.tsx` `onCreate` 锁定初始文档快照，消除挂载期冗余历史帧与 `< 90ms` 极速输入后立即撤回时的 React 批处理不同步问题。
+
+143 项前端单元测试（29 个测试套件）、Playwright 浏览器端到端回归与 33 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.39 · 知识网络极简交互升级（四色与 `✕/○/✓` · 左上角目录树 · 上一题红线 · 一键展开全文）
 
 2026-12-31，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

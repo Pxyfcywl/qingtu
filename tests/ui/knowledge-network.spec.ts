@@ -37,14 +37,20 @@ test('知识网络：左上角可折叠目录树、四色与✕/○/✓标记、
   await expect(page.locator('path.network-edge-line.is-prev-trail')).toHaveCount(1);
   await expect(page.locator('.network-prev-badge')).toContainText('上一题');
 
-  // 5. 点击「展开全文」直接进入全页 Markdown 读写，写完返回仍保留当前焦点与上一题红线
+  // 5. 点击「展开全文」直接进入全页 Markdown 读写：顶部固定显示「标题一」，改标题一同步更新节点名与目录树
   await page.getByRole('button', { name: /展开全文/ }).click();
   await expect(page.locator('.markdown-workspace')).toBeVisible();
-  await page.locator('.markdown-workspace .tiptap').click();
+  const h1Title = page.getByRole('textbox', { name: '标题一' });
+  await expect(h1Title).toHaveValue('选择不同的 python 训练器的区别是什么？');
+  await h1Title.fill('batchSize 的 global 和 local 的区别与换算是什么？');
+  await expect(page.locator('.markdown-tab.active')).toContainText('batchSize 的 global 和 local 的区别与换算是什么？');
+  await h1Title.press('Enter');
   await page.keyboard.type('合并后的完整 Markdown 笔记：包含训练器对比、公式与源码行号。');
   await page.getByRole('button', { name: '返回知识网络' }).click();
 
   await expect(page.locator('.network-workspace')).toBeVisible();
+  await expect(page.locator('.network-node-card.hop-0')).toContainText('batchSize 的 global 和 local 的区别与换算是什么？');
+  await expect(page.locator('.network-tree-panel')).toContainText('batchSize 的 global 和 local 的区别与换算是什么？');
   await expect(page.locator('.network-expand-fulltext-btn')).toContainText('已写');
   await expect(page.locator('path.network-edge-line.is-prev-trail')).toHaveCount(1);
 

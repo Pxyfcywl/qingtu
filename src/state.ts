@@ -16,6 +16,7 @@ export type AppSnapshot = {
 let snapshot: AppSnapshot = {doc:null,library:null,selectedId:null,editingId:null,titleEditing:null,error:'',notice:'',saving:'saved',canUndo:false,canRedo:false,busy:'',preferenceSaving:false};
 const listeners = new Set<() => void>();
 export const getState = () => snapshot;
+export function subscribeState(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export function patchState(next: Partial<AppSnapshot>) { snapshot = { ...snapshot,...next }; listeners.forEach(f=>f()); }
 export const useApp = () => useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},getState);
 export const useAppValue = <T,>(selector:(state:AppSnapshot)=>T) => useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>selector(snapshot));

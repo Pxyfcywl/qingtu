@@ -9,7 +9,7 @@ test('卡片独立标签、顶部入口及原有双栏媒体保留',async({page}
  const editor=page.locator('.markdown-workspace [contenteditable=true]');await expect(editor.locator('[data-columns]')).toHaveCount(1);await expect(editor.locator('.editor-asset')).toHaveCount(1);
  const field=await source(page);await expect(field).toContainText(':::columns 3:2');await expect(field).toContainText('qingtu-node-json');await field.fill((await field.inputValue())+'\n\n保留媒体并追加正文');
  await expect(page.locator('.markdown-source-error')).toHaveCount(0);await page.getByRole('button',{name:'返回导图',exact:true}).click();await expect(card(page)).toContainText('保留媒体并追加正文');
- await card(page).locator('.card-header').click();await page.getByRole('button',{name:'Markdown 全页编辑',exact:true}).click();await expect(page.locator('.markdown-workspace .editor-asset')).toHaveCount(1);
+ await card(page).locator('.card-header').click();await page.getByRole('button',{name:'Markdown 全页编辑',exact:true}).click();await page.getByRole('button',{name:'即时编辑',exact:true}).click();await expect(page.locator('.markdown-workspace .editor-asset')).toHaveCount(1);
 });
 test('源码修改同步回卡片，保存重载保留双栏公式和 Mermaid',async({page})=>{
  await open(page);const field=await source(page);await field.fill(content);await page.getByRole('button',{name:'分屏',exact:true}).click();
@@ -34,8 +34,8 @@ test('未完成双栏不覆盖正文且阻止离页，补全后可关闭标签',
 test('多个卡片的标签独立，切换导图与首页不会串改',async({page})=>{
  await open(page);await (await source(page)).fill('第一张卡片的独立正文');await page.getByRole('button',{name:'返回导图',exact:true}).click();
  const other=page.locator('.node-card').filter({has:page.getByText('三角函数',{exact:true})});await other.getByRole('button',{name:'全页编辑卡片',exact:true}).click();await (await source(page)).fill('第二张卡片的独立正文');
- await page.getByRole('button',{name:'切换 Markdown 勾股定理',exact:true}).click();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toContainText('第一张卡片的独立正文');
- await page.locator('.home-tab').click();await expect(page.locator('.library-home')).toBeVisible();await page.getByRole('button',{name:'切换 Markdown 三角函数',exact:true}).click();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toContainText('第二张卡片的独立正文');
+ await page.getByRole('button',{name:'切换 Markdown 勾股定理',exact:true}).click();await page.getByRole('button',{name:'即时编辑',exact:true}).click();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toContainText('第一张卡片的独立正文');
+ await page.locator('.home-tab').click();await expect(page.locator('.library-home')).toBeVisible();await page.getByRole('button',{name:'切换 Markdown 三角函数',exact:true}).click();await page.getByRole('button',{name:'即时编辑',exact:true}).click();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toContainText('第二张卡片的独立正文');
 });
 test('源码输入法完成后提交，编辑长文可滚动，大纲可导航',async({page})=>{
  await open(page);const field=await source(page);await field.fill(content);await field.dispatchEvent('compositionstart');await field.fill(content+'\n\n输入法文字');
@@ -47,7 +47,7 @@ test('源码输入法完成后提交，编辑长文可滚动，大纲可导航',
 });
 test('跨导图返回卡片标签，继续编辑的是原卡片',async({page})=>{
  await open(page);await (await source(page)).fill('跨导图之前的正文');await page.getByRole('button',{name:'新建思维导图',exact:true}).click();await expect(page.locator('.root-node')).toBeVisible();
- await page.getByRole('button',{name:'切换 Markdown 勾股定理',exact:true}).click();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toContainText('跨导图之前的正文');
+ await page.getByRole('button',{name:'切换 Markdown 勾股定理',exact:true}).click();await page.getByRole('button',{name:'即时编辑',exact:true}).click();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toContainText('跨导图之前的正文');
  await (await source(page)).fill('跨导图之后的正文');await page.getByRole('button',{name:'返回导图',exact:true}).click();await expect(card(page)).toContainText('跨导图之后的正文');
 });
 test('编辑导航合并到主导航栏，删除重复标题行且窄窗口不重叠',async({page})=>{
@@ -63,7 +63,7 @@ test('编辑导航合并到主导航栏，删除重复标题行且窄窗口不�
   });
   expect(layout.height).toBe(56);expect(Math.abs(layout.extraRow)).toBeLessThan(1);expect(layout.leftGap).toBeGreaterThanOrEqual(0);expect(layout.rightGap).toBeGreaterThanOrEqual(0);expect(layout.overflow).toBeLessThanOrEqual(0);
   await expect(page.locator('.markdown-workspace .editor-hint,.markdown-workspace-footer')).toHaveCount(0);
-  expect(await page.locator('.markdown-workspace .tiptap').evaluate(el=>Math.abs(el.parentElement!.getBoundingClientRect().bottom-innerHeight))).toBeLessThan(1);
+  expect(await page.locator('.markdown-workspace .tiptap').evaluate(el=>Math.abs((el.closest('.markdown-editor-scroll')??el.parentElement!).getBoundingClientRect().bottom-innerHeight))).toBeLessThan(1);
  }
  await page.locator('.topbar').getByRole('button',{name:'源码',exact:true}).click();await expect(page.getByRole('textbox',{name:'Markdown 源码'})).toContainText('学习方法');
  expect(await page.getByRole('textbox',{name:'Markdown 源码'}).evaluate(el=>Math.abs(el.getBoundingClientRect().bottom-innerHeight))).toBeLessThan(1);
@@ -71,4 +71,71 @@ test('编辑导航合并到主导航栏，删除重复标题行且窄窗口不�
  expect(await page.locator('.markdown-preview').evaluate(el=>Math.abs(el.getBoundingClientRect().bottom-innerHeight))).toBeLessThan(1);
  await page.locator('.topbar').getByRole('button',{name:'切换本文大纲'}).click();await expect(page.locator('.markdown-outline')).toHaveCount(0);
  await page.locator('.topbar').getByRole('button',{name:'返回导图',exact:true}).click();await expect(card(page)).toContainText('主动回忆');await expect(page.locator('.markdown-navigation-controls')).toHaveCount(0);
+});
+test('顶部固定内置标题一双向同步节点与标签名称，且多级有序列表紧凑缩进不浪费空间',async({page})=>{
+ await open(page);
+ const titleInput=page.getByRole('textbox',{name:'标题一'});
+ await expect(titleInput).toBeVisible();
+ await expect(titleInput).toHaveValue('勾股定理');
+
+ // 修改标题一实时同步顶部标签页，并支持撤销/重做与回车跳入正文
+ await titleInput.fill('勾股定理与直角边换算');
+ await expect(page.locator('.markdown-tab.active')).toContainText('勾股定理与直角边换算 · Markdown');
+ await titleInput.press('Control+z');
+ await expect(titleInput).toHaveValue('勾股定理');
+ await titleInput.press('Control+Shift+z');
+ await expect(titleInput).toHaveValue('勾股定理与直角边换算');
+ await titleInput.press('Enter');
+ const editor=page.locator('.markdown-workspace [contenteditable=true]');
+ await expect(editor).toBeFocused();
+
+ // 验证普通段落与 1. / 1.1 / 1.1.1 多级有序列表的紧凑缩进几何关系
+ await editor.evaluate(el=>(el as any).editor.commands.setContent({
+  type:'doc',
+  content:[
+   {type:'paragraph',content:[{type:'text',text:'111'}]},
+   {type:'orderedList',content:[{
+    type:'listItem',
+    content:[
+     {type:'paragraph',content:[{type:'text',text:'111'}]},
+     {type:'orderedList',content:[{
+      type:'listItem',
+      content:[
+       {type:'paragraph',content:[{type:'text',text:'111'}]},
+       {type:'orderedList',content:[{
+        type:'listItem',
+        content:[{type:'paragraph',content:[{type:'text',text:'111'}]}],
+       }]},
+      ],
+     }]},
+    ],
+   }]},
+  ],
+ }));
+ const metrics=await editor.evaluate(root=>{
+  const baseLeft=root.querySelector(':scope > p')!.getBoundingClientRect().left;
+  const li1=root.querySelector('li[data-list-number="1."]')!;
+  const li2=root.querySelector('li[data-list-number="1.1"]')!;
+  const li3=root.querySelector('li[data-list-number="1.1.1"]')!;
+  const p1Left=li1.querySelector(':scope > p')!.getBoundingClientRect().left-baseLeft;
+  const p2Left=li2.querySelector(':scope > p')!.getBoundingClientRect().left-baseLeft;
+  const p3Left=li3.querySelector(':scope > p')!.getBoundingClientRect().left-baseLeft;
+  const num1Left=li1.getBoundingClientRect().left-baseLeft;
+  const num2Left=li2.getBoundingClientRect().left-baseLeft;
+  const num3Left=li3.getBoundingClientRect().left-baseLeft;
+  return {num1Left,num2Left,num3Left,p1Left,p2Left,p3Left};
+ });
+ // 1. 首层编号与上方普通段落左边缘对齐，不再悬空缩进 30+px
+ expect(Math.abs(metrics.num1Left)).toBeLessThanOrEqual(2);
+ expect(metrics.p1Left).toBeGreaterThanOrEqual(20);
+ expect(metrics.p1Left).toBeLessThanOrEqual(30);
+ // 2. 二级 1.1 与三级 1.1.1 紧凑递进，远小于旧版 112px / 168px
+ expect(metrics.num2Left).toBeGreaterThanOrEqual(14);
+ expect(metrics.num2Left).toBeLessThanOrEqual(22);
+ expect(metrics.p2Left).toBeLessThanOrEqual(56);
+ expect(metrics.p3Left).toBeLessThanOrEqual(88);
+
+ // 返回导图后卡片标题已同步更新为标题一的新名字
+ await page.getByRole('button',{name:'返回导图',exact:true}).click();
+ await expect(page.locator('.node-card').filter({has:page.getByText('勾股定理与直角边换算',{exact:true})})).toBeVisible();
 });
