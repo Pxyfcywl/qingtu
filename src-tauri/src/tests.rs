@@ -553,3 +553,129 @@ fn auto_save_skips_redundant_settings_fsync_and_preserves_untouched_cards() {
 
     t.store.config_path=original_config;
 }
+
+#[test]
+fn knowledge_network_cycles_dual_cards_and_1000_word_brief_limit_roundtrip() {
+    let mut t = TestLibrary::new();
+    let exact_1000_brief = json!({
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    { "type": "text", "text": "精".repeat(998) },
+                    { "type": "mathInline", "attrs": { "latex": "alpha_1" } }
+                ]
+            },
+            {
+                "type": "codeBlock",
+                "attrs": { "language": "html-widget" },
+                "content": [{ "type": "text", "text": "<div>".to_owned() + &"widget token ".repeat(300) + "</div>" }]
+            }
+        ]
+    });
+    assert_eq!(crate::store::count_rich_body_words(&exact_1000_brief), 1000);
+
+    let unlimited_full = json!({
+        "type": "doc",
+        "content": [{
+            "type": "paragraph",
+            "content": [{ "type": "text", "text": "详".repeat(4500) }]
+        }]
+    });
+
+    let net_doc = json!({
+        "id": "network-1",
+        "schemaVersion": 1,
+        "docKind": "network",
+        "title": "微调并评测 dspark 投机解码模型",
+        "rootId": "anchor-root",
+        "revision": 0,
+        "layoutMode": "auto",
+        "viewport": { "x": 0, "y": 0, "zoom": 1 },
+        "updatedAt": 1,
+        "nodes": {
+            "anchor-root": {
+                "id": "anchor-root",
+                "kind": "card",
+                "parentId": null,
+                "childIds": [],
+                "title": "微调并评测 dspark 投机解码模型",
+                "body": unlimited_full,
+                "briefBody": exact_1000_brief,
+                "mastery": "learning",
+                "contentCollapsed": false,
+                "childrenCollapsed": false,
+                "side": "right",
+                "color": "teal",
+                "position": { "x": 0, "y": 0 }
+            },
+            "q-1": {
+                "id": "q-1",
+                "kind": "card",
+                "parentId": null,
+                "childIds": [],
+                "title": "BF16 与 FP8 对 Verify 接受率的影响如何体现？",
+                "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "完整版实验分析" }] }] },
+                "briefBody": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "省流版核心结论" }] }] },
+                "difficulty": "medium",
+                "mastery": "mastered",
+                "contentCollapsed": false,
+                "childrenCollapsed": false,
+                "side": "right",
+                "color": "blue",
+                "position": { "x": 0, "y": 0 }
+            },
+            "q-2": {
+                "id": "q-2",
+                "kind": "card",
+                "parentId": null,
+                "childIds": [],
+                "title": "Verify 被 Reject 后为什么从 max(0, p-q) 重采样？",
+                "body": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "无损证明" }] }] },
+                "briefBody": { "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "补齐缺失概率质量" }] }] },
+                "difficulty": "deep",
+                "mastery": "todo",
+                "contentCollapsed": false,
+                "childrenCollapsed": false,
+                "side": "right",
+                "color": "orange",
+                "position": { "x": 0, "y": 0 }
+            }
+        },
+        "networkEdges": [
+            { "id": "e1", "source": "anchor-root", "target": "q-1", "label": "精度变量" },
+            { "id": "e2", "source": "q-1", "target": "q-2", "label": "分布扰动" },
+            { "id": "e3", "source": "q-2", "target": "anchor-root", "label": "无损闭环" }
+        ]
+    });
+
+    t.store.save(patch(&net_doc, 0, "net-save-1")).unwrap();
+    let info = t.store.info().unwrap();
+    let listed = info["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == "network-1")
+        .unwrap();
+    assert_eq!(listed["docKind"], "network");
+
+    // 1001 words in briefBody must be rejected cleanly without advancing revision
+    let mut over_limit = net_doc.clone();
+    over_limit["nodes"]["q-1"]["briefBody"] = json!({
+        "type": "doc",
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "超".repeat(1001) }] }]
+    });
+    let err_msg = t.store.save(patch(&over_limit, 1, "net-over-1000")).unwrap_err();
+    assert!(err_msg.contains("1000"), "Expected 1000-word limit error, got: {err_msg}");
+
+    // Export & import .qmap roundtrip preserves cyclic networkEdges and dual bodies
+    let archive = t.base.join("dspark-network.qmap");
+    t.store.export_project("network-1", &archive).unwrap();
+    let mut other = TestLibrary::new();
+    let imported = other.store.import_project(&archive).unwrap();
+    assert_eq!(imported["docKind"], "network");
+    assert_eq!(imported["networkEdges"].as_array().unwrap().len(), 3);
+    assert_eq!(imported["nodes"]["q-1"]["difficulty"], "medium");
+    assert_eq!(imported["nodes"]["q-1"]["mastery"], "mastered");
+}

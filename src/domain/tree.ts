@@ -1,6 +1,7 @@
 import { blankBody, uid, type MindDocument, type MindNode, type NodeKind } from './types';
 import { validateBody } from './body';
 import {visibleHierarchy,validateParentConnections,graphChildren,graphDescendants} from './graph';
+import { isNetworkDocument, validateNetworkDocument, MAX_BRIEF_WORDS, countRichBodyWords } from './network';
 
 export function descendants(doc: MindDocument, id: string): string[] {
   const result: string[] = [];
@@ -32,6 +33,11 @@ export function visibleNodes(doc: MindDocument): MindNode[] {
   return result;
 }
 export function validateDocument(doc: MindDocument): void {
+  if (isNetworkDocument(doc)) {
+    validateNetworkDocument(doc);
+    return;
+  }
+  if (doc.docKind !== undefined && doc.docKind !== 'map') throw new Error('文档类型无效');
   if (doc.schemaVersion !== 1) throw new Error('不支持此项目版本');
   const all = Object.keys(doc.nodes);
   if (!all.length || all.length > 5000) throw new Error('节点数量必须为 1 至 5000');
@@ -43,7 +49,13 @@ export function validateDocument(doc: MindDocument): void {
     if (!node || node.id !== id || seen.has(id)) throw new Error('存在重复、循环或缺失节点');
     seen.add(id);
     if (!['text', 'card', 'image', 'video', 'pdf'].includes(node.kind)) throw new Error('节点类型无效');
-    if(node.kind==='card')validateBody(node.body);
+    if(node.kind==='card'){
+      validateBody(node.body);
+      if(node.briefBody!==undefined){
+        validateBody(node.briefBody);
+        if(countRichBodyWords(node.briefBody)>MAX_BRIEF_WORDS)throw new Error(`省流版内容不能超过 ${MAX_BRIEF_WORDS} 词`);
+      }
+    }
     if (!Number.isFinite(node.position.x) || !Number.isFinite(node.position.y)) throw new Error('位置无效');
     for (const child of node.childIds) {
       if (doc.nodes[child]?.parentId !== id) throw new Error('父子关系不一致');

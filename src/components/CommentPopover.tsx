@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ClipboardPaste, Copy, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { RichNode } from '../domain/types';
+import { decodeBodyTargetId, getNodeVariantBody, setNodeVariantBody } from '../domain/network';
 import {
   applyCommentToBody,
   COMMENT_COLOR_META,
@@ -223,7 +224,8 @@ export function extractBrowseSelection(selection: Selection | null): BrowseSelec
     return null;
   }
   const nodeId = resolveCommentNodeId(startDoc);
-  if (!nodeId || getState().doc?.nodes[nodeId]?.kind !== 'card') return null;
+  const parsedTarget = nodeId ? decodeBodyTargetId(nodeId) : null;
+  if (!nodeId || !parsedTarget || getState().doc?.nodes[parsedTarget.nodeId]?.kind !== 'card') return null;
 
   const spans = collectSelectedRichSpans(startDoc, range);
   const slices: TextSlice[] = [];
@@ -660,7 +662,8 @@ export default function CommentOverlay() {
       }
 
       const nodeId = resolveCommentNodeId(target);
-      const node = nodeId ? getState().doc?.nodes[nodeId] : undefined;
+      const parsedTarget = nodeId ? decodeBodyTargetId(nodeId) : null;
+      const node = parsedTarget ? getState().doc?.nodes[parsedTarget.nodeId] : undefined;
       if (!nodeId || !node) return;
       if (node.kind === 'image') {
         if (!node.assetId) return;
@@ -1019,10 +1022,12 @@ export default function CommentOverlay() {
           const { nodeId, slices } = popover.target;
           const activeEditor = getActiveBodyEditor(nodeId);
           if (!activeEditor) {
+            const { nodeId: realId, variant } = decodeBodyTargetId(nodeId);
             editDocument(
               doc => {
-                if (doc.nodes[nodeId]) {
-                  doc.nodes[nodeId].body = applyCommentToBody(doc.nodes[nodeId].body, slices, attrs);
+                if (doc.nodes[realId]) {
+                  const prev = getNodeVariantBody(doc.nodes[realId], variant);
+                  setNodeVariantBody(doc.nodes[realId], variant, applyCommentToBody(prev, slices, attrs));
                 }
               },
               { history: true }
@@ -1036,13 +1041,19 @@ export default function CommentOverlay() {
         if (activeEditor) {
           updateCommentInEditor(activeEditor, commentId, { text: cleaned, color });
         } else {
+          const { nodeId: realId, variant } = decodeBodyTargetId(nodeId);
           editDocument(
             doc => {
-              if (doc.nodes[nodeId]) {
-                doc.nodes[nodeId].body = updateCommentInBody(doc.nodes[nodeId].body, commentId, {
-                  text: cleaned,
-                  color,
-                });
+              if (doc.nodes[realId]) {
+                const prev = getNodeVariantBody(doc.nodes[realId], variant);
+                setNodeVariantBody(
+                  doc.nodes[realId],
+                  variant,
+                  updateCommentInBody(prev, commentId, {
+                    text: cleaned,
+                    color,
+                  })
+                );
               }
             },
             { history: true }
@@ -1061,10 +1072,12 @@ export default function CommentOverlay() {
       if (activeEditor) {
         removeCommentInEditor(activeEditor, commentId);
       } else {
+        const { nodeId: realId, variant } = decodeBodyTargetId(nodeId);
         editDocument(
           doc => {
-            if (doc.nodes[nodeId]) {
-              doc.nodes[nodeId].body = removeCommentFromBody(doc.nodes[nodeId].body, commentId);
+            if (doc.nodes[realId]) {
+              const prev = getNodeVariantBody(doc.nodes[realId], variant);
+              setNodeVariantBody(doc.nodes[realId], variant, removeCommentFromBody(prev, commentId));
             }
           },
           { history: true }
@@ -1086,12 +1099,18 @@ export default function CommentOverlay() {
         if (activeEditor) {
           updateCommentInEditor(activeEditor, commentId, { color: nextColor });
         } else {
+          const { nodeId: realId, variant } = decodeBodyTargetId(nodeId);
           editDocument(
             doc => {
-              if (doc.nodes[nodeId]) {
-                doc.nodes[nodeId].body = updateCommentInBody(doc.nodes[nodeId].body, commentId, {
-                  color: nextColor,
-                });
+              if (doc.nodes[realId]) {
+                const prev = getNodeVariantBody(doc.nodes[realId], variant);
+                setNodeVariantBody(
+                  doc.nodes[realId],
+                  variant,
+                  updateCommentInBody(prev, commentId, {
+                    color: nextColor,
+                  })
+                );
               }
             },
             { history: true }
@@ -1141,9 +1160,10 @@ export default function CommentOverlay() {
           setReactTextareaValue(textarea, nextValue, start + text.length);
         } else if (target.kind === 'browse' && target.canPasteIntoCard) {
           commitDrafts();
+          const { nodeId: realId } = decodeBodyTargetId(target.nodeId);
           recordBodyEditPoint(target.nodeId, target.clickPoint);
           queuePendingBodyPaste(target.nodeId, text);
-          patchState({ selectedId: target.nodeId, editingId: target.nodeId, titleEditing: null });
+          patchState({ selectedId: realId, editingId: target.nodeId, titleEditing: null });
         }
         return;
       }
@@ -1157,9 +1177,10 @@ export default function CommentOverlay() {
           if (editor) editor.chain().focus().insertContent(imageNode).run();
         } else {
           commitDrafts();
+          const { nodeId: realId } = decodeBodyTargetId(target.nodeId);
           recordBodyEditPoint(target.nodeId, target.clickPoint);
           queuePendingBodyNode(target.nodeId, imageNode);
-          patchState({ selectedId: target.nodeId, editingId: target.nodeId, titleEditing: null });
+          patchState({ selectedId: realId, editingId: target.nodeId, titleEditing: null });
         }
       }
     } catch (error) {

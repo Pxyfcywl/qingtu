@@ -1,6 +1,7 @@
 import { call,chooseAsset,chooseProject,savePath } from './bridge';
 import { getState,editDocument,patchState,showError,addAsset,flushSave,activateDocument,refreshLibrary,collectValueAssetIds,prunePurgedAssetsFromState } from './state';
 import { addChild,removeNode,reparent } from './domain/tree';
+import { addQuestionNode, buildNetworkAdjacency, isNetworkDocument, removeNetworkNode } from './domain/network';
 import type { NodeKind,MindDocument,Asset } from './domain/types';
 import { commitDrafts } from './editing';
 import {startOperation} from './operations';
@@ -9,6 +10,13 @@ import {cleanAssetTitle,importLocalMedia,importMediaFile} from './media-import';
 export function addNode(requestedKind?:NodeKind,parentId?:string,sibling=false) {
   try{commitDrafts();}catch(error){showError(error);return;}
   const current=getState();if(!current.doc)return;
+  if(isNetworkDocument(current.doc)){
+    const anchor=parentId??current.selectedId??current.doc.rootId;
+    let created='';
+    editDocument(doc=>{created=addQuestionNode(doc,anchor);});
+    if(created)patchState({selectedId:created,titleEditing:created,editingId:null});
+    return;
+  }
   const kind=requestedKind??current.library?.defaultNodeKind??'text';
   let id=parentId??current.selectedId??current.doc.rootId;
   if(sibling)id=current.doc.nodes[id].parentId??current.doc.rootId;
@@ -37,13 +45,14 @@ export function planSelectedNodeDeletion(): PendingNodeDeletion | null {
   const s = getState();
   if (!s.doc || !s.selectedId) return null;
   if (s.selectedId === s.doc.rootId) {
-    showError('根节点不能删除');
+    showError(isNetworkDocument(s.doc) ? '核心事项起点不能删除，可直接修改内容' : '根节点不能删除');
     return null;
   }
   const target = s.doc.nodes[s.selectedId];
   if (!target) return null;
   const simulated = structuredClone(s.doc);
-  removeNode(simulated, s.selectedId);
+  if (isNetworkDocument(simulated)) removeNetworkNode(simulated, s.selectedId);
+  else removeNode(simulated, s.selectedId);
   const removedIds = Object.keys(s.doc.nodes).filter(id => !simulated.nodes[id]);
   const removedAssets = new Set<string>();
   for (const id of removedIds) collectValueAssetIds(s.doc.nodes[id], removedAssets);
@@ -74,9 +83,16 @@ export async function confirmNodeDeletion(plan: PendingNodeDeletion): Promise<vo
   commitDrafts();
   const s = getState();
   if (!s.doc || s.doc.id !== plan.documentId || !s.doc.nodes[plan.nodeId]) return;
-  const parent = s.doc.nodes[plan.nodeId]?.parentId;
-  editDocument(d => removeNode(d, plan.nodeId));
-  if (parent) patchState({ selectedId: parent, editingId: null, titleEditing: null });
+  if (isNetworkDocument(s.doc)) {
+    const adj = buildNetworkAdjacency(s.doc);
+    const fallbackFocus = adj[plan.nodeId]?.[0]?.neighborId ?? s.doc.rootId;
+    editDocument(d => removeNetworkNode(d, plan.nodeId));
+    patchState({ selectedId: fallbackFocus, editingId: null, titleEditing: null });
+  } else {
+    const parent = s.doc.nodes[plan.nodeId]?.parentId;
+    editDocument(d => removeNode(d, plan.nodeId));
+    if (parent) patchState({ selectedId: parent, editingId: null, titleEditing: null });
+  }
   if (plan.assetIds.length > 0) {
     await flushSave();
     const res = await call<{ purgedIds: string[]; purgedCount: number; freedBytes: number }>('purge_unused_assets', {

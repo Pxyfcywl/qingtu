@@ -1,6 +1,13 @@
 import type {MindDocument,MindNode} from './types';
 export function graphChildren(doc:MindDocument):Record<string,string[]> {
   const result=Object.fromEntries(Object.values(doc.nodes).map(node=>[node.id,[...node.childIds]]));
+  if(doc.docKind==='network'){
+    for(const edge of doc.networkEdges??[]){
+      if(result[edge.source]&&doc.nodes[edge.target])result[edge.source].push(edge.target);
+      if(result[edge.target]&&doc.nodes[edge.source])result[edge.target].push(edge.source);
+    }
+    return result;
+  }
   for(const node of Object.values(doc.nodes))for(const parent of node.extraParentIds??[])if(result[parent])result[parent].push(node.id);
   return result;
 }

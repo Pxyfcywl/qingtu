@@ -926,9 +926,13 @@ function describeBranchSubtitle(
     return previews.join(' · ') + (kids.length > 3 ? ` 等 ${kids.length} 项` : '');
   }
   if (node.kind === 'card') {
-    const info = inspectSlideBody(node.body);
+    const candidateBody =
+      doc.docKind === 'network' && node.briefBody && isBodyMeaningful(node.briefBody)
+        ? node.briefBody
+        : node.body;
+    const info = inspectSlideBody(candidateBody);
     if (info.summary) return info.summary.slice(0, 42) + (info.summary.length > 42 ? '…' : '');
-    return 'Markdown 卡片';
+    return doc.docKind === 'network' ? '知识网络卡片' : 'Markdown 卡片';
   }
   if (node.kind === 'image') return '图片演示页';
   if (node.kind === 'video') return '视频演示页';
@@ -1034,8 +1038,12 @@ export function mindmapPresentationSections(
     accentColor: string,
     extraTailBlocks: RichNode[] = []
   ) => {
-    if (isBodyMeaningful(node.body)) {
-      const cardSections = presentationSections(node.body, title);
+    const slideBody =
+      doc.docKind === 'network' && node.briefBody && isBodyMeaningful(node.briefBody)
+        ? node.briefBody
+        : node.body;
+    if (isBodyMeaningful(slideBody)) {
+      const cardSections = presentationSections(slideBody, title);
       cardSections.forEach((sec, idx) => {
         const mergedTrail = [...trail];
         for (const item of sec.trail) {

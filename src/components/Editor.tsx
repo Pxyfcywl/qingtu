@@ -15,6 +15,7 @@ import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipb
 import { addAsset,editDocument,getAssetById,patchState,redoCommand,showError,getState,undoCommand } from '../state';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
+import { countRichBodyWords, decodeBodyTargetId, getNodeVariantBody, MAX_BRIEF_WORDS, setNodeVariantBody } from '../domain/network';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { registerDraft,commitDrafts,takeBodyEditPoint,takePendingBodyNode,takePendingBodyPaste,openMarkdownCard } from '../editing';
@@ -116,13 +117,15 @@ export interface EditorViewportSnapshot {
 }
 
 function InlineEditorTools({children}:{id:string;children:React.ReactNode}){return <div className="editor-tools markdown-format-tools" aria-label="正文格式工具栏" onMouseDown={event=>{if(!(event.target instanceof HTMLSelectElement))event.preventDefault();}}>{children}</div>;}
-export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,onFinish,onEditorReady,onSessionChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void}) {
+export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,initialSelection=null,fullPage=false,onFinish,onEditorReady,onSessionChange,onWordCountChange}:{id:string;body:RichNode;scrollTop?:number;initialScrollRatio?:number;initialSelection?:{from:number;to:number}|null;fullPage?:boolean;onFinish?:()=>void;onEditorReady?:(editor:Editor|null)=>void;onSessionChange?:(snapshot:EditorViewportSnapshot)=>void;onWordCountChange?:(words:number)=>void}) {
   const [entryPoint]=useState(()=>takeBodyEditPoint(id));const [,selectionTick]=useState(0);
   const [entryScroll]=useState(scrollTop);
   const [entryScrollRatio]=useState(initialScrollRatio);
   const [entrySelection]=useState(initialSelection);
   const sessionChangeRef=useRef(onSessionChange);
   sessionChangeRef.current=onSessionChange;
+  const wordCountChangeRef=useRef(onWordCountChange);
+  wordCountChangeRef.current=onWordCountChange;
   const viewportRestoredRef=useRef(false);
   const originDoc=useRef(getState().doc?.id);
   const lastPmDoc=useRef<PMNode|null>(null);
@@ -143,16 +146,25 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
   const composing=useRef(false),compositionTimer=useRef<ReturnType<typeof setTimeout>|null>(null),commitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const commit=(current:Editor)=>{
     if(commitTimer.current){clearTimeout(commitTimer.current);commitTimer.current=null;}
-    if(current.isDestroyed||!dirty.current||getState().doc?.id!==originDoc.current||!getState().doc?.nodes[id])return;
+    const {nodeId,variant}=decodeBodyTargetId(id);
+    if(current.isDestroyed||!dirty.current||getState().doc?.id!==originDoc.current||!getState().doc?.nodes[nodeId])return;
     if(lastPmDoc.current&&current.state.doc.eq(lastPmDoc.current)){dirty.current=false;discretePending.current=false;return;}
     const value=serializePmDocIncremental(current.state.doc);
     validateBody(value);
+    if(variant==='brief'){
+      const words=countRichBodyWords(value);
+      wordCountChangeRef.current?.(words);
+      if(words>MAX_BRIEF_WORDS){
+        throw new Error(`省流版最多支持 ${MAX_BRIEF_WORDS} 词（当前 ${words} 词），请精炼核心结论或将详细内容移入完整版`);
+      }
+    }
     lastPmDoc.current=current.state.doc;
     const isDiscrete=discretePending.current;
     discretePending.current=false;
     const group=isDiscrete?`body:${id}:discrete:${++discreteSeq.current}`:`body:${id}`;
-    editDocument(doc=>{doc.nodes[id].body=value;},{history:true,group});
-    committedBodyRef.current=getState().doc?.nodes[id]?.body??value;
+    editDocument(doc=>{setNodeVariantBody(doc.nodes[nodeId],variant,value);},{history:true,group});
+    const latestNode=getState().doc?.nodes[nodeId];
+    committedBodyRef.current=latestNode?getNodeVariantBody(latestNode,variant):value;
     seedPmRichCache(current.state.doc,committedBodyRef.current);
     dirty.current=false;
   };
@@ -245,7 +257,7 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
         copy(_view,event){if(copySelectedImage(editorRef.current)){event.preventDefault();return true;}return false;},
         compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
     onSelectionUpdate({editor:ed}){syncToolbar(ed);},
-    onUpdate({editor:ed,transaction}) {if(transaction.getMeta('uiEvent')==='paste'||transaction.getMeta('uiEvent')==='drop')discretePending.current=true;dirty.current=true;syncToolbar(ed);if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
+    onUpdate({editor:ed,transaction}) {if(transaction.getMeta('uiEvent')==='paste'||transaction.getMeta('uiEvent')==='drop')discretePending.current=true;dirty.current=true;syncToolbar(ed);if(wordCountChangeRef.current){wordCountChangeRef.current(countRichBodyWords(serializePmDocIncremental(ed.state.doc)));}if(!composing.current&&!ed.view.composing)scheduleCommit(ed);},
   },[id]);
   editorRef.current=editor;
   useEffect(()=>{if(editor&&!lastPmDoc.current){lastPmDoc.current=editor.state.doc;seedPmRichCache(editor.state.doc,committedBodyRef.current);}},[editor]);
@@ -379,13 +391,16 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
   },[editor,id]);
   useEffect(()=>{
     if(!editor)return;
-    const current=getState().doc?.nodes[id]?.body;
+    const {nodeId,variant}=decodeBodyTargetId(id);
+    const latestNode=getState().doc?.nodes[nodeId];
+    const current=latestNode?getNodeVariantBody(latestNode,variant):undefined;
     if(!current||current===committedBodyRef.current)return;
     committedBodyRef.current=current;
     dirty.current=false;
     discretePending.current=false;
     syncEditorBodyIncremental(editor,current);
     lastPmDoc.current=editor.state.doc;
+    wordCountChangeRef.current?.(countRichBodyWords(current));
   },[body,editor,id]);
   if(!editor)return null;
   async function insertSystemClipboardImage() {

@@ -5,7 +5,8 @@ import {ArrowLeft,ListTree,Columns2,Code2,BookOpen,Presentation} from 'lucide-re
 import BodyEditor,{bodyExtensions,getEditorScrollContainer,type EditorViewportSnapshot} from './Editor';
 import {DockedMarkdownOutline,FloatingOutlineRail,useOutlinePreferences} from './MarkdownOutline';
 import {RichContent,toggleBodyTaskAtPath,toggleBodyTableFlatAtPath} from './RichContent';
-import type {MindDocument,MindNode,RichNode} from '../domain/types';
+import type {CardBodyVariant,MindDocument,MindNode,RichNode} from '../domain/types';
+import {encodeBodyTargetId,getNodeVariantBody,isNetworkDocument,setNodeVariantBody} from '../domain/network';
 import {collectMarkdownHeadingOffsets,extractOutlineItems,findActiveHeadingIndexAtOffset,findMarkdownHeadingOffset} from '../domain/outline';
 import {parseMarkdownDocument,serializeMarkdownDocument} from '../domain/markdown-document';
 import {
@@ -20,18 +21,20 @@ import '../styles-markdown.css';
 
 type Mode='rich'|'source'|'split';
 const MarkdownPresentation=lazy(()=>import('./MarkdownPresentation'));
-export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node:MindNode;onReturn:()=>void;toolbarContainer:HTMLElement|null}){
-  const sessionKey=useMemo(()=>makeNodeSessionKey(getState().doc?.id,node.id),[node.id]);
+export default function MarkdownWorkspace({node,variant='full',onReturn,toolbarContainer}:{node:MindNode;variant?:CardBodyVariant;onReturn:()=>void;toolbarContainer:HTMLElement|null}){
+  const targetBodyId=useMemo(()=>encodeBodyTargetId(node.id,variant),[node.id,variant]);
+  const activeBody=useMemo(()=>getNodeVariantBody(node,variant),[node,variant]);
+  const sessionKey=useMemo(()=>makeNodeSessionKey(getState().doc?.id,targetBodyId),[targetBodyId]);
   const initialSessionRef=useRef(getMarkdownSession(sessionKey));
   const [mode,setMode]=useState<Mode>(()=>initialSessionRef.current?.mode??'rich');
-  const [source,setSource]=useState(()=>initialSessionRef.current?.mode&&initialSessionRef.current.mode!=='rich'?serializeMarkdownDocument(node.body):'');
+  const [source,setSource]=useState(()=>initialSessionRef.current?.mode&&initialSessionRef.current.mode!=='rich'?serializeMarkdownDocument(activeBody):'');
   const [error,setError]=useState('');
   const [outlineVisible,setOutlineVisible]=useState(()=>initialSessionRef.current?.outlineVisible??true);
   const [activeHeadingIndex,setActiveHeadingIndex]=useState(()=>initialSessionRef.current?.activeHeadingIndex??0);
   const [readingProgress,setReadingProgress]=useState(()=>initialSessionRef.current?.readingProgress??0);
   const {width:outlineWidth,updateWidth:setOutlineWidth,resetWidth:resetOutlineWidth,numbered:outlineNumbered,toggleNumbered:toggleOutlineNumbered}=useOutlinePreferences();
   const [presentation,setPresentation]=useState<{body:RichNode;doc?:MindDocument}|null>(null);
-  const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(node.body),docId=useRef(getState().doc!.id);
+  const sourceRef=useRef(source),dirty=useRef(false),composing=useRef(false),lastSyncedBody=useRef<RichNode>(activeBody),docId=useRef(getState().doc!.id);
   const sourceCommitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sourceHeadingOffsetsCache=useRef<{text:string;offsets:number[]}>({text:'',offsets:[]});
   const sourceField=useRef<HTMLTextAreaElement>(null),preview=useRef<HTMLDivElement>(null),editorRef=useRef<Editor|null>(null);
@@ -42,30 +45,31 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     if(composing.current)throw Error('请先确认输入法中的文字');
     const body=parseMarkdownDocument(sourceRef.current);schema.nodeFromJSON(body).check();
     const current=getState();
-    if(current.doc?.id!==docId.current||current.doc.nodes[node.id]?.kind!=='card')throw Error('原卡片已变化，请返回导图后重新打开');
+    if(current.doc?.id!==docId.current||current.doc.nodes[node.id]?.kind!=='card')throw Error('原卡片已变化，请返回后重新打开');
     const assets=new Set(current.library?.assets.map(asset=>asset.id));
     const collectAssets=(value:RichNode)=>{if(value.type==='assetImage'||value.type==='video')assets.add(String(value.attrs?.assetId));value.content?.forEach(collectAssets);};
-    collectAssets(current.doc.nodes[node.id].body);
+    collectAssets(getNodeVariantBody(current.doc.nodes[node.id],variant));
     const verifyAssets=(value:RichNode)=>{if(value.type==='assetImage'||value.type==='video'){if(!assets.has(String(value.attrs?.assetId)))throw Error('正文引用了不存在的本地素材，请保留原素材标识');}value.content?.forEach(verifyAssets);};
     verifyAssets(body);
     const previous=lastSyncedBody.current;
-    editDocument(doc=>{doc.nodes[node.id].body=body;},{group:'markdown-source:'+node.id});
-    const updated=getState().doc?.nodes[node.id]?.body;
+    editDocument(doc=>{setNodeVariantBody(doc.nodes[node.id],variant,body);},{group:'markdown-source:'+targetBodyId});
+    const latestNode=getState().doc?.nodes[node.id];
+    const updated=latestNode?getNodeVariantBody(latestNode,variant):undefined;
     if(!updated||updated===previous&&getState().error){lastSyncedBody.current=previous;throw Error(getState().error||'正文未能更新，请检查内容');}
     lastSyncedBody.current=updated;
     dirty.current=false;setError('');
   };
   const commitRef=useRef(commitSource);commitRef.current=commitSource;
   useEffect(()=>{
-    const remove=registerDraft('markdown-source:'+node.id,{commit:()=>commitRef.current(),composing:()=>composing.current});
+    const remove=registerDraft('markdown-source:'+targetBodyId,{commit:()=>commitRef.current(),composing:()=>composing.current});
     return()=>{if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}remove();};
-  },[node.id]);
+  },[targetBodyId]);
   useEffect(()=>{
-    if(node.body===lastSyncedBody.current)return;
+    if(activeBody===lastSyncedBody.current)return;
     if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}
-    lastSyncedBody.current=node.body;dirty.current=false;setError('');
-    if(mode!=='rich'){sourceRef.current=serializeMarkdownDocument(node.body);setSource(sourceRef.current);}
-  },[node.body,mode]);
+    lastSyncedBody.current=activeBody;dirty.current=false;setError('');
+    if(mode!=='rich'){sourceRef.current=serializeMarkdownDocument(activeBody);setSource(sourceRef.current);}
+  },[activeBody,mode]);
   const changeSource=(value:string)=>{
     sourceRef.current=value;dirty.current=true;setSource(value);
     if(sourceCommitTimer.current){clearTimeout(sourceCommitTimer.current);sourceCommitTimer.current=null;}
@@ -118,7 +122,8 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
       }
       commitDrafts();
       if(next!=='rich'&&mode==='rich'){
-        const body=getState().doc?.nodes[node.id]?.body;
+        const curNode=getState().doc?.nodes[node.id];
+        const body=curNode?getNodeVariantBody(curNode,variant):undefined;
         if(body){lastSyncedBody.current=body;sourceRef.current=serializeMarkdownDocument(body);setSource(sourceRef.current);}
       }
       saveMarkdownSession(sessionKey,{mode:next});
@@ -126,7 +131,7 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     }catch(reason){showError(reason);}
   };
   const editorReady=useCallback((editor:Editor|null)=>{editorRef.current=editor;},[]);
-  const outline=useMemo(()=>extractOutlineItems(node.body),[node.body]);
+  const outline=useMemo(()=>extractOutlineItems(activeBody),[activeBody]);
 
   useEffect(()=>{
     saveMarkdownSession(sessionKey,{mode,outlineVisible,activeHeadingIndex,readingProgress});
@@ -369,8 +374,9 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
     const start=field.selectionStart,end=field.selectionEnd,insert='\n\n:::columns 3:2\n:::column\n左栏内容\n:::column\n右栏内容\n:::\n\n';
     changeSource(source.slice(0,start)+insert+source.slice(end));requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+insert.length,start+insert.length);});
   };
-  const present=()=>{try{commitDrafts();const currentDoc=getState().doc,body=currentDoc?.nodes[node.id]?.body;if(body)setPresentation({body:structuredClone(body),doc:currentDoc?structuredClone(currentDoc):undefined});}catch(reason){showError(reason);}};
-  return <section className="markdown-workspace" data-comment-node-id={node.id} aria-label="Markdown 全页编辑" onKeyDown={event=>{
+  const returnLabel=isNetworkDocument(getState().doc)?'返回知识网络':'返回导图';
+  const present=()=>{try{commitDrafts();const currentDoc=getState().doc,curNode=currentDoc?.nodes[node.id],body=curNode?getNodeVariantBody(curNode,variant):undefined;if(body)setPresentation({body:structuredClone(body),doc:currentDoc?structuredClone(currentDoc):undefined});}catch(reason){showError(reason);}};
+  return <section className="markdown-workspace" data-comment-node-id={targetBodyId} aria-label="Markdown 全页编辑" onKeyDown={event=>{
     if(event.nativeEvent.isComposing)return;
     if((event.ctrlKey||event.metaKey)&&event.key==='/'){event.preventDefault();switchMode(mode==='rich'?'source':'rich');}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&dirty.current&&Boolean(error)){event.stopPropagation();}
@@ -378,18 +384,18 @@ export default function MarkdownWorkspace({node,onReturn,toolbarContainer}:{node
   }}>
     {toolbarContainer&&createPortal(<div className="markdown-navigation-controls" aria-label="Markdown 编辑导航">
       <div className="markdown-view-modes" aria-label="编辑视图">{([{id:'rich',label:'即时编辑',icon:BookOpen},{id:'source',label:'源码',icon:Code2},{id:'split',label:'分屏',icon:Columns2}] as const).map(({id,label,icon:Icon})=><button key={id} aria-pressed={mode===id} onClick={()=>switchMode(id)}><Icon size={15}/>{label}</button>)}</div>
-      <div className="markdown-view-actions"><button aria-label="播放当前 Markdown" title="播放当前 Markdown" onClick={present}><Presentation size={17}/><span>演示</span></button><button aria-label="切换本文大纲" title="切换本文大纲" aria-pressed={outlineVisible} onClick={()=>setOutlineVisible(!outlineVisible)}><ListTree size={17}/></button><button aria-label="返回导图" title="返回导图" onClick={onReturn}><ArrowLeft size={16}/><span>返回导图</span></button></div>
+      <div className="markdown-view-actions"><button aria-label="播放当前 Markdown" title="播放当前 Markdown" onClick={present}><Presentation size={17}/><span>演示</span></button><button aria-label="切换本文大纲" title="切换本文大纲" aria-pressed={outlineVisible} onClick={()=>setOutlineVisible(!outlineVisible)}><ListTree size={17}/></button><button aria-label={returnLabel} title={returnLabel} onClick={onReturn}><ArrowLeft size={16}/><span>{returnLabel}</span></button></div>
     </div>,toolbarContainer)}
     <div className={`markdown-workspace-layout ${outlineVisible?'':'without-outline'}`} style={{'--outline-width':`${outlineWidth}px`} as React.CSSProperties}>
       {outlineVisible&&<DockedMarkdownOutline items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onCollapseToRail={()=>setOutlineVisible(false)} onJump={jump} onResizeWidth={setOutlineWidth} onResetWidth={resetOutlineWidth}/>}
       <div className="markdown-workspace-document">
         {!outlineVisible&&<FloatingOutlineRail items={outline} activeIndex={activeHeadingIndex} progress={readingProgress} numbered={outlineNumbered} onToggleNumbered={toggleOutlineNumbered} onPinSidebar={()=>setOutlineVisible(true)} onJump={jump}/>}
-        {mode==='rich'?(()=>{const saved=getMarkdownSession(sessionKey);return <BodyEditor id={node.id} body={node.body} fullPage scrollTop={saved?.richScrollTop??0} initialScrollRatio={saved?.richScrollRatio??0} initialSelection={saved?.richSelectionFrom!==null&&saved?.richSelectionFrom!==undefined?{from:saved.richSelectionFrom,to:saved.richSelectionTo??saved.richSelectionFrom}:null} onFinish={onReturn} onEditorReady={editorReady} onSessionChange={handleRichSessionChange}/>;})():<>
+        {mode==='rich'?(()=>{const saved=getMarkdownSession(sessionKey);return <BodyEditor id={targetBodyId} body={activeBody} fullPage scrollTop={saved?.richScrollTop??0} initialScrollRatio={saved?.richScrollRatio??0} initialSelection={saved?.richSelectionFrom!==null&&saved?.richSelectionFrom!==undefined?{from:saved.richSelectionFrom,to:saved.richSelectionTo??saved.richSelectionFrom}:null} onFinish={onReturn} onEditorReady={editorReady} onSessionChange={handleRichSessionChange}/>;})():<>
           <div className="markdown-source-tools"><button onClick={insertColumns}><Columns2 size={15}/>插入双栏</button><details><summary>扩展语法说明</summary><div>支持 Typora / GFM 常用语法：<code>- [ ]</code> 待办列表、<code>==高亮==</code>、<code>[文字]&#123;&gt;&gt;批注&lt;&lt;&#125;</code> 彩虹文字批注、<code>:::table flat</code> 扁平化单行表格、<code>&lt;u&gt;下划线&lt;/u&gt;</code>、<code>~下标~</code> / <code>^上标^</code>、<code>&gt; [!NOTE]</code>（及 TIP / IMPORTANT / WARNING / CAUTION）提示块、<code>$$</code> 公式块、<code>```mermaid</code> 图表与 <code>```html-widget</code>（或 <code>```widget</code>）Gemini 交互式 HTML 组件。双栏使用 <code>:::columns 3:2</code> 与两个 <code>:::column</code> 分隔，末尾 <code>:::</code> 结束。</div></details></div>
           {error&&<div className="markdown-source-error" role="status">{error}。草稿保留在当前页，补全后自动同步。</div>}
           <div className={`markdown-source-layout ${mode==='split'?'is-split':''}`}>
             <textarea ref={sourceField} aria-label="Markdown 源码" data-uncommitted-error={Boolean(error)?'true':undefined} spellCheck={false} value={source} onChange={event=>changeSource(event.target.value)} onCompositionStart={()=>composing.current=true} onCompositionEnd={event=>{composing.current=false;changeSource(event.currentTarget.value);}} onKeyDown={event=>{if(event.key==='Tab'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.nativeEvent.isComposing){event.preventDefault();const field=event.currentTarget,start=field.selectionStart,end=field.selectionEnd;changeSource(source.slice(0,start)+'  '+source.slice(end));requestAnimationFrame(()=>field.setSelectionRange(start+2,start+2));}}}/>
-            {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><RichContent body={node.body} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[node.id])toggleBodyTaskAtPath(doc.nodes[node.id].body,path,checked);})} onToggleTableFlat={(path,flat)=>editDocument(doc=>{if(doc.nodes[node.id])toggleBodyTableFlatAtPath(doc.nodes[node.id].body,path,flat);})}/></div>}
+            {mode==='split'&&<div ref={preview} className="markdown-preview" aria-label="Markdown 排版预览"><RichContent body={activeBody} onToggleTask={(path,checked)=>editDocument(doc=>{if(doc.nodes[node.id]){const next=structuredClone(getNodeVariantBody(doc.nodes[node.id],variant));toggleBodyTaskAtPath(next,path,checked);setNodeVariantBody(doc.nodes[node.id],variant,next);}})} onToggleTableFlat={(path,flat)=>editDocument(doc=>{if(doc.nodes[node.id]){const next=structuredClone(getNodeVariantBody(doc.nodes[node.id],variant));toggleBodyTableFlatAtPath(next,path,flat);setNodeVariantBody(doc.nodes[node.id],variant,next);}})}/></div>}
           </div>
         </>}
       </div>

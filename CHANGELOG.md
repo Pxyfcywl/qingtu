@@ -1,5 +1,15 @@
 # 更新记录
 
+## v0.1.37 · 同心双环 2 层「知识网络」与省流版/完整版双卡片工作区
+
+2026-12-31，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **首页并列「创建新的知识网络」与自由球网状模型**：在 `LibraryHome.tsx`「创建新的思维导图」右侧新增并列「创建新的知识网络」卡片入口（保留原有 `.create-map-card` 选择器兼容，同步接入顶部标签栏、文档列表与 `.qmap` 项目导入导出）；新增 `src/domain/network.ts` 与 Rust 端 `validate_network_document`（`src-tauri/src/store.rs`），支持以「我做的核心事项」为锚点向外延展问题节点、建立允许成环的自由网状关联边（`networkEdges` + 可选关系标签）、三级问题难度（`basic / medium / deep`）、三级每日自测掌握状态（`todo / learning / mastered`）及不误删邻居的单节点安全移除。
+- **同心双环 2 层局部聚焦视图（2-Hop Concentric Dual-Ring）**：新增 `src/components/KnowledgeNetwork.tsx` 与 `src/styles-network.css`，基于 BFS 计算当前焦点的 `0 / 1 / 2` 层局部子图与扇区重心防碰撞排布，将 `3+` 层远端节点自动折叠为边界节点右上角 `+N` 角标；支持点击邻居丝滑移入圆心、漫游历史面包屑、「回到核心事项」、全网关键词与「待讲透」筛选器、左下角全局网络雷达缩略图、孤立节点暂存托盘、PNG 视野导出及跨标签会话状态记忆（`workspace-session.ts`）。
+- **右侧「省流版（`≤ 1000 词`）」与「完整版（无限制）」双版本 Markdown 卡片**：支持在右侧可调宽抽屉中一键切换省流版与完整版；前后端采用完全一致的 Unicode 中英数与公式词数统计算法严格执行省流版 `≤ 1000 词` 门禁（编辑器实时进度条与超限一键移入完整版辅助）；通过 `encodeBodyTargetId` 打通 `BodyEditor`、`RichContent`、`CommentPopover`、`MarkdownWorkspace` 全页三视图编辑与 `presentation.ts` 网络幻灯片串联演示，双版本均完整支持轻图全部扩展 Markdown 与无损媒体能力。
+
+142 项前端单元测试（29 个测试套件）与 33 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.36 · 幻灯片演示原生系统全屏修复（彻底消除 macOS WebKit `Click to Exit Full Screen` 灰屏）
 
 2026-12-30，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

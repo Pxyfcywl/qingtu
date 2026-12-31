@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {Immer} from 'immer';
 import { call, libraryInfo } from './bridge';
 import { newDocument, validateDocument } from './domain/tree';
+import { isNetworkDocument, newNetworkDocument } from './domain/network';
 import { uid, type Asset, type LibraryInfo, type LibraryWorkspace, type MindDocument, type NodeKind, type RichNode } from './domain/types';
 import { commitDrafts,hasComposingDraft } from './editing';
 import {cancelOperations} from './operations';
@@ -66,7 +67,7 @@ function estimateRichNodeBytes(node:RichNode|undefined):number{
   return total;
 }
 export function estimateNodeMemoryBytes(node:MindDocument['nodes'][string]):number{
-  return 128+node.title.length*2+(node.altText?node.altText.length*2:0)+estimateRichNodeBytes(node.body);
+  return 128+node.title.length*2+(node.altText?node.altText.length*2:0)+estimateRichNodeBytes(node.body)+estimateRichNodeBytes(node.briefBody);
 }
 
 // Keep unchanged branches shared, without freezing coordinate objects supplied
@@ -79,7 +80,7 @@ export function editDocument(change: (doc: MindDocument) => void,options: { hist
     const changed=documentUpdates.produce(before,draft=>{change(draft);});
     if(changed===before)return;
     validateDocument(changed);
-    if(changed.nodes===before.nodes&&changed.title===before.title&&changed.layoutMode===before.layoutMode&&changed.viewport.x===before.viewport.x&&changed.viewport.y===before.viewport.y&&changed.viewport.zoom===before.viewport.zoom)return;
+    if(changed.nodes===before.nodes&&changed.title===before.title&&changed.layoutMode===before.layoutMode&&changed.viewport.x===before.viewport.x&&changed.viewport.y===before.viewport.y&&changed.viewport.zoom===before.viewport.zoom&&changed.networkEdges===before.networkEdges&&changed.docKind===before.docKind)return;
     const after={...changed,updatedAt:Date.now()};
     const changedIds=Object.keys(before.nodes).filter(id=>before.nodes[id]!==after.nodes[id]);
     lastChangedPayloadBytes=changedIds.reduce((sum,id)=>sum+(after.nodes[id]?estimateNodeMemoryBytes(after.nodes[id]):0),0);
@@ -129,7 +130,7 @@ export async function flushSave(): Promise<void> {
   patchState({saving:'saving'});
   pendingSave=call<{revision:number}>('save_document',{patch:{document:metadata,upserts,removedIds,baseRevision,commandId:uid()}}).then(result=>{
     persisted=target;baseRevision=result.revision;firstDirty=0;
-    if(snapshot.library){const entry={id:target.id,title:target.title,updatedAt:target.updatedAt,nodeCount:Object.keys(target.nodes).length};patchState({library:{...snapshot.library,documents:[entry,...snapshot.library.documents.filter(item=>item.id!==target.id)]}});}
+    if(snapshot.library){const entry={id:target.id,title:target.title,updatedAt:target.updatedAt,nodeCount:Object.keys(target.nodes).length,docKind:target.docKind??'map'};patchState({library:{...snapshot.library,documents:[entry,...snapshot.library.documents.filter(item=>item.id!==target.id)]}});}
     patchState({saving:snapshot.doc===target?'saved':'dirty'});
     if(snapshot.doc!==target) scheduleSave();
   }).catch(error=>{patchState({saving:'error'});throw error;}).finally(()=>{pendingSave=null;});
@@ -167,15 +168,22 @@ export async function createDocument(folderId?:string) {
   if(navigating||snapshot.busy)return;navigating=true;
   try{const doc=newDocument();await activateDocument(doc,true);if(folderId)await updateWorkspace(w=>{w.documentFolders[doc.id]=folderId;});await refreshLibrary();}finally{navigating=false;}
 }
+export async function createNetworkDocument(folderId?:string) {
+  if(navigating||snapshot.busy)return;navigating=true;
+  try{const doc=newNetworkDocument();await activateDocument(doc,true);if(folderId)await updateWorkspace(w=>{w.documentFolders[doc.id]=folderId;});await refreshLibrary();}finally{navigating=false;}
+}
 export async function deleteLibraryDocument(id:string) {
   if(navigating||snapshot.busy)throw new Error('请等待当前操作完成后再删除');
   navigating=true;
+  const targetEntry=snapshot.library?.documents.find(item=>item.id===id);
+  const isNet=targetEntry?.docKind==='network'||(snapshot.doc?.id===id&&isNetworkDocument(snapshot.doc));
+  const noun=isNet?'知识网络':'思维导图';
   try{
-    await flushSave();patchState({busy:'正在删除思维导图…'});
+    await flushSave();patchState({busy:`正在删除${noun}…`});
     await call<void>('delete_document',{id});
     if(snapshot.doc?.id===id){cancelOperations();persisted=null;undo.length=0;redo.length=0;undoWeights.length=0;historyBytes=0;lastGroup='';patchState({doc:null,selectedId:null,editingId:null,titleEditing:null,canUndo:false,canRedo:false,saving:'saved'});}
     if(snapshot.library){const workspace=structuredClone(snapshot.library.workspace??emptyWorkspace());workspace.openIds=workspace.openIds.filter(value=>value!==id);delete workspace.documentFolders[id];patchState({library:{...snapshot.library,workspace,documents:snapshot.library.documents.filter(doc=>doc.id!==id)}});}
-    await refreshLibrary();patchState({notice:'思维导图已删除'});
+    await refreshLibrary();patchState({notice:`${noun}已删除`});
   }finally{navigating=false;patchState({busy:''});}
 }
 export async function refreshLibrary() {await workspaceSave;patchState({library:await libraryInfo()});}

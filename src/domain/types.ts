@@ -1,4 +1,8 @@
 export type NodeKind = 'text' | 'card' | 'image' | 'video' | 'pdf';
+export type DocumentKind = 'map' | 'network';
+export type CardBodyVariant = 'brief' | 'full';
+export type QuestionDifficulty = 'basic' | 'medium' | 'deep';
+export type QuestionMastery = 'todo' | 'learning' | 'mastered';
 export type Side = 'left' | 'right';
 export interface RichNode {
   type: string;
@@ -6,6 +10,12 @@ export interface RichNode {
   attrs?: Record<string, unknown>;
   marks?: { type: string; attrs?: Record<string, unknown> }[];
   content?: RichNode[];
+}
+export interface NetworkEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
 }
 export interface MindNode {
   id: string;
@@ -15,6 +25,9 @@ export interface MindNode {
   childIds: string[];
   title: string;
   body: RichNode;
+  briefBody?: RichNode;
+  difficulty?: QuestionDifficulty;
+  mastery?: QuestionMastery;
   contentCollapsed: boolean;
   childrenCollapsed: boolean;
   side: Side;
@@ -27,12 +40,14 @@ export interface MindNode {
 export interface MindDocument {
   id: string;
   schemaVersion: number;
+  docKind?: DocumentKind;
   title: string;
   rootId: string;
   revision: number;
   layoutMode: 'auto' | 'free';
   viewport: { x: number; y: number; zoom: number };
   nodes: Record<string, MindNode>;
+  networkEdges?: NetworkEdge[];
   updatedAt: number;
 }
 export interface Asset {
@@ -55,7 +70,7 @@ export interface LibraryInfo {
   initialized: boolean;
   storagePath: string | null;
   configPath: string;
-  documents: { id: string; title: string; updatedAt: number; nodeCount: number }[];
+  documents: { id: string; title: string; updatedAt: number; nodeCount: number; docKind?: DocumentKind }[];
   assets: Asset[];
   recentId: string | null;
 }

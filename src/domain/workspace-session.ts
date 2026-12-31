@@ -1,4 +1,14 @@
+import type { CardBodyVariant } from './types';
+
 export type MarkdownViewMode = 'rich' | 'source' | 'split';
+
+export interface NetworkViewSession {
+  focusId: string;
+  history: string[];
+  cardVariant: CardBodyVariant;
+  drawerOpen: boolean;
+  drawerWidth: number;
+}
 
 export interface PdfReadingSession {
   page: number;
@@ -58,6 +68,7 @@ const pdfMetaCache = new Map<string, PdfCachedMeta>();
 const markdownSessions = new Map<string, MarkdownEditingSession>();
 const cardScrollSessions = new Map<string, number>();
 const presentationPageSessions = new Map<string, number>();
+const networkSessions = new Map<string, NetworkViewSession>();
 
 export function makeNodeSessionKey(documentId: string | undefined, nodeId: string): string {
   return `${documentId ?? 'default'}:${nodeId}`;
@@ -216,12 +227,33 @@ export function setPresentationPageSession(key: string, pageIndex: number): void
   );
 }
 
+export function getNetworkViewSession(docId: string): NetworkViewSession | undefined {
+  return getBoundedLru(networkSessions, docId);
+}
+
+export function saveNetworkViewSession(
+  docId: string,
+  patch: Partial<NetworkViewSession>
+): NetworkViewSession {
+  const prev = networkSessions.get(docId);
+  const next: NetworkViewSession = {
+    focusId: patch.focusId ?? prev?.focusId ?? '',
+    history: patch.history ?? prev?.history ?? [],
+    cardVariant: patch.cardVariant ?? prev?.cardVariant ?? 'brief',
+    drawerOpen: patch.drawerOpen ?? prev?.drawerOpen ?? true,
+    drawerWidth: Math.max(380, Math.min(820, Math.round(patch.drawerWidth ?? prev?.drawerWidth ?? 520))),
+  };
+  setBoundedLru(networkSessions, docId, next, MAX_WORKSPACE_SESSIONS);
+  return next;
+}
+
 export function clearAllWorkspaceSessions(): void {
   pdfSessions.clear();
   pdfMetaCache.clear();
   markdownSessions.clear();
   cardScrollSessions.clear();
   presentationPageSessions.clear();
+  networkSessions.clear();
 }
 
 export function getWorkspaceSessionCounts(): {
@@ -230,6 +262,7 @@ export function getWorkspaceSessionCounts(): {
   markdown: number;
   card: number;
   presentation: number;
+  network: number;
 } {
   return {
     pdf: pdfSessions.size,
@@ -237,5 +270,6 @@ export function getWorkspaceSessionCounts(): {
     markdown: markdownSessions.size,
     card: cardScrollSessions.size,
     presentation: presentationPageSessions.size,
+    network: networkSessions.size,
   };
 }

@@ -1,18 +1,18 @@
 import {useEffect,useRef,useState} from 'react';
-import {Clock,Folder,FolderPlus,GitBranch,Plus,Search,ChevronRight,FilePlus2,Trash2,X} from 'lucide-react';
-import {createDocument,deleteLibraryDocument,emptyWorkspace,openDocument,showError,updateWorkspace,useApp} from '../state';
-import {uid} from '../domain/types';
+import {Clock,Folder,FolderPlus,GitBranch,Plus,Search,ChevronRight,FilePlus2,Share2,Trash2,X} from 'lucide-react';
+import {createDocument,createNetworkDocument,deleteLibraryDocument,emptyWorkspace,openDocument,showError,updateWorkspace,useApp} from '../state';
+import {uid,type DocumentKind} from '../domain/types';
 import '../styles-library.css';
 
 export default function LibraryHome(){
   const {library}=useApp();
   const workspace=library?.workspace??emptyWorkspace();
   const [folder,setFolder]=useState('all'),[search,setSearch]=useState(''),[newFolder,setNewFolder]=useState(false),[name,setName]=useState('');
-  const [menu,setMenu]=useState<{id:string;title:string;x:number;y:number}|null>(null);
-  const [pendingDelete,setPendingDelete]=useState<{id:string;title:string}|null>(null),[deleting,setDeleting]=useState(false);
+  const [menu,setMenu]=useState<{id:string;title:string;docKind?:DocumentKind;x:number;y:number}|null>(null);
+  const [pendingDelete,setPendingDelete]=useState<{id:string;title:string;docKind?:DocumentKind}|null>(null),[deleting,setDeleting]=useState(false);
   const [deleteError,setDeleteError]=useState('');
   const deleteDialog=useRef<HTMLDialogElement>(null),menuRef=useRef<HTMLDivElement>(null);
-  const requestDelete=(doc:{id:string;title:string})=>{setMenu(null);setDeleteError('');setPendingDelete({id:doc.id,title:doc.title});};
+  const requestDelete=(doc:{id:string;title:string;docKind?:DocumentKind})=>{setMenu(null);setDeleteError('');setPendingDelete({id:doc.id,title:doc.title,docKind:doc.docKind});};
   useEffect(()=>{
     if(!menu)return;menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const dismiss=(event:Event)=>{if(!menuRef.current?.contains(event.target as Node))setMenu(null);};
@@ -47,17 +47,20 @@ export default function LibraryHome(){
     </aside>
     <section className="library-main">
       <div className="home-welcome"><h1>{new Date().getHours()<12?'上午好。':new Date().getHours()<18?'下午好。':'晚上好。'}<span>从一个想法开始。</span></h1><p>把想法连起来，让思路清晰展开。</p></div>
-      <button className="create-map-card" onClick={()=>void createDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon"><GitBranch size={28}/><Plus size={15}/></span><strong>创建新的思维导图</strong><span>记录灵感，梳理思路</span><span className="create-map-arrow">↗</span></button>
-      <div className="library-list-tools"><h2>{title}<small>{documents.length} 个思维导图</small></h2><label className="search-field"><Search size={17}/><input aria-label="搜索思维导图" placeholder="搜索思维导图名称…" value={search} onChange={event=>setSearch(event.target.value)}/></label></div>
+      <div className="create-cards-row">
+        <button className="create-map-card" onClick={()=>void createDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon"><GitBranch size={28}/><Plus size={15}/></span><strong>创建新的思维导图</strong><span>记录灵感，梳理思路</span><span className="create-map-arrow">↗</span></button>
+        <button className="create-network-card" onClick={()=>void createNetworkDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon create-network-icon"><Share2 size={28}/><Plus size={15}/></span><strong>创建新的知识网络</strong><span>从所做之事延展追问，讲透每一词</span><span className="create-map-arrow">↗</span></button>
+      </div>
+      <div className="library-list-tools"><h2>{title}<small>{documents.length} 个思维导图与知识网络</small></h2><label className="search-field"><Search size={17}/><input aria-label="搜索思维导图" placeholder="搜索导图或知识网络名称…" value={search} onChange={event=>setSearch(event.target.value)}/></label></div>
       <div className="library-table" role="table" aria-label="思维导图列表"><div className="library-table-head" role="row"><span>名称</span><span>文件夹</span><span>修改时间 ↓</span><span>节点</span></div>
-        {documents.map(doc=><div className="library-table-row" key={doc.id} role="row" onContextMenu={event=>{event.preventDefault();setMenu({id:doc.id,title:doc.title,x:Math.min(event.clientX,innerWidth-210),y:Math.min(event.clientY,innerHeight-105)});}}><button className="library-open-map" onClick={()=>void openDocument(doc.id).catch(showError)}><span className="file-icon"><GitBranch size={20}/></span><strong>{doc.title}</strong></button><select aria-label={`移动 ${doc.title} 到文件夹`} value={workspace.documentFolders[doc.id]??''} onChange={event=>{const id=event.target.value;void updateWorkspace(w=>{if(id)w.documentFolders[doc.id]=id;else delete w.documentFolders[doc.id];}).catch(()=>{});}}><option value="">未分类</option>{workspace.folders.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><time>{new Date(doc.updatedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</time><div className="library-row-actions"><span>{doc.nodeCount}</span><button className="delete-map-button" aria-label={`删除思维导图 ${doc.title}`} title="删除思维导图" onClick={()=>requestDelete(doc)}><Trash2 size={16}/></button></div></div>)}
-        {!documents.length&&<div className="library-empty"><FilePlus2 size={34}/><strong>{search?'没有找到匹配的导图':'这里还没有思维导图'}</strong><span>{search?'试试其他名称。':'点击上方卡片，创建你的第一张导图。'}</span></div>}
+        {documents.map(doc=>{const isNet=doc.docKind==='network';return <div className="library-table-row" key={doc.id} role="row" onContextMenu={event=>{event.preventDefault();setMenu({id:doc.id,title:doc.title,docKind:doc.docKind,x:Math.min(event.clientX,innerWidth-210),y:Math.min(event.clientY,innerHeight-105)});}}><button className="library-open-map" onClick={()=>void openDocument(doc.id).catch(showError)}><span className={`file-icon ${isNet?'is-network':''}`}>{isNet?<Share2 size={20}/>:<GitBranch size={20}/>}</span><strong>{doc.title}</strong>{isNet&&<em className="doc-kind-tag">知识网络</em>}</button><select aria-label={`移动 ${doc.title} 到文件夹`} value={workspace.documentFolders[doc.id]??''} onChange={event=>{const id=event.target.value;void updateWorkspace(w=>{if(id)w.documentFolders[doc.id]=id;else delete w.documentFolders[doc.id];}).catch(()=>{});}}><option value="">未分类</option>{workspace.folders.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><time>{new Date(doc.updatedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</time><div className="library-row-actions"><span>{doc.nodeCount}</span><button className="delete-map-button" aria-label={`删除${isNet?'知识网络':'思维导图'} ${doc.title}`} title={isNet?'删除知识网络':'删除思维导图'} onClick={()=>requestDelete(doc)}><Trash2 size={16}/></button></div></div>;})}
+        {!documents.length&&<div className="library-empty"><FilePlus2 size={34}/><strong>{search?'没有找到匹配的项目':'这里还没有导图或知识网络'}</strong><span>{search?'试试其他名称。':'点击上方卡片，创建你的第一张思维导图或知识网络。'}</span></div>}
       </div>
     </section>
-    {menu&&<div ref={menuRef} role="menu" aria-label="思维导图操作" className="library-context-menu" style={{left:menu.x,top:menu.y}}><button role="menuitem" onClick={()=>{setMenu(null);void openDocument(menu.id).catch(showError);}}><Folder size={16}/>打开思维导图</button><button role="menuitem" className="delete-menu-item" onClick={()=>requestDelete(menu)}><Trash2 size={16}/>删除思维导图</button></div>}
+    {menu&&<div ref={menuRef} role="menu" aria-label="思维导图操作" className="library-context-menu" style={{left:menu.x,top:menu.y}}><button role="menuitem" onClick={()=>{setMenu(null);void openDocument(menu.id).catch(showError);}}><Folder size={16}/>打开{menu.docKind==='network'?'知识网络':'思维导图'}</button><button role="menuitem" className="delete-menu-item" onClick={()=>requestDelete(menu)}><Trash2 size={16}/>删除{menu.docKind==='network'?'知识网络':'思维导图'}</button></div>}
     {pendingDelete&&<dialog ref={deleteDialog} className="settings-modal delete-map-dialog" role="alertdialog" aria-labelledby="delete-map-title" aria-describedby="delete-map-description" onCancel={event=>{if(deleting)event.preventDefault();else setPendingDelete(null);}}>
-      <div className="delete-map-symbol"><Trash2 size={26}/></div><h1 id="delete-map-title">删除思维导图？</h1>
-      <p id="delete-map-description">确定删除「{pendingDelete.title}」吗？该思维导图及其节点内容将从资料库中删除，顶部标签也会移除。此操作无法撤销。</p>
+      <div className="delete-map-symbol"><Trash2 size={26}/></div><h1 id="delete-map-title">删除{pendingDelete.docKind==='network'?'知识网络':'思维导图'}？</h1>
+      <p id="delete-map-description">确定删除「{pendingDelete.title}」吗？该{pendingDelete.docKind==='network'?'知识网络':'思维导图'}及其节点内容将从资料库中删除，顶部标签也会移除。此操作无法撤销。</p>
       {deleteError&&<p role="alert" className="delete-map-error">删除未完成：{deleteError}</p>}
       <div className="delete-dialog-actions"><button className="secondary-button delete-cancel" disabled={deleting} onClick={()=>setPendingDelete(null)}>取消</button><button className="danger-button" disabled={deleting} onClick={()=>void confirmDelete()}>{deleting?'正在删除…':'确认删除'}</button></div>
     </dialog>}

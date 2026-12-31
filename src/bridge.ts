@@ -90,7 +90,7 @@ export async function call<T>(command: string,args: Record<string,unknown> = {})
     return {defaultNodeKind:kind} as T;
   }
   if (command === 'bootstrap') return { initialized: true,defaultNodeKind:preview.defaultNodeKind??null, storagePath: '开发预览 · 数据不属于桌面资料库',configPath:'',recentId:Object.keys(preview.docs).at(-1),assets:preview.assets,
-    workspace:preview.workspace,documents:Object.values(preview.docs).map(d => ({id:d.id,title:d.title,updatedAt:d.updatedAt,nodeCount:Object.keys(d.nodes).length})) } as T;
+    workspace:preview.workspace,documents:Object.values(preview.docs).map(d => ({id:d.id,title:d.title,updatedAt:d.updatedAt,nodeCount:Object.keys(d.nodes).length,docKind:d.docKind??'map'})) } as T;
   if (command === 'load_document') return structuredClone(preview.docs[args.id as string]) as T;
   if(command==='set_asset_metadata'){
     const asset=preview.assets.find(item=>item.id===args.id);if(!asset)throw new Error('素材不存在');

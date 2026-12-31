@@ -131,7 +131,8 @@ impl Store {
             let mut stmt = db.prepare("SELECT d.id,d.data,d.updated_at,(SELECT COUNT(*) FROM nodes n WHERE n.doc_id=d.id) FROM documents d ORDER BY d.updated_at DESC").map_err(err)?;
             let rows = stmt.query_map([],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?))).map_err(err)?;
             for row in rows { let (id,data,updated,count) = row.map_err(err)?; let v: Value = serde_json::from_str(&data).map_err(err)?;
-                docs.push(json!({"id":id,"title":v["title"],"updatedAt":updated,"nodeCount":count})); }
+                let doc_kind = v.get("docKind").and_then(|k| k.as_str()).unwrap_or("map");
+                docs.push(json!({"id":id,"title":v["title"],"updatedAt":updated,"nodeCount":count,"docKind":doc_kind})); }
             let mut stmt = db.prepare("SELECT data FROM assets").map_err(err)?;
             for row in stmt.query_map([],|r| r.get::<_,String>(0)).map_err(err)? {
                 assets.push(serde_json::from_str(&row.map_err(err)?).map_err(err)?);
@@ -183,6 +184,185 @@ impl Store {
     }
 }
 
+pub const MAX_BRIEF_WORDS: usize = 1000;
+
+fn is_cjk_cp(cp: u32) -> bool {
+    (0x4E00..=0x9FFF).contains(&cp)
+        || (0x3400..=0x4DBF).contains(&cp)
+        || (0xF900..=0xFAFF).contains(&cp)
+        || (0x20000..=0x2CEAF).contains(&cp)
+        || (0x3040..=0x30FF).contains(&cp)
+        || (0xAC00..=0xD7AF).contains(&cp)
+}
+
+fn is_word_token_cp(cp: u32) -> bool {
+    (0x30..=0x39).contains(&cp)
+        || (0x41..=0x5A).contains(&cp)
+        || (0x61..=0x7A).contains(&cp)
+        || cp == 0x5F
+        || (0x00C0..=0x024F).contains(&cp)
+        || (0x0370..=0x03FF).contains(&cp)
+}
+
+pub fn count_text_words(text: &str) -> usize {
+    let mut words = 0usize;
+    let mut in_token = false;
+    for ch in text.chars() {
+        let cp = ch as u32;
+        if is_cjk_cp(cp) {
+            words += 1;
+            in_token = false;
+        } else if is_word_token_cp(cp) {
+            if !in_token {
+                words += 1;
+                in_token = true;
+            }
+        } else {
+            in_token = false;
+        }
+    }
+    words
+}
+
+pub fn count_rich_body_words(node: &Value) -> usize {
+    let Some(kind) = node.get("type").and_then(|v| v.as_str()) else {
+        return 0;
+    };
+    if kind == "text" {
+        return node.get("text").and_then(|v| v.as_str()).map_or(0, count_text_words);
+    }
+    if kind == "mathInline" || kind == "mathBlock" {
+        return node
+            .get("attrs")
+            .and_then(|a| a.get("latex"))
+            .and_then(|v| v.as_str())
+            .map_or(0, count_text_words);
+    }
+    if kind == "codeBlock" {
+        if let Some(lang) = node
+            .get("attrs")
+            .and_then(|a| a.get("language"))
+            .and_then(|v| v.as_str())
+        {
+            let trimmed = lang.trim().to_ascii_lowercase();
+            if matches!(trimmed.as_str(), "html-widget" | "widget" | "interactive" | "gemini") {
+                return 1;
+            }
+        }
+    }
+    let mut total = 0usize;
+    if let Some(items) = node.get("content").and_then(|v| v.as_array()) {
+        for item in items {
+            total += count_rich_body_words(item);
+        }
+    }
+    total
+}
+
+fn validate_brief_body_if_present(node: &Value, should_validate: bool) -> Result<()> {
+    if let Some(brief) = node.get("briefBody") {
+        if !brief.is_null() {
+            if should_validate {
+                validate_body(brief, 0, false)?;
+                let words = count_rich_body_words(brief);
+                if words > MAX_BRIEF_WORDS {
+                    return Err(format!("省流版内容不能超过 {MAX_BRIEF_WORDS} 词（当前 {words} 词）"));
+                }
+            } else if brief.get("type").and_then(|v| v.as_str()) != Some("doc") {
+                return Err("省流版正文块类型缺失".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_network_document(doc: &Value, untrusted_body_ids: Option<&HashSet<&str>>) -> Result<()> {
+    let nodes = doc["nodes"].as_object().ok_or("节点集合无效")?;
+    let root = doc["rootId"].as_str().ok_or("缺少核心事项根节点")?;
+    if !nodes.get(root).map(|n| n["parentId"].is_null()).unwrap_or(false) {
+        return Err("核心事项根节点无效".into());
+    }
+    for (id, n) in nodes {
+        if n["id"].as_str() != Some(id.as_str()) {
+            return Err("节点 ID 不一致".into());
+        }
+        if n["kind"].as_str() != Some("card") {
+            return Err("知识网络节点必须为卡片类型".into());
+        }
+        if n["title"].as_str().filter(|s| s.chars().count() <= 20000).is_none() {
+            return Err("节点标题过长或无效".into());
+        }
+        if !n["parentId"].is_null()
+            || n["childIds"].as_array().map(|a| !a.is_empty()).unwrap_or(true)
+            || n.get("extraParentIds")
+                .and_then(|v| v.as_array())
+                .is_some_and(|a| !a.is_empty())
+        {
+            return Err("知识网络节点不应包含树级父子字段".into());
+        }
+        for key in ["x", "y"] {
+            if !n["position"][key].as_f64().map(|x| x.is_finite()).unwrap_or(false) {
+                return Err("节点位置无效".into());
+            }
+        }
+        if let Some(diff) = n.get("difficulty") {
+            if !diff.is_null() && !matches!(diff.as_str(), Some("basic" | "medium" | "deep")) {
+                return Err("问题难度等级无效".into());
+            }
+        }
+        if let Some(mastery) = n.get("mastery") {
+            if !mastery.is_null() && !matches!(mastery.as_str(), Some("todo" | "learning" | "mastered")) {
+                return Err("掌握状态无效".into());
+            }
+        }
+        let check_body = untrusted_body_ids.is_none_or(|ids| ids.contains(id.as_str()));
+        if check_body {
+            validate_body(&n["body"], 0, false)?;
+        } else if n["body"]["type"].as_str() != Some("doc") {
+            return Err("正文块类型缺失".into());
+        }
+        validate_brief_body_if_present(n, check_body)?;
+    }
+    if let Some(edges_val) = doc.get("networkEdges") {
+        if !edges_val.is_null() {
+            let edges = edges_val.as_array().ok_or("知识网络连线列表无效")?;
+            if edges.len() > 20000 {
+                return Err("知识网络连线数量超限".into());
+            }
+            let mut edge_ids = HashSet::with_capacity(edges.len());
+            let mut pairs = HashSet::with_capacity(edges.len());
+            for e in edges {
+                let eid = e["id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && s.len() < 128)
+                    .ok_or("连线 ID 无效")?;
+                if !edge_ids.insert(eid) {
+                    return Err("存在重复的连线 ID".into());
+                }
+                let src = e["source"].as_str().ok_or("连线起点无效")?;
+                let dst = e["target"].as_str().ok_or("连线终点无效")?;
+                if src == dst || !nodes.contains_key(src) || !nodes.contains_key(dst) {
+                    return Err("连线端点无效或自环".into());
+                }
+                let pair = if src < dst {
+                    format!("{src}\0{dst}")
+                } else {
+                    format!("{dst}\0{src}")
+                };
+                if !pairs.insert(pair) {
+                    return Err("同一对节点之间已存在连线".into());
+                }
+                if let Some(lbl) = e.get("label") {
+                    if !lbl.is_null() && lbl.as_str().filter(|s| s.chars().count() <= 120).is_none() {
+                        return Err("连线关系标签过长或无效".into());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(doc: &Value) -> Result<()> {
     validate_with_trusted_bodies(doc, None)
 }
@@ -192,6 +372,15 @@ pub fn validate_with_trusted_bodies(doc: &Value, untrusted_body_ids: Option<&Has
     let nodes=doc["nodes"].as_object().ok_or("节点集合无效")?;
     if doc["id"].as_str().filter(|s|!s.is_empty()&&s.len()<128).is_none() || doc["title"].as_str().filter(|s|s.chars().count()<=500).is_none() {return Err("文档 ID 或标题无效".into());}
     if nodes.is_empty() || nodes.len()>5000 { return Err("节点数量超限".into()); }
+    if let Some(kind_val) = doc.get("docKind") {
+        if !kind_val.is_null() {
+            match kind_val.as_str() {
+                Some("network") => return validate_network_document(doc, untrusted_body_ids),
+                Some("map") => {}
+                _ => return Err("不支持的文档类型".into()),
+            }
+        }
+    }
     let root=doc["rootId"].as_str().ok_or("缺少根节点")?;
     if !nodes.get(root).map(|n|n["parentId"].is_null()).unwrap_or(false) { return Err("根节点无效".into()); }
     let mut seen=HashSet::new();
@@ -203,11 +392,13 @@ pub fn validate_with_trusted_bodies(doc: &Value, untrusted_body_ids: Option<&Has
         if !matches!(n["kind"].as_str(),Some("text"|"card"|"image"|"video"|"pdf")) { return Err("节点类型无效".into()); }
         if n["title"].as_str().filter(|s|s.chars().count()<=20000).is_none() {return Err("节点标题过长或无效".into());}
         if n["kind"]=="card" {
-            if untrusted_body_ids.is_none_or(|ids|ids.contains(id.as_str())) {
+            let check_body = untrusted_body_ids.is_none_or(|ids|ids.contains(id.as_str()));
+            if check_body {
                 validate_body(&n["body"],0,false)?;
             } else if n["body"]["type"].as_str()!=Some("doc") {
                 return Err("正文块类型缺失".into());
             }
+            validate_brief_body_if_present(n, check_body)?;
         }
         for key in ["x","y"] { if !n["position"][key].as_f64().map(|x|x.is_finite()).unwrap_or(false) { return Err("节点位置无效".into()); } }
         for child in n["childIds"].as_array().ok_or("子节点列表无效")? {
