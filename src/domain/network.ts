@@ -129,6 +129,9 @@ export function migrateLegacyNetworkDocument(doc: MindDocument): boolean {
   for (const node of Object.values(doc.nodes)) {
     if (migrateLegacyNetworkNode(node)) changed = true;
   }
+  if (ensureNetworkWorldPositions(doc)) {
+    changed = true;
+  }
   return changed;
 }
 
@@ -393,13 +396,16 @@ export function addQuestionNode(
     title?: string;
     color?: NetworkNodeColor;
     edgeLabel?: string;
+    position?: { x: number; y: number };
   } = {}
 ): string {
   if (!isNetworkDocument(doc)) throw new Error('当前文档不是知识网络');
   const count = Object.keys(doc.nodes).length;
   if (count >= 5000) throw new Error('最多支持 5000 个节点');
+  ensureNetworkWorldPositions(doc);
   const anchorId = fromNodeId && doc.nodes[fromNodeId] ? fromNodeId : doc.rootId;
   const color: NetworkNodeColor = options.color ?? 'green';
+  const pos = options.position ?? findOpenHoneycombSlot(doc, anchorId);
   const node: MindNode = {
     id: uid(),
     kind: 'card',
@@ -412,7 +418,7 @@ export function addQuestionNode(
     childrenCollapsed: false,
     side: 'right',
     color,
-    position: { x: 0, y: 0 },
+    position: { x: Math.round(pos.x), y: Math.round(pos.y) },
   };
   doc.nodes[node.id] = node;
   connectNetworkNodes(doc, anchorId, node.id, options.edgeLabel);
@@ -791,6 +797,43 @@ export interface RadarPoint {
 }
 
 export function computeGlobalRadarLayout(doc: MindDocument): Record<string, RadarPoint> {
+  const nodes = Object.values(doc.nodes);
+  if (!nodes.length) return {};
+  if (nodes.length === 1) {
+    return { [nodes[0].id]: { id: nodes[0].id, nx: 0.5, ny: 0.5 } };
+  }
+
+  // If world honeycomb positions are populated, project true spatial positions onto radar!
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const n of nodes) {
+    if (n.position.x < minX) minX = n.position.x;
+    if (n.position.x > maxX) maxX = n.position.x;
+    if (n.position.y < minY) minY = n.position.y;
+    if (n.position.y > maxY) maxY = n.position.y;
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  if (spanX > 10 || spanY > 10) {
+    const pad = 0.12;
+    const usable = 1 - pad * 2;
+    const scale = Math.max(spanX, spanY * 1.35, 1);
+    const midX = (minX + maxX) * 0.5;
+    const midY = (minY + maxY) * 0.5;
+    const out: Record<string, RadarPoint> = {};
+    for (const n of nodes) {
+      const nx = Math.max(0.08, Math.min(0.92, 0.5 + ((n.position.x - midX) / scale) * usable));
+      const ny = Math.max(
+        0.1,
+        Math.min(0.9, 0.5 + (((n.position.y - midY) * 1.35) / scale) * usable)
+      );
+      out[n.id] = { id: n.id, nx, ny };
+    }
+    return out;
+  }
+
   const adj = buildNetworkAdjacency(doc);
   const allIds = Object.keys(doc.nodes);
   const shellByNode = new Map<string, number>();
@@ -835,4 +878,464 @@ export function computeGlobalRadarLayout(doc: MindDocument): Record<string, Rada
     }
   }
   return out;
+}
+
+// ---- Spatially Stable Axial Honeycomb World Layout & Panning Spotlight Fog-of-War ----
+
+export const HONEYCOMB_DX = 232;
+export const HONEYCOMB_DY = 114;
+
+const HEX_RING_DIRECTIONS: readonly [number, number][] = [
+  [1, 0],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [0, -1],
+  [1, -1],
+];
+
+export function axialToWorld(q: number, r: number): { x: number; y: number } {
+  return {
+    x: Math.round(HONEYCOMB_DX * (q + r * 0.5)),
+    y: Math.round(HONEYCOMB_DY * r),
+  };
+}
+
+export interface HoneycombSlot {
+  q: number;
+  r: number;
+  ring: number;
+  x: number;
+  y: number;
+}
+
+export function buildHoneycombSlots(maxRing = 18): HoneycombSlot[] {
+  const slots: HoneycombSlot[] = [{ q: 0, r: 0, ring: 0, x: 0, y: 0 }];
+  for (let ring = 1; ring <= maxRing; ring++) {
+    let q = -ring;
+    let r = ring;
+    // Start at (-ring, ring)? Let's verify standard axial ring walk:
+    // Starting at HEX_RING_DIRECTIONS[4] * ring = (0, -ring), walking 6 directions!
+    q = HEX_RING_DIRECTIONS[4][0] * ring;
+    r = HEX_RING_DIRECTIONS[4][1] * ring;
+    for (let side = 0; side < 6; side++) {
+      const [dq, dr] = HEX_RING_DIRECTIONS[side];
+      for (let step = 0; step < ring; step++) {
+        const pt = axialToWorld(q, r);
+        slots.push({ q, r, ring, x: pt.x, y: pt.y });
+        q += dq;
+        r += dr;
+      }
+    }
+  }
+  return slots;
+}
+
+function isPositionFree(
+  x: number,
+  y: number,
+  occupied: readonly { x: number; y: number }[]
+): boolean {
+  for (let i = 0; i < occupied.length; i++) {
+    if (Math.abs(occupied[i].x - x) < 198 && Math.abs(occupied[i].y - y) < 94) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function needsInitialHoneycombLayout(doc: MindDocument): boolean {
+  if (!isNetworkDocument(doc)) return false;
+  const nodes = Object.values(doc.nodes);
+  if (nodes.length <= 1) return false;
+  let zeroCount = 0;
+  for (const n of nodes) {
+    if (Math.abs(n.position.x) < 1 && Math.abs(n.position.y) < 1) {
+      zeroCount += 1;
+      if (zeroCount >= 2) return true;
+    }
+  }
+  return false;
+}
+
+export function ensureNetworkWorldPositions(doc: MindDocument): boolean {
+  if (!needsInitialHoneycombLayout(doc)) return false;
+  layoutNetworkHoneycomb(doc);
+  return true;
+}
+
+export function layoutNetworkHoneycomb(doc: MindDocument): void {
+  if (!isNetworkDocument(doc)) return;
+  const allIds = Object.keys(doc.nodes);
+  if (!allIds.length) return;
+
+  const adj = buildNetworkAdjacency(doc);
+  const maxRing = Math.max(8, Math.ceil(Math.sqrt(allIds.length)) + 6);
+  const slots = buildHoneycombSlots(maxRing);
+  const usedSlotIndices = new Set<number>([0]);
+  const placedCoords = new Map<string, { x: number; y: number }>();
+
+  const root = doc.nodes[doc.rootId] ?? doc.nodes[allIds[0]];
+  root.position = { x: 0, y: 0 };
+  placedCoords.set(root.id, { x: 0, y: 0 });
+
+  // BFS order from root, followed by disconnected components
+  const bfsOrder: { id: string; depth: number }[] = [];
+  const seen = new Set<string>([root.id]);
+  const queue: { id: string; depth: number }[] = [{ id: root.id, depth: 0 }];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const { neighborId } of adj[cur.id] ?? []) {
+      if (!seen.has(neighborId) && doc.nodes[neighborId]) {
+        seen.add(neighborId);
+        const item = { id: neighborId, depth: cur.depth + 1 };
+        bfsOrder.push(item);
+        queue.push(item);
+      }
+    }
+  }
+  for (const id of allIds) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      bfsOrder.push({ id, depth: 3 });
+    }
+  }
+
+  let ring1Counter = 0;
+  const ring1Total = Math.max(1, bfsOrder.filter(item => item.depth === 1).length);
+
+  for (const { id, depth } of bfsOrder) {
+    const placedNeighbors: { x: number; y: number }[] = [];
+    for (const { neighborId } of adj[id] ?? []) {
+      const p = placedCoords.get(neighborId);
+      if (p) placedNeighbors.push(p);
+    }
+
+    let targetX = 0;
+    let targetY = 0;
+    if (depth === 1) {
+      const ang = -Math.PI / 2 + (ring1Counter / ring1Total) * Math.PI * 2;
+      ring1Counter += 1;
+      targetX = Math.cos(ang) * HONEYCOMB_DX;
+      targetY = Math.sin(ang) * HONEYCOMB_DY * 1.15;
+    } else if (placedNeighbors.length > 0) {
+      let sx = 0;
+      let sy = 0;
+      for (const p of placedNeighbors) {
+        sx += p.x;
+        sy += p.y;
+      }
+      const cx = sx / placedNeighbors.length;
+      const cy = sy / placedNeighbors.length;
+      const norm = Math.hypot(cx, cy);
+      if (norm > 12) {
+        targetX = cx + (cx / norm) * HONEYCOMB_DX * 0.92;
+        targetY = cy + (cy / norm) * HONEYCOMB_DY * 0.95;
+      } else {
+        targetX = cx + HONEYCOMB_DX;
+        targetY = cy;
+      }
+    } else {
+      const ang = (placedCoords.size * 2.39996) % (Math.PI * 2); // golden angle for orphans
+      targetX = Math.cos(ang) * HONEYCOMB_DX * 2.6;
+      targetY = Math.sin(ang) * HONEYCOMB_DY * 2.6;
+    }
+
+    const minPreferredRing = Math.min(maxRing - 1, Math.max(1, depth));
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 1; i < slots.length; i++) {
+      if (usedSlotIndices.has(i)) continue;
+      const s = slots[i];
+      const dist = Math.hypot(s.x - targetX, (s.y - targetY) * 1.15);
+      const inwardPenalty = s.ring < minPreferredRing ? (minPreferredRing - s.ring) * 140 : 0;
+      const score = dist + inwardPenalty;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    const chosen =
+      bestIdx >= 0
+        ? { x: slots[bestIdx].x, y: slots[bestIdx].y }
+        : { x: Math.round(targetX), y: Math.round(targetY) };
+    if (bestIdx >= 0) usedSlotIndices.add(bestIdx);
+    doc.nodes[id].position = chosen;
+    placedCoords.set(id, chosen);
+  }
+}
+
+export function findOpenHoneycombSlot(
+  doc: MindDocument,
+  anchorId: string
+): { x: number; y: number } {
+  const anchor = doc.nodes[anchorId] ?? doc.nodes[doc.rootId];
+  const ax = anchor?.position.x ?? 0;
+  const ay = anchor?.position.y ?? 0;
+  const occupied = Object.values(doc.nodes).map(n => n.position);
+  const adj = buildNetworkAdjacency(doc);
+  const siblingCoords = (adj[anchorId] ?? [])
+    .map(item => doc.nodes[item.neighborId]?.position)
+    .filter((p): p is { x: number; y: number } => Boolean(p));
+
+  const anchorNorm = Math.hypot(ax, ay);
+  const outUx = anchorNorm > 20 ? ax / anchorNorm : 0;
+  const outUy = anchorNorm > 20 ? ay / anchorNorm : -1;
+
+  const localOffsets = buildHoneycombSlots(14);
+  for (let ring = 1; ring <= 14; ring++) {
+    let best: { x: number; y: number } | null = null;
+    let bestScore = -Infinity;
+    for (const slot of localOffsets) {
+      if (slot.ring !== ring) continue;
+      const cx = ax + slot.x;
+      const cy = ay + slot.y;
+      if (!isPositionFree(cx, cy, occupied)) continue;
+
+      const dLen = Math.max(1, Math.hypot(slot.x, slot.y));
+      const outwardDot = (slot.x / dLen) * outUx + (slot.y / dLen) * outUy;
+      let minSiblingDist = 600;
+      for (const sib of siblingCoords) {
+        const sd = Math.hypot(cx - sib.x, cy - sib.y);
+        if (sd < minSiblingDist) minSiblingDist = sd;
+      }
+      const score =
+        (anchorNorm > 20 ? outwardDot * 120 : 0) + Math.min(420, minSiblingDist) * 0.45;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { x: cx, y: cy };
+      }
+    }
+    if (best) return best;
+  }
+
+  return { x: ax + HONEYCOMB_DX, y: ay };
+}
+
+export type SpotlightVisibilityTier =
+  | 'center'
+  | 'clear'
+  | 'fade3'
+  | 'fade4'
+  | 'hidden'
+  | 'pinned'
+  | 'link';
+
+export interface SpotlightNodeState {
+  id: string;
+  hop: number | null;
+  tier: SpotlightVisibilityTier;
+  opacity: number;
+  dashed: boolean;
+  visible: boolean;
+  isCenter: boolean;
+  isPinned: boolean;
+  isConnectedToCenter: boolean;
+}
+
+export interface SpotlightGraphState {
+  centerId: string;
+  nodes: Record<string, SpotlightNodeState>;
+  hopById: Record<string, number | null>;
+  redEdgeIds: Set<string>;
+  needsVirtualRedArc: boolean;
+  disconnectedIds: string[];
+  visibleCount: number;
+  directNeighborIds: Set<string>;
+  adjacency: Record<string, { neighborId: string; edge: NetworkEdge }[]>;
+}
+
+export function computeSpotlightGraphState(
+  doc: MindDocument,
+  requestedCenterId?: string | null,
+  options: {
+    pinnedIds?: ReadonlySet<string>;
+    linkMode?: boolean;
+    prevFocusId?: string | null;
+  } = {}
+): SpotlightGraphState {
+  const centerId =
+    requestedCenterId && doc.nodes[requestedCenterId] ? requestedCenterId : doc.rootId;
+  const linkMode = Boolean(options.linkMode);
+  const pinnedIds = options.pinnedIds;
+  const adj = buildNetworkAdjacency(doc);
+
+  const hopById: Record<string, number | null> = {};
+  for (const id of Object.keys(doc.nodes)) hopById[id] = null;
+
+  if (doc.nodes[centerId]) {
+    hopById[centerId] = 0;
+    const queue = [centerId];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      const d = hopById[cur]!;
+      for (const { neighborId } of adj[cur] ?? []) {
+        if (hopById[neighborId] === null) {
+          hopById[neighborId] = d + 1;
+          queue.push(neighborId);
+        }
+      }
+    }
+  }
+
+  const directNeighborIds = new Set<string>(
+    (adj[centerId] ?? []).map(entry => entry.neighborId)
+  );
+  const disconnectedIds = Object.keys(doc.nodes).filter(
+    id => id !== doc.rootId && (adj[id]?.length ?? 0) === 0
+  );
+
+  const nodes: Record<string, SpotlightNodeState> = {};
+  let visibleCount = 0;
+
+  for (const id of Object.keys(doc.nodes)) {
+    const hop = hopById[id];
+    const isCenter = id === centerId;
+    const isPinned = Boolean(!isCenter && pinnedIds?.has(id));
+    const isConnectedToCenter = directNeighborIds.has(id);
+
+    let tier: SpotlightVisibilityTier;
+    let opacity: number;
+    let dashed: boolean;
+    let visible: boolean;
+
+    if (linkMode) {
+      tier = isCenter ? 'center' : 'link';
+      opacity = 1;
+      dashed = false;
+      visible = true;
+    } else if (isCenter) {
+      tier = 'center';
+      opacity = 1;
+      dashed = false;
+      visible = true;
+    } else if (isPinned) {
+      tier = 'pinned';
+      opacity = 1;
+      dashed = false;
+      visible = true;
+    } else if (hop === 1 || hop === 2) {
+      tier = 'clear';
+      opacity = 1;
+      dashed = false;
+      visible = true;
+    } else if (hop === 3) {
+      tier = 'fade3';
+      opacity = 0.42;
+      dashed = true;
+      visible = true;
+    } else if (hop === 4) {
+      tier = 'fade4';
+      opacity = 0.16;
+      dashed = true;
+      visible = true;
+    } else {
+      tier = 'hidden';
+      opacity = 0;
+      dashed = true;
+      visible = false;
+    }
+
+    if (visible) visibleCount += 1;
+    nodes[id] = {
+      id,
+      hop,
+      tier,
+      opacity,
+      dashed,
+      visible,
+      isCenter,
+      isPinned,
+      isConnectedToCenter,
+    };
+  }
+
+  // Compute red return trail from centerId to prevFocusId across visible nodes
+  const redEdgeIds = new Set<string>();
+  let needsVirtualRedArc = false;
+  const prevId = options.prevFocusId;
+  if (prevId && prevId !== centerId && nodes[prevId]?.visible) {
+    const parentStep = new Map<string, { from: string; edgeId: string }>();
+    const visited = new Set<string>([centerId]);
+    const q = [centerId];
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      if (cur === prevId) break;
+      for (const { neighborId, edge } of adj[cur] ?? []) {
+        if (!visited.has(neighborId) && nodes[neighborId]?.visible) {
+          visited.add(neighborId);
+          parentStep.set(neighborId, { from: cur, edgeId: edge.id });
+          q.push(neighborId);
+        }
+      }
+    }
+    if (parentStep.has(prevId)) {
+      let cursor = prevId;
+      while (cursor !== centerId) {
+        const step = parentStep.get(cursor);
+        if (!step) break;
+        redEdgeIds.add(step.edgeId);
+        cursor = step.from;
+      }
+    } else {
+      needsVirtualRedArc = true;
+    }
+  }
+
+  return {
+    centerId,
+    nodes,
+    hopById,
+    redEdgeIds,
+    needsVirtualRedArc,
+    disconnectedIds,
+    visibleCount,
+    directNeighborIds,
+    adjacency: adj,
+  };
+}
+
+/**
+ * During mouse panning, determines which node is closest to the screen center
+ * `(camX, camY)` with hysteresis so dragging smoothly hands focus to the center node
+ * without flickering at midpoints.
+ */
+export function findCenterFocusNodeAtViewport(
+  doc: MindDocument,
+  camX: number,
+  camY: number,
+  currentCenterId: string,
+  visibleNodeMap?: Record<string, Pick<SpotlightNodeState, 'visible'>>,
+  hysteresis = 28
+): string {
+  const curNode = doc.nodes[currentCenterId] ?? doc.nodes[doc.rootId];
+  if (!curNode) return doc.rootId;
+
+  const curDist = Math.hypot(curNode.position.x - camX, curNode.position.y - camY);
+  let bestId = curNode.id;
+  let bestDist = curDist;
+
+  // Prefer currently visible nodes so an invisible 6-hop node never unexpectedly steals spotlight
+  for (const n of Object.values(doc.nodes)) {
+    if (visibleNodeMap && !visibleNodeMap[n.id]?.visible) continue;
+    const d = Math.hypot(n.position.x - camX, n.position.y - camY);
+    if (d + hysteresis < bestDist) {
+      bestDist = d;
+      bestId = n.id;
+    }
+  }
+
+  // Fallback if user panned far away from all currently visible nodes
+  if (bestId === curNode.id && curDist > 420) {
+    for (const n of Object.values(doc.nodes)) {
+      const d = Math.hypot(n.position.x - camX, n.position.y - camY);
+      if (d + hysteresis < bestDist) {
+        bestDist = d;
+        bestId = n.id;
+      }
+    }
+  }
+
+  return bestId;
 }

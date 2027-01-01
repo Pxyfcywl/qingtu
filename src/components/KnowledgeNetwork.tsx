@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Compass,
   CornerUpLeft,
+  Crosshair,
   FileCode2,
   FolderTree,
   Link2,
@@ -13,6 +14,7 @@ import {
   Minus,
   PanelRightClose,
   PanelRightOpen,
+  Pin,
   Plus,
   Search,
   Sparkles,
@@ -25,17 +27,20 @@ import { savePng } from '../bridge';
 import {
   addQuestionNode,
   buildNetworkDirectoryTree,
-  computeConcentricNeighborhood,
   computeGlobalRadarLayout,
+  computeSpotlightGraphState,
   connectNetworkNodes,
   countRichBodyWords,
   disconnectNetworkEdge,
   edgePairKey,
+  ensureNetworkWorldPositions,
+  findCenterFocusNodeAtViewport,
+  layoutNetworkHoneycomb,
   MASTERY_META,
+  needsInitialHoneycombLayout,
   NETWORK_COLOR_META,
   NETWORK_COLORS,
   resolveNetworkNodeColor,
-  resolvePreviousFocusTrail,
 } from '../domain/network';
 import type { NetworkNodeColor, QuestionMastery } from '../domain/types';
 import { getNetworkViewSession, saveNetworkViewSession } from '../domain/workspace-session';
@@ -58,11 +63,34 @@ export default function KnowledgeNetwork({
     [docId]
   );
 
-  const [focusId, setFocusId] = useState<string>(() => {
+  // Ensure existing legacy (0,0)-stacked networks automatically expand onto Honeycomb coordinates
+  useEffect(() => {
+    if (doc && needsInitialHoneycombLayout(doc)) {
+      editDocument(
+        draft => {
+          ensureNetworkWorldPositions(draft);
+        },
+        { history: false }
+      );
+    }
+  }, [doc]);
+
+  const initialCenterId = (() => {
     if (savedSession?.focusId && doc?.nodes[savedSession.focusId]) return savedSession.focusId;
     if (selectedId && doc?.nodes[selectedId]) return selectedId;
     return doc?.rootId ?? '';
+  })();
+
+  const [centerId, setCenterId] = useState<string>(initialCenterId);
+  const [inspectedId, setInspectedId] = useState<string>(() => {
+    if (savedSession?.inspectedId && doc?.nodes[savedSession.inspectedId]) {
+      return savedSession.inspectedId;
+    }
+    return initialCenterId;
   });
+  const [pinnedIds, setPinnedIds] = useState<Set<string>>(
+    () => new Set((savedSession?.pinnedIds ?? []).filter(id => Boolean(doc?.nodes[id])))
+  );
   const [prevFocusId, setPrevFocusId] = useState<string | null>(() => {
     const candidate = savedSession?.prevFocusId ?? null;
     return candidate && doc?.nodes[candidate] ? candidate : null;
@@ -73,12 +101,29 @@ export default function KnowledgeNetwork({
   );
   const [drawerOpen, setDrawerOpen] = useState<boolean>(() => savedSession?.drawerOpen ?? true);
 
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState<number>(1);
-  const [nudges, setNudges] = useState<Record<string, { dx: number; dy: number }>>({});
-  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  // Camera world coordinates currently aligned with the viewport center spotlight
+  const [cam, setCam] = useState<{ x: number; y: number }>(() => {
+    if (
+      typeof savedSession?.camX === 'number' &&
+      typeof savedSession?.camY === 'number' &&
+      Number.isFinite(savedSession.camX) &&
+      Number.isFinite(savedSession.camY)
+    ) {
+      return { x: savedSession.camX, y: savedSession.camY };
+    }
+    const target = doc?.nodes[initialCenterId] ?? (doc ? doc.nodes[doc.rootId] : undefined);
+    return { x: target?.position.x ?? 0, y: target?.position.y ?? 0 };
+  });
+  const [zoom, setZoom] = useState<number>(() =>
+    typeof savedSession?.zoom === 'number' && savedSession.zoom >= 0.35 && savedSession.zoom <= 1.85
+      ? savedSession.zoom
+      : 1
+  );
+  const [isGliding, setIsGliding] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
-  const [linkingSourceId, setLinkingSourceId] = useState<string | null>(null);
+  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [linkMode, setLinkMode] = useState(false);
+  const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
   const [finderOpen, setFinderOpen] = useState(false);
@@ -89,9 +134,14 @@ export default function KnowledgeNetwork({
 
   const stageRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
+  const centerIdRef = useRef(centerId);
+  centerIdRef.current = centerId;
+  const camRef = useRef(cam);
+  camRef.current = cam;
+  const lastClickRef = useRef<{ nodeId: string; time: number } | null>(null);
   const dragStateRef = useRef<{
-    kind: 'pan' | 'node';
-    nodeId?: string;
+    kind: 'pan' | 'move-node';
+    clickedNodeId?: string;
     startX: number;
     startY: number;
     lastX: number;
@@ -103,61 +153,89 @@ export default function KnowledgeNetwork({
     onReady();
   }, [onReady]);
 
-  // Keep focusId and prevFocusId valid if nodes are deleted or undone
+  // Keep centerId, inspectedId, prevFocusId, and pinnedIds valid after node deletions or undo
   useEffect(() => {
     if (!doc) return;
-    if (!doc.nodes[focusId]) {
+    if (!doc.nodes[centerId]) {
       const next = selectedId && doc.nodes[selectedId] ? selectedId : doc.rootId;
-      setFocusId(next);
+      setCenterId(next);
+      const pos = doc.nodes[next]?.position ?? { x: 0, y: 0 };
+      setCam({ x: pos.x, y: pos.y });
     }
-    if (prevFocusId && (!doc.nodes[prevFocusId] || prevFocusId === focusId)) {
-      if (!doc.nodes[prevFocusId]) setPrevFocusId(null);
+    if (!doc.nodes[inspectedId]) {
+      const fallback = doc.nodes[centerId] ? centerId : doc.rootId;
+      setInspectedId(fallback);
     }
-  }, [doc, focusId, prevFocusId, selectedId]);
+    if (prevFocusId && !doc.nodes[prevFocusId]) {
+      setPrevFocusId(null);
+    }
+    setPinnedIds(prev => {
+      let mutated = false;
+      for (const id of prev) {
+        if (!doc.nodes[id]) {
+          mutated = true;
+          break;
+        }
+      }
+      if (!mutated) return prev;
+      return new Set([...prev].filter(id => Boolean(doc.nodes[id])));
+    });
+  }, [doc, centerId, inspectedId, prevFocusId, selectedId]);
 
+  // Persist complete spotlight viewport session across full-page Markdown & tab switches
   useEffect(() => {
-    if (!doc || !selectedId || !doc.nodes[selectedId]) return;
-    if (selectedId !== focusId) {
-      setPrevFocusId(prev => (doc.nodes[focusId] ? focusId : prev));
-      setFocusId(selectedId);
-    }
-  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Persist session state across tab & full-page Markdown switches
-  useEffect(() => {
-    if (!docId || !focusId) return;
+    if (!docId || !centerId) return;
     saveNetworkViewSession(docId, {
-      focusId,
+      focusId: centerId,
+      inspectedId,
+      pinnedIds: [...pinnedIds],
+      camX: cam.x,
+      camY: cam.y,
+      zoom,
       prevFocusId,
       treeOpen,
       collapsedTreeIds: [...collapsedTreeIds],
       drawerOpen,
     });
-  }, [docId, focusId, prevFocusId, treeOpen, collapsedTreeIds, drawerOpen]);
+  }, [
+    docId,
+    centerId,
+    inspectedId,
+    pinnedIds,
+    cam.x,
+    cam.y,
+    zoom,
+    prevFocusId,
+    treeOpen,
+    collapsedTreeIds,
+    drawerOpen,
+  ]);
 
-  const neighborhood = useMemo(
-    () => (doc ? computeConcentricNeighborhood(doc, focusId, 2) : null),
-    [doc, focusId]
-  );
-
-  const prevTrail = useMemo(
+  const spotlight = useMemo(
     () =>
-      neighborhood
-        ? resolvePreviousFocusTrail(neighborhood, prevFocusId)
-        : { redEdgeIds: new Set<string>(), isPrevVisible: false, needsVirtualRedArc: false },
-    [neighborhood, prevFocusId]
+      doc
+        ? computeSpotlightGraphState(doc, centerId, {
+            pinnedIds,
+            linkMode,
+            prevFocusId,
+          })
+        : null,
+    [doc, centerId, pinnedIds, linkMode, prevFocusId]
   );
+  const spotlightRef = useRef(spotlight);
+  spotlightRef.current = spotlight;
 
   const directoryTree = useMemo(
     () => (doc ? buildNetworkDirectoryTree(doc) : null),
     [doc]
   );
 
-  // Auto-expand ancestor branches in directory tree whenever focusId moves so active item is visible
+  // Auto-expand ancestor folders in Top-Left Directory Tree when centerId or inspectedId moves
   useEffect(() => {
     if (!directoryTree) return;
+    const activeTarget = inspectedId || centerId;
     const ancestors: string[] = [];
-    let cursor = directoryTree.itemsById[focusId]?.parentId ?? null;
+    let cursor = directoryTree.itemsById[activeTarget]?.parentId ?? null;
     while (cursor) {
       ancestors.push(cursor);
       cursor = directoryTree.itemsById[cursor]?.parentId ?? null;
@@ -169,58 +247,113 @@ export default function KnowledgeNetwork({
       for (const a of ancestors) next.delete(a);
       return next;
     });
-  }, [focusId, directoryTree]);
+  }, [centerId, inspectedId, directoryTree]);
 
   const radarPoints = useMemo(() => (doc ? computeGlobalRadarLayout(doc) : {}), [doc]);
 
-  const fitViewport = useCallback(
-    (resetNudges = false) => {
-      if (resetNudges) setNudges({});
-      setPan({ x: 0, y: 0 });
-      const pane = stageRef.current;
-      if (!pane || !neighborhood) {
-        setZoom(1);
+  // Smoothly glide a target node into the exact center of the viewport
+  const glideToNodeCenter = useCallback(
+    (targetId: string, options: { resetZoom?: boolean } = {}) => {
+      const latestDoc = getState().doc ?? doc;
+      const target = latestDoc?.nodes[targetId];
+      if (!latestDoc || !target) return;
+      try {
+        commitDrafts();
+      } catch (error) {
+        showError(error);
         return;
       }
-      const hasHop2 = neighborhood.placements.some(p => p.hop === 2);
-      const hasHop1 = neighborhood.placements.some(p => p.hop === 1);
-      const maxRX = hasHop2
-        ? neighborhood.outerRadiusX + 135
-        : hasHop1
-          ? neighborhood.innerRadiusX + 145
-          : 260;
-      const maxRY = hasHop2
-        ? neighborhood.outerRadiusY + 115
-        : hasHop1
-          ? neighborhood.innerRadiusY + 120
-          : 220;
-      const leftReserve = treeOpen ? 290 : 40;
-      const rightReserve = drawerOpen ? 340 : 40;
-      const availW = Math.max(300, pane.clientWidth - leftReserve - rightReserve);
-      const availH = Math.max(260, pane.clientHeight - 105);
-      const targetZoom = Math.min(1.06, availW / (maxRX * 2), availH / (maxRY * 2));
-      setZoom(Math.max(0.42, Number(targetZoom.toFixed(3))));
+      setSelectedEdgeId(null);
+      setIsGliding(true);
+      setCam({ x: target.position.x, y: target.position.y });
+      if (options.resetZoom) setZoom(1);
+      setPinnedIds(prev => {
+        if (!prev.has(targetId)) return prev;
+        const next = new Set(prev);
+        next.delete(targetId);
+        return next;
+      });
+      if (targetId !== centerIdRef.current && latestDoc.nodes[centerIdRef.current]) {
+        setPrevFocusId(centerIdRef.current);
+      }
+      setCenterId(targetId);
+      setInspectedId(targetId);
+      setDrawerOpen(true);
+      patchState({ selectedId: targetId, editingId: null, titleEditing: null });
     },
-    [neighborhood, treeOpen, drawerOpen]
+    [doc]
   );
 
-  useLayoutEffect(() => {
-    fitViewport(false);
-  }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Single-click: pin node at 100% clarity ("单击只是不变浅") and inspect in right card without jumping camera!
+  const handleSingleClickNode = useCallback(
+    (targetId: string) => {
+      if (!doc?.nodes[targetId]) return;
+      try {
+        commitDrafts();
+      } catch (error) {
+        showError(error);
+        return;
+      }
+      setSelectedEdgeId(null);
+      setInspectedId(targetId);
+      setDrawerOpen(true);
+      patchState({ selectedId: targetId, editingId: null, titleEditing: null });
+
+      if (targetId !== centerIdRef.current) {
+        setPinnedIds(prev => {
+          const next = new Set(prev);
+          if (next.has(targetId) && inspectedId === targetId) {
+            next.delete(targetId);
+          } else {
+            next.add(targetId);
+          }
+          return next;
+        });
+      }
+    },
+    [doc, inspectedId]
+  );
+
+  const handleRelayoutHoneycomb = useCallback(() => {
+    if (!doc) return;
+    try {
+      commitDrafts();
+      editDocument(draft => {
+        layoutNetworkHoneycomb(draft);
+      });
+      const updated = getState().doc;
+      const target = updated?.nodes[centerIdRef.current] ?? updated?.nodes[updated.rootId];
+      if (target) {
+        setIsGliding(true);
+        setCam({ x: target.position.x, y: target.position.y });
+      }
+      patchState({ notice: '已按蜂窝网格自动整理节点分布' });
+    } catch (error) {
+      showError(error);
+    }
+  }, [doc]);
+
+  const fitCurrentFocus = useCallback(() => {
+    const target = doc?.nodes[centerIdRef.current] ?? (doc ? doc.nodes[doc.rootId] : undefined);
+    if (!target) return;
+    setIsGliding(true);
+    setCam({ x: target.position.x, y: target.position.y });
+    setZoom(1);
+  }, [doc]);
 
   useEffect(() => {
     const onCanvasCmd = (event: Event) => {
       const cmd = (event as CustomEvent<string>).detail;
-      if (cmd === 'fit') fitViewport(false);
-      else if (cmd === 'layout') fitViewport(true);
+      if (cmd === 'fit') fitCurrentFocus();
+      else if (cmd === 'layout') handleRelayoutHoneycomb();
       else if (cmd === 'in') setZoom(z => Math.min(1.85, Number((z * 1.15).toFixed(3))));
       else if (cmd === 'out') setZoom(z => Math.max(0.35, Number((z / 1.15).toFixed(3))));
     };
     window.addEventListener('qingtu-canvas', onCanvasCmd);
     return () => window.removeEventListener('qingtu-canvas', onCanvasCmd);
-  }, [fitViewport]);
+  }, [fitCurrentFocus, handleRelayoutHoneycomb]);
 
-  // PNG Export of visible 2-Hop Concentric Knowledge Network
+  // PNG Export of current visible Knowledge Network stage
   useEffect(() => {
     const onExportPng = (event: Event) => {
       const current = getState().doc;
@@ -248,7 +381,7 @@ export default function KnowledgeNetwork({
               !(
                 el instanceof HTMLElement &&
                 el.matches(
-                  '.network-top-right-hud,.network-tree-panel,.network-tree-minimized,.network-finder-popover,.network-zoom-bar,.network-drawer-reopen,.network-card-drawer'
+                  '.network-top-right-hud,.network-link-banner,.network-tree-panel,.network-tree-minimized,.network-finder-popover,.network-zoom-bar,.network-drawer-reopen,.network-card-drawer'
                 )
               ),
           });
@@ -273,17 +406,19 @@ export default function KnowledgeNetwork({
     };
   }, []);
 
-  const focusNode = doc?.nodes[focusId] ?? (doc ? doc.nodes[doc.rootId] : undefined);
+  const centerNode = doc?.nodes[centerId] ?? (doc ? doc.nodes[doc.rootId] : undefined);
+  const inspectedNode =
+    doc?.nodes[inspectedId] ?? centerNode ?? (doc ? doc.nodes[doc.rootId] : undefined);
 
   useLayoutEffect(() => {
     const el = titleInputRef.current;
     if (!el) return;
     el.style.height = '0px';
     el.style.height = `${Math.max(36, el.scrollHeight)}px`;
-  }, [focusNode?.title, focusNode?.id, drawerOpen]);
+  }, [inspectedNode?.title, inspectedNode?.id, drawerOpen]);
 
   useEffect(() => {
-    if (!focusNode || titleEditing !== focusNode.id) return;
+    if (!inspectedNode || titleEditing !== inspectedNode.id) return;
     setDrawerOpen(true);
     const frame = requestAnimationFrame(() => {
       const el = titleInputRef.current;
@@ -294,28 +429,7 @@ export default function KnowledgeNetwork({
       patchState({ titleEditing: null });
     });
     return () => cancelAnimationFrame(frame);
-  }, [titleEditing, focusNode]);
-
-  const navigateToNode = useCallback(
-    (targetId: string) => {
-      if (!doc?.nodes[targetId]) return;
-      try {
-        commitDrafts();
-      } catch (error) {
-        showError(error);
-        return;
-      }
-      setSelectedEdgeId(null);
-      setNudges({});
-      if (targetId !== focusId && doc.nodes[focusId]) {
-        setPrevFocusId(focusId);
-      }
-      setFocusId(targetId);
-      setDrawerOpen(true);
-      patchState({ selectedId: targetId, editingId: null, titleEditing: null });
-    },
-    [doc, focusId]
-  );
+  }, [titleEditing, inspectedNode]);
 
   const openFullTextEditor = useCallback(
     (nodeId: string) => {
@@ -334,24 +448,34 @@ export default function KnowledgeNetwork({
       if (!doc) return;
       try {
         commitDrafts();
-        const baseId = anchorId && doc.nodes[anchorId] ? anchorId : focusId;
+        const baseId =
+          anchorId && doc.nodes[anchorId]
+            ? anchorId
+            : doc.nodes[inspectedId]
+              ? inspectedId
+              : centerId;
         let createdId = '';
         editDocument(draft => {
           createdId = addQuestionNode(draft, baseId);
         });
-        if (createdId) {
-          setLinkingSourceId(null);
+        const updatedDoc = getState().doc;
+        const createdNode = createdId ? updatedDoc?.nodes[createdId] : undefined;
+        if (createdId && createdNode) {
+          setLinkMode(false);
           setSelectedEdgeId(null);
           setDrawerOpen(true);
-          if (doc.nodes[baseId]) setPrevFocusId(baseId);
-          setFocusId(createdId);
+          setIsGliding(true);
+          setCam({ x: createdNode.position.x, y: createdNode.position.y });
+          if (doc.nodes[centerIdRef.current]) setPrevFocusId(centerIdRef.current);
+          setCenterId(createdId);
+          setInspectedId(createdId);
           patchState({ selectedId: createdId, titleEditing: createdId, editingId: null });
         }
       } catch (error) {
         showError(error);
       }
     },
-    [doc, focusId]
+    [doc, inspectedId, centerId]
   );
 
   const handleToggleConnection = useCallback(
@@ -365,12 +489,12 @@ export default function KnowledgeNetwork({
         );
         if (existing) {
           editDocument(draft => disconnectNetworkEdge(draft, existing.id));
-          patchState({ notice: '已断开这两个节点之间的关联连线' });
+          patchState({ notice: '已取消这两个节点之间的关联连线' });
         } else {
           editDocument(draft => {
             connectNetworkNodes(draft, nodeA, nodeB);
           });
-          patchState({ notice: '已建立网状关联连线' });
+          patchState({ notice: '已建立关联连线' });
         }
       } catch (error) {
         showError(error);
@@ -379,40 +503,50 @@ export default function KnowledgeNetwork({
     [doc]
   );
 
+  // Escape exits Link Mode or deselects edge; Delete disconnects selected edge
   useEffect(() => {
-    if (!selectedEdgeId) return;
+    if (!selectedEdgeId && !linkMode) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
       if (
         (event.target as Element)?.closest(
-          'input,textarea,select,button,[contenteditable="true"]'
+          'input,textarea,select,[contenteditable="true"]'
         ) ||
         document.querySelector('dialog[open],.modal-backdrop')
       ) {
         return;
       }
-      if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (event.key === 'Escape') {
+        if (linkMode) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          setLinkMode(false);
+          setHoverNodeId(null);
+          return;
+        }
+        if (selectedEdgeId) {
+          setSelectedEdgeId(null);
+        }
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedEdgeId) {
         event.preventDefault();
         event.stopImmediatePropagation();
         editDocument(draft => disconnectNetworkEdge(draft, selectedEdgeId));
-        setSelectedEdgeId(null);
-      } else if (event.key === 'Escape') {
         setSelectedEdgeId(null);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [selectedEdgeId]);
+  }, [selectedEdgeId, linkMode]);
 
-  if (!doc || !neighborhood || !focusNode || !directoryTree) {
+  if (!doc || !spotlight || !centerNode || !inspectedNode || !directoryTree) {
     return <div className="canvas-empty" />;
   }
 
   const allNodes = Object.values(doc.nodes);
   const masteredCount = allNodes.filter(n => n.mastery === 'mastered').length;
-  const focusColor = resolveNetworkNodeColor(focusNode);
-  const focusMastery: QuestionMastery = focusNode.mastery ?? 'todo';
-  const focusWords = countRichBodyWords(focusNode.body);
+  const inspectedColor = resolveNetworkNodeColor(inspectedNode);
+  const inspectedMastery: QuestionMastery = inspectedNode.mastery ?? 'todo';
+  const inspectedWords = countRichBodyWords(inspectedNode.body);
 
   const filteredFinderNodes = allNodes.filter(item => {
     const st = item.mastery ?? 'todo';
@@ -420,22 +554,6 @@ export default function KnowledgeNetwork({
     if (!finderQuery.trim()) return true;
     return item.title.toLocaleLowerCase().includes(finderQuery.trim().toLocaleLowerCase());
   });
-
-  const getEffectiveCoords = (nodeId: string): { x: number; y: number } => {
-    const base = neighborhood.placementById[nodeId];
-    if (!base) return { x: 0, y: 0 };
-    const delta = nudges[nodeId];
-    return {
-      x: base.x + (delta?.dx ?? 0),
-      y: base.y + (delta?.dy ?? 0),
-    };
-  };
-
-  const directConnections = neighborhood.adjacency[focusNode.id] ?? [];
-  const connectedSet = new Set([
-    focusNode.id,
-    ...directConnections.map(item => item.neighborId),
-  ]);
 
   // Flatten visible rows of the Top-Left Directory Tree respecting collapsed folders
   const visibleTreeRows: { id: string; depth: number; hasChildren: boolean; collapsed: boolean }[] =
@@ -486,18 +604,25 @@ export default function KnowledgeNetwork({
     }
   };
 
+  // Pointer gestures:
+  // - Drag anywhere (or Alt+Drag on a node to move that single node's world position) -> Pan viewport & auto-focus center node!
+  // - Single-click node -> Pin node clear ("不变浅") & inspect in right panel (in Link Mode: toggle edge with centerId!)
+  // - Double-click node -> Smoothly glide node to viewport center!
   const onStagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest('button,input,textarea,select,a,.network-edge-pill')) return;
     const cardEl = target.closest<HTMLElement>('[data-net-node-id]');
+    const clickedNodeId = cardEl?.dataset.netNodeId;
     onPane();
     setFinderOpen(false);
-    if (cardEl) {
-      const nodeId = cardEl.dataset.netNodeId!;
+    setIsGliding(false);
+
+    if (clickedNodeId && event.altKey) {
+      setDraggingNodeId(clickedNodeId);
       dragStateRef.current = {
-        kind: 'node',
-        nodeId,
+        kind: 'move-node',
+        clickedNodeId,
         startX: event.clientX,
         startY: event.clientY,
         lastX: event.clientX,
@@ -505,10 +630,10 @@ export default function KnowledgeNetwork({
         moved: false,
       };
     } else {
-      setSelectedEdgeId(null);
-      setIsPanning(true);
+      if (!clickedNodeId) setSelectedEdgeId(null);
       dragStateRef.current = {
         kind: 'pan',
+        clickedNodeId,
         startX: event.clientX,
         startY: event.clientY,
         lastX: event.clientX,
@@ -529,23 +654,53 @@ export default function KnowledgeNetwork({
       Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 5
     ) {
       drag.moved = true;
-      if (drag.kind === 'node' && drag.nodeId) setDraggingNodeId(drag.nodeId);
+      if (drag.kind === 'pan') setIsPanning(true);
     }
     if (!drag.moved) return;
     drag.lastX = event.clientX;
     drag.lastY = event.clientY;
-    if (drag.kind === 'pan') {
-      setPan(prev => ({ x: prev.x + dx, y: prev.y + dy }));
-    } else if (drag.kind === 'node' && drag.nodeId) {
-      const scale = Math.max(0.25, zoom);
-      const id = drag.nodeId;
-      setNudges(prev => ({
-        ...prev,
-        [id]: {
-          dx: (prev[id]?.dx ?? 0) + dx / scale,
-          dy: (prev[id]?.dy ?? 0) + dy / scale,
+    const scale = Math.max(0.25, zoom);
+
+    if (drag.kind === 'move-node' && drag.clickedNodeId) {
+      const moveId = drag.clickedNodeId;
+      editDocument(
+        draft => {
+          const n = draft.nodes[moveId];
+          if (!n) return;
+          n.position = {
+            x: Math.round(n.position.x + dx / scale),
+            y: Math.round(n.position.y + dy / scale),
+          };
         },
-      }));
+        { group: `net-pos:${moveId}` }
+      );
+      return;
+    }
+
+    // Panning viewport: shift camera and (when not in Link Mode) automatically focus the node entering screen center!
+    const nextCam = {
+      x: camRef.current.x - dx / scale,
+      y: camRef.current.y - dy / scale,
+    };
+    camRef.current = nextCam;
+    setCam(nextCam);
+
+    if (!linkMode) {
+      const nextCenter = findCenterFocusNodeAtViewport(
+        doc,
+        nextCam.x,
+        nextCam.y,
+        centerIdRef.current,
+        spotlightRef.current?.nodes,
+        28
+      );
+      if (nextCenter !== centerIdRef.current) {
+        const oldCenter = centerIdRef.current;
+        centerIdRef.current = nextCenter;
+        if (doc.nodes[oldCenter]) setPrevFocusId(oldCenter);
+        setCenterId(nextCenter);
+        setInspectedId(nextCenter);
+      }
     }
   };
 
@@ -554,42 +709,78 @@ export default function KnowledgeNetwork({
     dragStateRef.current = null;
     setIsPanning(false);
     setDraggingNodeId(null);
-    if (!drag) return;
-    if (!drag.moved && drag.kind === 'node' && drag.nodeId) {
-      if (linkingSourceId) {
-        if (drag.nodeId !== linkingSourceId) {
-          handleToggleConnection(linkingSourceId, drag.nodeId);
-        }
-        setLinkingSourceId(null);
-        return;
-      }
-      navigateToNode(drag.nodeId);
-    } else if (!drag.moved && drag.kind === 'pan' && linkingSourceId) {
-      setLinkingSourceId(null);
-    }
     event.currentTarget.releasePointerCapture?.(event.pointerId);
+    if (!drag) return;
+
+    if (drag.moved) {
+      if (drag.kind === 'pan' && !linkMode) {
+        patchState({ selectedId: centerIdRef.current, editingId: null, titleEditing: null });
+      }
+      return;
+    }
+
+    // Stationary click (did not drag)
+    const hitId = drag.clickedNodeId;
+    if (!hitId) {
+      // Clicked empty canvas background
+      setSelectedEdgeId(null);
+      if (!linkMode) {
+        if (pinnedIds.size > 0) setPinnedIds(new Set());
+        if (inspectedId !== centerIdRef.current) setInspectedId(centerIdRef.current);
+      }
+      return;
+    }
+
+    if (linkMode) {
+      if (hitId !== centerIdRef.current) {
+        handleToggleConnection(centerIdRef.current, hitId);
+      }
+      return;
+    }
+
+    const now = performance.now();
+    const last = lastClickRef.current;
+    if (last && last.nodeId === hitId && now - last.time < 320) {
+      // Double-click -> smoothly glide node to viewport center!
+      lastClickRef.current = null;
+      glideToNodeCenter(hitId);
+      return;
+    }
+
+    lastClickRef.current = { nodeId: hitId, time: now };
+    handleSingleClickNode(hitId);
   };
 
   const onStageWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     event.preventDefault();
+    setIsGliding(false);
     const rate = event.ctrlKey || event.metaKey ? 0.0045 : 0.0014;
     const factor = Math.exp(-event.deltaY * rate);
     setZoom(z => Math.max(0.35, Math.min(1.85, Number((z * factor).toFixed(3)))));
   };
 
-  const hasInnerRing = neighborhood.placements.some(p => p.hop === 1);
-  const hasOuterRing = neighborhood.placements.some(p => p.hop === 2);
+  // Visible edges sorted so crimson previous-question trail and center edges render on top
+  const visibleEdges = (doc.networkEdges ?? [])
+    .filter(edge => {
+      const sA = spotlight.nodes[edge.source];
+      const sB = spotlight.nodes[edge.target];
+      if (!sA || !sB) return false;
+      return linkMode || (sA.visible && sB.visible);
+    })
+    .sort((a, b) => {
+      const aRed = spotlight.redEdgeIds.has(a.id) ? 2 : 0;
+      const bRed = spotlight.redEdgeIds.has(b.id) ? 2 : 0;
+      const aCenter = a.source === centerId || a.target === centerId ? 1 : 0;
+      const bCenter = b.source === centerId || b.target === centerId ? 1 : 0;
+      return aRed + aCenter - (bRed + bCenter);
+    });
 
-  // Order edges so the crimson red previous-question trail always renders on top
-  const orderedEdges = [...neighborhood.visibleEdges].sort((a, b) => {
-    const aRed = prevTrail.redEdgeIds.has(a.id) ? 1 : 0;
-    const bRed = prevTrail.redEdgeIds.has(b.id) ? 1 : 0;
-    return aRed - bRed;
-  });
+  const directCenterDegree = spotlight.directNeighborIds.size;
+  const hiddenTotalCount = Math.max(0, allNodes.length - spotlight.visibleCount);
 
   return (
-    <div className="network-workspace" aria-label="同心双环知识网络工作区">
-      <section ref={stageRef} className="network-graph-pane" aria-label="2层同心双环知识网络图谱">
+    <div className="network-workspace" aria-label="探照灯蜂窝知识网络工作区">
+      <section ref={stageRef} className="network-graph-pane" aria-label="视野探照灯知识网络图谱">
         {/* TOP-LEFT: Collapsible / Expandable Directory Tree */}
         {treeOpen ? (
           <aside className="network-tree-panel" aria-label="知识网络目录树">
@@ -627,14 +818,15 @@ export default function KnowledgeNetwork({
                 const item = doc.nodes[row.id];
                 if (!item) return null;
                 const isRoot = item.id === doc.rootId;
-                const isFocused = item.id === focusId;
-                const isPrev = item.id === prevFocusId && item.id !== focusId;
+                const isCentered = item.id === centerId;
+                const isInspected = item.id === inspectedId && !isCentered;
+                const isPrev = item.id === prevFocusId && item.id !== centerId;
                 const nColor = resolveNetworkNodeColor(item);
                 const st: QuestionMastery = item.mastery ?? 'todo';
                 return (
                   <div
                     key={item.id}
-                    className={`network-tree-row depth-${Math.min(row.depth, 6)} ${isFocused ? 'is-focused' : ''} ${isPrev ? 'is-prev-focus' : ''}`}
+                    className={`network-tree-row depth-${Math.min(row.depth, 6)} ${isCentered ? 'is-focused' : ''} ${isInspected ? 'is-inspected-row' : ''} ${isPrev ? 'is-prev-focus' : ''}`}
                     style={{ '--tree-depth': row.depth } as React.CSSProperties}
                   >
                     {row.hasChildren ? (
@@ -660,8 +852,8 @@ export default function KnowledgeNetwork({
                     <button
                       type="button"
                       className="network-tree-item-btn"
-                      title={item.title}
-                      onClick={() => navigateToNode(item.id)}
+                      title={`${item.title}（点击居中聚焦）`}
+                      onClick={() => glideToNodeCenter(item.id)}
                     >
                       {isRoot ? (
                         <Target size={13} color="#178e87" style={{ flexShrink: 0 }} />
@@ -696,12 +888,12 @@ export default function KnowledgeNetwork({
               <FolderTree size={15} color="#178e87" />
               <span>目录树 ({allNodes.length})</span>
             </button>
-            {focusId !== doc.rootId && (
+            {centerId !== doc.rootId && (
               <button
                 type="button"
                 className="network-hud-btn"
                 title="回到你做的核心事项起点"
-                onClick={() => navigateToNode(doc.rootId)}
+                onClick={() => glideToNodeCenter(doc.rootId)}
               >
                 <Target size={14} />
                 <span>核心事项</span>
@@ -710,25 +902,50 @@ export default function KnowledgeNetwork({
           </div>
         )}
 
-        {/* TOP-RIGHT: Quick Add, Link Mode & Mastery Search */}
+        {/* TOP-CENTER: Full-Map Link Mode Banner when active */}
+        {linkMode && (
+          <div className="network-link-banner" role="status">
+            <Link2 size={14} />
+            <span>
+              <strong>全图连线模式</strong>：已显示全部 {allNodes.length} 个节点 · 自由拖动视野，点击任意节点即可与中心
+              <strong>「{centerNode.title || '当前中心节点'}」</strong>连接或取消连接
+            </span>
+            <button
+              type="button"
+              className="network-link-done-btn"
+              onClick={() => {
+                setLinkMode(false);
+                setHoverNodeId(null);
+              }}
+            >
+              完成连线
+            </button>
+          </div>
+        )}
+
+        {/* TOP-RIGHT: Quick Add, Full-Map Link Mode & Mastery Search */}
         <div className="network-top-right-hud">
           <button
             type="button"
             className="network-hud-btn is-primary"
-            title="围绕当前焦点延展一个新的追问问题 (Tab)"
-            onClick={() => handleCreateQuestion(focusId)}
+            title="围绕当前选中/中心节点延展一个新的追问问题 (Tab)"
+            onClick={() => handleCreateQuestion(inspectedNode.id)}
           >
             <Plus size={15} />
             <span>追问新问题</span>
           </button>
           <button
             type="button"
-            className={`network-hud-btn ${linkingSourceId ? 'is-linking' : ''}`}
-            title="点击开启连线模式，再点击画布任一节点即可建立/断开网状关联"
-            onClick={() => setLinkingSourceId(prev => (prev ? null : focusId))}
+            aria-pressed={linkMode}
+            className={`network-hud-btn ${linkMode ? 'is-linking' : ''}`}
+            title="开启后全图所有节点全部可见并可自由拖动，点击任意节点即可与当前中间节点建立或取消连线"
+            onClick={() => {
+              setLinkMode(prev => !prev);
+              setHoverNodeId(null);
+            }}
           >
             <Link2 size={15} />
-            <span>{linkingSourceId ? '点目标节点连线…' : '连线'}</span>
+            <span>{linkMode ? '完成连线' : '连线'}</span>
           </button>
           <button
             type="button"
@@ -796,10 +1013,10 @@ export default function KnowledgeNetwork({
                   <button
                     key={item.id}
                     type="button"
-                    className={`network-finder-item ${item.id === focusId ? 'is-active' : ''}`}
+                    className={`network-finder-item ${item.id === centerId ? 'is-active' : ''}`}
                     onClick={() => {
                       setFinderOpen(false);
-                      navigateToNode(item.id);
+                      glideToNodeCenter(item.id);
                     }}
                   >
                     {isRoot ? (
@@ -843,42 +1060,58 @@ export default function KnowledgeNetwork({
           </button>
         )}
 
-        {/* RIGHT: Compact Floating Knowledge Card (Option 3: Title + 4 Colors + ✕/○/✓ + Expand Full-Text Button) */}
+        {/* RIGHT: Compact Floating Knowledge Card (Title + 4 Colors + ✕/○/✓ + Expand Full-Text Button) */}
         {drawerOpen && (
           <aside className="network-card-drawer" aria-label="右侧问题知识卡片">
             <div className="network-card-topline">
-              {focusNode.id === doc.rootId ? (
+              {inspectedNode.id === doc.rootId ? (
                 <span className="network-card-kind-badge is-anchor">
                   <Target size={12} />
                   <span>核心事项</span>
                 </span>
+              ) : inspectedNode.id === centerId ? (
+                <span className="network-card-kind-badge is-anchor">
+                  <Crosshair size={12} />
+                  <span>中心聚焦</span>
+                </span>
               ) : (
                 <span className="network-card-kind-badge">
                   <Sparkles size={12} />
-                  <span>追问卡片</span>
+                  <span>点亮预览</span>
                 </span>
               )}
 
               <div className="network-card-top-actions">
-                {prevFocusId && prevFocusId !== focusNode.id && doc.nodes[prevFocusId] && (
+                {inspectedNode.id !== centerId && (
+                  <button
+                    type="button"
+                    className="network-icon-btn is-center-jump"
+                    title="将此节点移到视野正中间成为聚焦中心（等同双击节点）"
+                    onClick={() => glideToNodeCenter(inspectedNode.id)}
+                  >
+                    <Crosshair size={12} />
+                    <span>移至中心</span>
+                  </button>
+                )}
+                {prevFocusId && prevFocusId !== centerId && doc.nodes[prevFocusId] && (
                   <button
                     type="button"
                     className="network-icon-btn is-prev-jump"
-                    title={`返回上一问题：${doc.nodes[prevFocusId].title}`}
-                    onClick={() => navigateToNode(prevFocusId)}
+                    title={`返回上一中心问题：${doc.nodes[prevFocusId].title}`}
+                    onClick={() => glideToNodeCenter(prevFocusId)}
                   >
                     <CornerUpLeft size={13} />
                     <span>上一题</span>
                   </button>
                 )}
-                {focusNode.id !== doc.rootId && (
+                {inspectedNode.id !== doc.rootId && (
                   <button
                     type="button"
                     className="network-icon-btn is-danger"
                     title="删除此追问节点（不会误删相连的其它节点）"
                     aria-label="删除当前追问节点"
                     onClick={() => {
-                      patchState({ selectedId: focusNode.id });
+                      patchState({ selectedId: inspectedNode.id });
                       requestDeleteSelected();
                     }}
                   >
@@ -900,24 +1133,24 @@ export default function KnowledgeNetwork({
             <textarea
               ref={titleInputRef}
               rows={1}
-              aria-label={focusNode.id === doc.rootId ? '核心事项标题' : '问题标题'}
+              aria-label={inspectedNode.id === doc.rootId ? '核心事项标题' : '问题标题'}
               className="network-title-input"
               placeholder={
-                focusNode.id === doc.rootId
+                inspectedNode.id === doc.rootId
                   ? '写下你做的核心事项…'
                   : '用问题形式写下追问…'
               }
-              value={focusNode.title}
+              value={inspectedNode.title}
               onChange={e => {
                 const value = e.target.value;
                 editDocument(
                   draft => {
-                    draft.nodes[focusNode.id].title = value;
-                    if (focusNode.id === draft.rootId) {
+                    draft.nodes[inspectedNode.id].title = value;
+                    if (inspectedNode.id === draft.rootId) {
                       draft.title = value.trim() || '未命名知识网络';
                     }
                   },
-                  { group: `net-title:${focusNode.id}` }
+                  { group: `net-title:${inspectedNode.id}` }
                 );
               }}
               onKeyDown={e => {
@@ -932,7 +1165,7 @@ export default function KnowledgeNetwork({
             <div className="network-compact-controls">
               <div className="network-color-swatches" role="radiogroup" aria-label="节点颜色标记">
                 {NETWORK_COLORS.map((c: NetworkNodeColor) => {
-                  const active = focusColor === c;
+                  const active = inspectedColor === c;
                   return (
                     <button
                       key={c}
@@ -944,7 +1177,7 @@ export default function KnowledgeNetwork({
                       className={`network-color-swatch swatch-${c} ${active ? 'is-active' : ''}`}
                       onClick={() =>
                         editDocument(draft => {
-                          draft.nodes[focusNode.id].color = c;
+                          draft.nodes[inspectedNode.id].color = c;
                         })
                       }
                     >
@@ -956,7 +1189,7 @@ export default function KnowledgeNetwork({
 
               <div className="network-status-icons" role="radiogroup" aria-label="掌握程度符号">
                 {(['todo', 'learning', 'mastered'] as QuestionMastery[]).map(st => {
-                  const active = focusMastery === st;
+                  const active = inspectedMastery === st;
                   return (
                     <button
                       key={st}
@@ -968,7 +1201,7 @@ export default function KnowledgeNetwork({
                       className={`network-status-btn st-${st} ${active ? 'is-active' : ''}`}
                       onClick={() =>
                         editDocument(draft => {
-                          draft.nodes[focusNode.id].mastery = st;
+                          draft.nodes[inspectedNode.id].mastery = st;
                         })
                       }
                     >
@@ -983,22 +1216,25 @@ export default function KnowledgeNetwork({
             <button
               type="button"
               className="network-expand-fulltext-btn"
-              onClick={() => openFullTextEditor(focusNode.id)}
+              onClick={() => openFullTextEditor(inspectedNode.id)}
             >
               <span className="network-expand-fulltext-left">
                 <FileCode2 size={16} />
                 <span>展开全文</span>
               </span>
               <span className="network-expand-fulltext-meta">
-                {focusWords > 0 ? `已写 ${focusWords} 词 ↗` : '点击撰写 ↗'}
+                {inspectedWords > 0 ? `已写 ${inspectedWords} 词 ↗` : '点击撰写 ↗'}
               </span>
             </button>
           </aside>
         )}
 
-        {/* Pan & Zoom Concentric Dual-Ring Stage */}
+        {/* Subtle Screen-Center Spotlight Focus Reticle */}
+        {!linkMode && <div className="network-spotlight-reticle" aria-hidden="true" />}
+
+        {/* Honeycomb Spotlight Fog-of-War World Stage */}
         <div
-          className={`network-stage-touch ${isPanning ? 'is-panning' : ''} ${linkingSourceId ? 'is-linking-mode' : ''}`}
+          className={`network-stage-touch ${isPanning ? 'is-panning' : ''} ${linkMode ? 'is-linking-mode' : ''}`}
           onPointerDown={onStagePointerDown}
           onPointerMove={onStagePointerMove}
           onPointerUp={onStagePointerUp}
@@ -1006,60 +1242,21 @@ export default function KnowledgeNetwork({
           onWheel={onStageWheel}
         >
           <div
-            className="network-world"
+            className={`network-world ${isGliding && !isPanning ? 'is-gliding' : ''}`}
             style={{
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              transform: `translate3d(${-cam.x * zoom}px, ${-cam.y * zoom}px, 0) scale(${zoom})`,
             }}
           >
-            <svg className="network-svg-layer" viewBox="-2400 -2400 4800 4800">
-              {hasInnerRing && (
-                <>
-                  <ellipse
-                    className="network-ring-ellipse is-inner"
-                    cx={0}
-                    cy={0}
-                    rx={neighborhood.innerRadiusX}
-                    ry={neighborhood.innerRadiusY}
-                  />
-                  <text
-                    className="network-ring-tag"
-                    x={-Math.round(neighborhood.innerRadiusX * 0.72)}
-                    y={-Math.round(neighborhood.innerRadiusY * 0.72) - 8}
-                    textAnchor="end"
-                  >
-                    1 层
-                  </text>
-                </>
-              )}
-              {hasOuterRing && (
-                <>
-                  <ellipse
-                    className="network-ring-ellipse"
-                    cx={0}
-                    cy={0}
-                    rx={neighborhood.outerRadiusX}
-                    ry={neighborhood.outerRadiusY}
-                  />
-                  <text
-                    className="network-ring-tag"
-                    x={-Math.round(neighborhood.outerRadiusX * 0.72)}
-                    y={-Math.round(neighborhood.outerRadiusY * 0.72) - 8}
-                    textAnchor="end"
-                  >
-                    2 层
-                  </text>
-                </>
-              )}
-
+            <svg className="network-svg-layer" viewBox="-8000 -8000 16000 16000">
               {/* Virtual red return guide arc when jumping across non-adjacent visible nodes */}
-              {prevTrail.needsVirtualRedArc &&
+              {spotlight.needsVirtualRedArc &&
                 prevFocusId &&
-                neighborhood.placementById[prevFocusId] &&
+                doc.nodes[prevFocusId] &&
                 (() => {
-                  const a = getEffectiveCoords(focusId);
-                  const b = getEffectiveCoords(prevFocusId);
-                  const cx = (a.x + b.x) * 0.5 - (b.y - a.y) * 0.18;
-                  const cy = (a.y + b.y) * 0.5 + (b.x - a.x) * 0.18;
+                  const a = centerNode.position;
+                  const b = doc.nodes[prevFocusId].position;
+                  const cx = (a.x + b.x) * 0.5 - (b.y - a.y) * 0.14;
+                  const cy = (a.y + b.y) * 0.5 + (b.x - a.x) * 0.14;
                   return (
                     <path
                       className="network-virtual-prev-arc"
@@ -1068,27 +1265,30 @@ export default function KnowledgeNetwork({
                   );
                 })()}
 
-              {orderedEdges.map(edge => {
-                const pA = neighborhood.placementById[edge.source];
-                const pB = neighborhood.placementById[edge.target];
-                if (!pA || !pB) return null;
-                const a = getEffectiveCoords(edge.source);
-                const b = getEffectiveCoords(edge.target);
-                const touchesCenter = pA.hop === 0 || pB.hop === 0;
-                const sameRingChord = pA.hop === pB.hop && pA.hop > 0;
-                const isRedTrail = prevTrail.redEdgeIds.has(edge.id);
-                const mx = (a.x + b.x) * 0.5;
-                const my = (a.y + b.y) * 0.5;
-                const pull = sameRingChord ? 0.76 : 0.92;
-                const cx = mx * pull;
-                const cy = my * pull;
-                const d = `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+              {visibleEdges.map(edge => {
+                const nA = doc.nodes[edge.source];
+                const nB = doc.nodes[edge.target];
+                const sA = spotlight.nodes[edge.source];
+                const sB = spotlight.nodes[edge.target];
+                if (!nA || !nB || !sA || !sB) return null;
+                const a = nA.position;
+                const b = nB.position;
+                const touchesCenter = edge.source === centerId || edge.target === centerId;
+                const isRedTrail = spotlight.redEdgeIds.has(edge.id);
+                const edgeOpacity = linkMode
+                  ? touchesCenter
+                    ? 0.95
+                    : 0.45
+                  : Math.min(sA.opacity, sB.opacity);
+                const isFadedDashed = !linkMode && !isRedTrail && (sA.dashed || sB.dashed);
+                const d = `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
                 return (
                   <path
                     key={edge.id}
                     d={d}
+                    style={{ opacity: edgeOpacity }}
                     data-prev-trail={isRedTrail ? 'true' : undefined}
-                    className={`network-edge-line ${touchesCenter ? 'is-primary' : ''} ${sameRingChord ? 'is-chord' : ''} ${isRedTrail ? 'is-prev-trail' : ''} ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
+                    className={`network-edge-line ${touchesCenter ? 'is-primary' : ''} ${isFadedDashed ? 'is-chord' : ''} ${isRedTrail ? 'is-prev-trail' : ''} ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
                     onClick={e => {
                       e.stopPropagation();
                       setSelectedEdgeId(prev => (prev === edge.id ? null : edge.id));
@@ -1096,21 +1296,41 @@ export default function KnowledgeNetwork({
                   />
                 );
               })}
+
+              {/* Hover candidate preview line during Full-Map Link Mode */}
+              {linkMode &&
+                hoverNodeId &&
+                hoverNodeId !== centerId &&
+                doc.nodes[hoverNodeId] &&
+                (() => {
+                  const a = centerNode.position;
+                  const b = doc.nodes[hoverNodeId].position;
+                  const alreadyConnected = spotlight.directNeighborIds.has(hoverNodeId);
+                  return (
+                    <line
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      className={`network-link-preview-line ${alreadyConnected ? 'is-disconnect' : 'is-connect'}`}
+                    />
+                  );
+                })()}
             </svg>
 
             {/* Edge Relation Pills */}
-            {orderedEdges.map(edge => {
-              const isRedTrail = prevTrail.redEdgeIds.has(edge.id);
+            {visibleEdges.map(edge => {
+              const isRedTrail = spotlight.redEdgeIds.has(edge.id);
               if (!edge.label && selectedEdgeId !== edge.id && !isRedTrail) return null;
-              const pA = neighborhood.placementById[edge.source];
-              const pB = neighborhood.placementById[edge.target];
-              if (!pA || !pB) return null;
-              const a = getEffectiveCoords(edge.source);
-              const b = getEffectiveCoords(edge.target);
-              const sameRingChord = pA.hop === pB.hop && pA.hop > 0;
-              const pull = sameRingChord ? 0.82 : 0.94;
-              const lx = (a.x + b.x) * 0.5 * pull;
-              const ly = (a.y + b.y) * 0.5 * pull;
+              const nA = doc.nodes[edge.source];
+              const nB = doc.nodes[edge.target];
+              const sA = spotlight.nodes[edge.source];
+              const sB = spotlight.nodes[edge.target];
+              if (!nA || !nB || !sA || !sB) return null;
+              const edgeOpacity = linkMode ? 1 : Math.min(sA.opacity, sB.opacity);
+              if (edgeOpacity < 0.25) return null;
+              const lx = (nA.position.x + nB.position.x) * 0.5;
+              const ly = (nA.position.y + nB.position.y) * 0.5;
               const text =
                 selectedEdgeId === edge.id
                   ? edge.label || '已选连线 · 按 Delete 断开'
@@ -1124,7 +1344,7 @@ export default function KnowledgeNetwork({
                   key={`lbl-${edge.id}`}
                   type="button"
                   className={`network-edge-pill ${isRedTrail ? 'is-prev-pill' : ''} ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
-                  style={{ left: `${lx}px`, top: `${ly}px` }}
+                  style={{ left: `${lx}px`, top: `${ly}px`, opacity: edgeOpacity }}
                   title="点击选中此连线（按 Delete 可断开）"
                   onClick={e => {
                     e.stopPropagation();
@@ -1136,39 +1356,50 @@ export default function KnowledgeNetwork({
               );
             })}
 
-            {/* Concentric 0 / 1 / 2 Hop Node Cards */}
-            {neighborhood.placements.map(placement => {
-              const node = doc.nodes[placement.id];
-              if (!node) return null;
-              const coords = getEffectiveCoords(node.id);
+            {/* Honeycomb World Node Cards with Hop-Distance Fog-of-War */}
+            {allNodes.map(node => {
+              const state = spotlight.nodes[node.id];
+              if (!state) return null;
               const nColor = resolveNetworkNodeColor(node);
               const st: QuestionMastery = node.mastery ?? 'todo';
-              const isRoot = placement.isRootAnchor;
-              const isPrev = node.id === prevFocusId && node.id !== focusId;
+              const isRoot = node.id === doc.rootId;
+              const isPrev = node.id === prevFocusId && node.id !== centerId;
+              const isInspected = node.id === inspectedId && !state.isCenter;
+              const hopClass =
+                state.hop === null
+                  ? 'hop-orphan'
+                  : state.hop <= 4
+                    ? `hop-${state.hop}`
+                    : 'hop-hidden';
+
               return (
                 <article
                   key={node.id}
                   data-net-node-id={node.id}
-                  className={`network-node-card hop-${placement.hop} node-color-${nColor} ${isRoot ? 'is-root-anchor' : ''} ${isPrev ? 'is-prev-node' : ''} ${draggingNodeId === node.id ? 'is-dragging' : ''}`}
-                  style={{ left: `${coords.x}px`, top: `${coords.y}px` }}
-                  onDoubleClick={e => {
-                    e.stopPropagation();
-                    navigateToNode(node.id);
-                    openFullTextEditor(node.id);
+                  data-net-tier={state.tier}
+                  data-net-hop={state.hop === null ? 'orphan' : String(state.hop)}
+                  aria-hidden={!state.visible || undefined}
+                  className={`network-node-card ${hopClass} tier-${state.tier} node-color-${nColor} ${isRoot ? 'is-root-anchor' : ''} ${isPrev ? 'is-prev-node' : ''} ${isInspected ? 'is-inspected' : ''} ${state.dashed ? 'is-dashed-fade' : ''} ${linkMode && state.isConnectedToCenter ? 'is-linked-neighbor' : ''} ${draggingNodeId === node.id ? 'is-dragging' : ''}`}
+                  style={{
+                    left: `${node.position.x}px`,
+                    top: `${node.position.y}px`,
+                    opacity: state.opacity,
+                    pointerEvents: state.visible ? 'auto' : 'none',
+                  }}
+                  onPointerEnter={() => {
+                    if (linkMode) setHoverNodeId(node.id);
+                  }}
+                  onPointerLeave={() => {
+                    if (linkMode) setHoverNodeId(prev => (prev === node.id ? null : prev));
                   }}
                 >
-                  {placement.hiddenDeeperCount > 0 && (
-                    <span
-                      className="network-hidden-hop-badge"
-                      title={`该节点往外还关联 ${placement.hiddenDeeperCount} 个第 3+ 层深层节点，点击聚焦即可展开`}
-                    >
-                      +{placement.hiddenDeeperCount}
-                    </span>
-                  )}
-
                   <div className="network-node-meta">
-                    <span className={`network-role-tag ${isRoot ? 'is-anchor' : ''}`}>
-                      {isRoot ? (
+                    <span className={`network-role-tag ${isRoot || state.isCenter ? 'is-anchor' : ''}`}>
+                      {state.isCenter ? (
+                        <span className="network-center-focus-pill">
+                          ✓ {linkMode ? '连线起点' : isRoot ? '核心聚焦' : '当前聚焦'}
+                        </span>
+                      ) : isRoot ? (
                         <>
                           <Target size={12} />
                           <span>核心事项</span>
@@ -1176,7 +1407,27 @@ export default function KnowledgeNetwork({
                       ) : (
                         <span className={`net-color-dot color-${nColor}`} />
                       )}
-                      {isPrev && <span className="network-prev-badge">↩ 上一题</span>}
+
+                      {!state.isCenter && !linkMode && state.isPinned && (
+                        <span className="network-pin-pill" title="已单击点亮保持清晰（再次单击可取消点亮）">
+                          <Pin size={10} />
+                          <span>点亮</span>
+                        </span>
+                      )}
+
+                      {!state.isCenter && linkMode && (
+                        <span
+                          className={`network-link-state-pill ${state.isConnectedToCenter ? 'is-connected' : ''}`}
+                        >
+                          {state.isConnectedToCenter ? '✓ 已连 · 点此断开' : '+ 点击连接'}
+                        </span>
+                      )}
+
+                      {!linkMode && !state.isCenter && !state.isPinned && state.hop !== null && (
+                        <span className="network-hop-num">{state.hop}层</span>
+                      )}
+
+                      {isPrev && !linkMode && <span className="network-prev-badge">↩ 上一题</span>}
                     </span>
 
                     <span className={`net-mastery-mark st-${st}`} title={MASTERY_META[st].label}>
@@ -1188,13 +1439,11 @@ export default function KnowledgeNetwork({
                     {node.title || (isRoot ? '写下你做的核心事项' : '未命名追问问题')}
                   </div>
 
-                  {placement.hop === 0 && (
+                  {state.isCenter && !linkMode && (
                     <div className="network-node-actions">
                       <span style={{ fontSize: 11, color: '#7d90a0' }}>
-                        直连 {directConnections.length} 项
-                        {neighborhood.hiddenTotalCount > 0
-                          ? ` · 深层 +${neighborhood.hiddenTotalCount}`
-                          : ''}
+                        直连 {directCenterDegree} 项
+                        {hiddenTotalCount > 0 ? ` · 迷雾隐藏 ${hiddenTotalCount}` : ''}
                       </span>
                       <button
                         type="button"
@@ -1209,32 +1458,15 @@ export default function KnowledgeNetwork({
                       </button>
                     </div>
                   )}
-
-                  {placement.hop > 0 && (
-                    <button
-                      type="button"
-                      className="network-quick-link-btn"
-                      title={
-                        connectedSet.has(node.id)
-                          ? '点击断开与当前中心节点的直连'
-                          : '点击与当前中心节点直接连线'
-                      }
-                      onClick={e => {
-                        e.stopPropagation();
-                        handleToggleConnection(focusId, node.id);
-                      }}
-                    >
-                      <Link2 size={12} />
-                    </button>
-                  )}
                 </article>
               );
             })}
 
             {allNodes.length === 1 && (
               <div className="network-empty-guide">
-                在右侧写下<strong>你做的核心事项</strong>（点击<strong>「展开全文」</strong>编写详细笔记），再按{' '}
-                <kbd>Tab</kbd> 或点右上角<strong>「+ 追问新问题」</strong>逐层向外扩展。
+                在右侧写下<strong>你做的核心事项</strong>（点击<strong>「展开全文」</strong>编写详细笔记），再点右上角
+                <strong>「+ 追问新问题」</strong>向外扩展；<strong>拖动视野</strong>自动聚焦屏幕中心节点，
+                <strong>单击</strong>点亮不变浅，<strong>双击</strong>滑到视野中央。
               </div>
             )}
           </div>
@@ -1248,7 +1480,7 @@ export default function KnowledgeNetwork({
               全局网络雷达
             </span>
             <span>
-              视野 {neighborhood.placements.length}/{allNodes.length}
+              可见 {spotlight.visibleCount}/{allNodes.length}
             </span>
           </div>
           <svg className="network-radar-svg" viewBox="0 0 142 82">
@@ -1256,10 +1488,10 @@ export default function KnowledgeNetwork({
               const a = radarPoints[edge.source];
               const b = radarPoints[edge.target];
               if (!a || !b) return null;
-              const isRed = prevTrail.redEdgeIds.has(edge.id);
+              const isRed = spotlight.redEdgeIds.has(edge.id);
               const inView =
-                Boolean(neighborhood.placementById[edge.source]) &&
-                Boolean(neighborhood.placementById[edge.target]);
+                Boolean(spotlight.nodes[edge.source]?.visible) &&
+                Boolean(spotlight.nodes[edge.target]?.visible);
               return (
                 <line
                   key={edge.id}
@@ -1269,33 +1501,33 @@ export default function KnowledgeNetwork({
                   y2={b.ny * 82}
                   stroke={isRed ? '#e11d48' : inView ? '#4db6ac' : '#cfdbe2'}
                   strokeWidth={isRed ? 1.7 : inView ? 1.3 : 0.8}
-                  opacity={inView || isRed ? 0.95 : 0.5}
+                  opacity={inView || isRed ? 0.95 : 0.45}
                 />
               );
             })}
             {allNodes.map(item => {
               const pt = radarPoints[item.id];
               if (!pt) return null;
-              const p = neighborhood.placementById[item.id];
-              const isFocus = item.id === focusId;
-              const isPrev = item.id === prevFocusId && item.id !== focusId;
+              const vis = spotlight.nodes[item.id]?.visible;
+              const isFocus = item.id === centerId;
+              const isPrev = item.id === prevFocusId && item.id !== centerId;
               return (
                 <circle
                   key={item.id}
                   cx={pt.nx * 142}
                   cy={pt.ny * 82}
-                  r={isFocus ? 4.3 : isPrev ? 3.6 : p ? 2.9 : 2}
+                  r={isFocus ? 4.3 : isPrev ? 3.6 : vis ? 2.9 : 2}
                   fill={
                     isFocus
                       ? '#178e87'
                       : isPrev
                         ? '#e11d48'
-                        : p
+                        : vis
                           ? '#2c485e'
-                          : '#b2c2cd'
+                          : '#b8c7d2'
                   }
                   style={{ cursor: 'pointer' }}
-                  onClick={() => navigateToNode(item.id)}
+                  onClick={() => glideToNodeCenter(item.id)}
                 >
                   <title>{item.title}</title>
                 </circle>
@@ -1304,15 +1536,15 @@ export default function KnowledgeNetwork({
           </svg>
         </aside>
 
-        {neighborhood.disconnectedIds.length > 0 && (
+        {spotlight.disconnectedIds.length > 0 && !linkMode && (
           <div className="network-orphan-tray" aria-label="暂未连线的独立问题">
-            <span>未连线 ({neighborhood.disconnectedIds.length})：</span>
-            {neighborhood.disconnectedIds.map(oid => (
+            <span>未连线 ({spotlight.disconnectedIds.length})：</span>
+            {spotlight.disconnectedIds.map(oid => (
               <button
                 key={oid}
                 type="button"
                 className="network-orphan-chip"
-                onClick={() => navigateToNode(oid)}
+                onClick={() => glideToNodeCenter(oid)}
               >
                 {doc.nodes[oid]?.title || '未命名问题'}
               </button>
@@ -1328,7 +1560,7 @@ export default function KnowledgeNetwork({
           >
             <Minus size={14} />
           </button>
-          <button type="button" title="重置缩放" onClick={() => fitViewport(false)}>
+          <button type="button" title="回到当前聚焦节点中心" onClick={fitCurrentFocus}>
             {Math.round(zoom * 100)}%
           </button>
           <button
@@ -1338,7 +1570,7 @@ export default function KnowledgeNetwork({
           >
             <Plus size={14} />
           </button>
-          <button type="button" title="适应同心环视野" onClick={() => fitViewport(true)}>
+          <button type="button" title="按蜂窝网格整理全部节点位置" onClick={handleRelayoutHoneycomb}>
             <Maximize size={13} />
           </button>
         </div>

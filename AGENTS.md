@@ -21,14 +21,14 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.40）
+## 二、核心架构与功能模块索引（截至 v0.1.41）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
 - **单双击分离交互**（`src/components/Media.tsx`、`src/components/Editor.tsx`、`src/components/VideoExtension.ts`）：画布节点与正文内嵌的图片、视频、PDF 统一为**单击选中**（支持移动、连线、`⌘C` 复制原图或 `Delete` 删除）、**双击展开**（放大原图灯箱 / 打开 PDF 阅读页 / 播放视频）。
 - **人眼可视位置自动布局**（`src/domain/layout.ts`、`src/components/Canvas.tsx`）：自由拖动后点击「布局」，按节点当前真实屏幕上下/左右位置重排同级分支与跨根节点左右侧归属；画布采用多层 `box-shadow` 与独立 GPU 合成层避免 macOS `WKWebView` 拖动拖尾。
 - **二次确认与引用计数清理**（`src/actions.ts`、`src-tauri/src/documents.rs`）：删除节点前统计子树与卡片内嵌媒体空间，确认后按全库引用计数自动清理无引用的 `assets/` 与 `thumbs/` 磁盘文件（共享媒体安全保留）。
-- **同心双环 2 层「知识网络」工作区**（`v0.1.37 ~ v0.1.39`，`src/domain/network.ts`、`src/components/KnowledgeNetwork.tsx`、`src/styles-network.css`、`docs/knowledge-network.md`）：首页「创建新的思维导图」右侧并列「创建新的知识网络」入口（`docKind: 'network'`）；以「我做的核心事项」为起点向外自由延展问题节点并支持允许成环的球网状关联边（`networkEdges`）、绿/橙/红/紫四色视觉分类与 `✕ / ○ / ✓` 每日自测掌握符号；画布采用同心双环 2-Hop 局部聚焦（单次最多展示 `0/1/2` 层，`3+` 层自动折叠为 `+N` 角标，并以醒目红线 + `↩ 上一题` 标记连接点击前的上一个问题以便回溯定位），配左上角可折叠/可最小化层级目录树、右上角全网检索与左下角全局网络雷达；右侧极简悬浮卡片支持改标题、切四色与 `✕/○/✓`，点击「展开全文」（或双击节点）直接进入 `MarkdownWorkspace` 全页三视图大纲编辑与网络幻灯片演示（旧版同时存在的省流版与完整版在打开时自动按「省流版在上 + 完整版在下」无损合并为单篇完整 `body`）。
+- **「蜂窝探照灯迷雾」知识网络工作区**（`v0.1.37 ~ v0.1.41`，`src/domain/network.ts`、`src/components/KnowledgeNetwork.tsx`、`src/styles-network.css`、`docs/knowledge-network.md`）：首页「创建新的思维导图」右侧并列「创建新的知识网络」入口（`docKind: 'network'`）；以「我做的核心事项」为起点在**交错蜂窝固定世界坐标**上向外自由延展问题节点并支持允许成环的球网状关联边（`networkEdges`）、绿/橙/红/紫四色视觉分类与 `✕ / ○ / ✓` 每日自测掌握符号；画布采用**视野探照灯跳数迷雾**（中心 `✓` 与 `1/2` 层 `100%` 清晰不变浅、`3` 层虚线半透明 `42%`、`4` 层微弱 `16%`、`5+` 层隐藏 `0%`，并以醒目红线连接上一中心问题），支持**鼠标拖动视野自动聚焦屏幕中心节点**、**单击节点仅点亮不变浅（`pinned`）**、**双击节点平滑移至视野正中心**，以及点击**「连线」进入全图 100% 可见自由拖动连断模式**；配左上角可折叠/可最小化目录树、右上角全网检索、左下角真实空间雷达与右侧极简「展开全文」悬浮卡片（旧版双版本正文自动无损合并，旧版零点坐标自动展开至蜂窝网格）。
 
 ### 2. Typora 级 Markdown 编辑、扩展语法与源码双向同步
 - **编辑器内核**（`src/components/Editor.tsx`、`src/components/TyporaExtensions.ts`）：基于 Tiptap 3 / ProseMirror，行内代码 `RichCodeMark` 解除与加粗/斜体/链接/高亮/评论的互斥（完整兼容 Gemini 网页复合格式粘贴）。

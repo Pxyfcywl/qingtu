@@ -2,6 +2,11 @@ export type MarkdownViewMode = 'rich' | 'source' | 'split';
 
 export interface NetworkViewSession {
   focusId: string;
+  inspectedId?: string;
+  pinnedIds?: string[];
+  camX?: number;
+  camY?: number;
+  zoom?: number;
   prevFocusId: string | null;
   treeOpen: boolean;
   collapsedTreeIds: string[];
@@ -236,6 +241,11 @@ export function saveNetworkViewSession(
   const prev = networkSessions.get(docId);
   const next: NetworkViewSession = {
     focusId: patch.focusId ?? prev?.focusId ?? '',
+    inspectedId: patch.inspectedId ?? prev?.inspectedId,
+    pinnedIds: patch.pinnedIds ?? prev?.pinnedIds ?? [],
+    camX: patch.camX ?? prev?.camX,
+    camY: patch.camY ?? prev?.camY,
+    zoom: patch.zoom ?? prev?.zoom,
     prevFocusId: patch.prevFocusId !== undefined ? patch.prevFocusId : (prev?.prevFocusId ?? null),
     treeOpen: patch.treeOpen ?? prev?.treeOpen ?? true,
     collapsedTreeIds: patch.collapsedTreeIds ?? prev?.collapsedTreeIds ?? [],

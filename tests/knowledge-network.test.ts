@@ -4,9 +4,11 @@ import {
   buildNetworkDirectoryTree,
   computeConcentricNeighborhood,
   computeGlobalRadarLayout,
+  computeSpotlightGraphState,
   connectNetworkNodes,
   countTextWords,
   disconnectNetworkEdge,
+  findCenterFocusNodeAtViewport,
   migrateLegacyNetworkDocument,
   newNetworkDocument,
   removeNetworkNode,
@@ -160,5 +162,63 @@ describe('知识网络（同心双环 2-Hop + 目录树 + 上一题红线 + 历�
     expect(session.prevFocusId).toBe(doc.rootId);
     expect(session.treeOpen).toBe(false);
     expect(session.collapsedTreeIds).toEqual([doc.rootId]);
+  });
+
+  it('探照灯蜂窝画布：1/2层清晰不变浅、3/4/5+层渐隐不可见、单击点亮、拖动吸附中心与连线模式全图可见', () => {
+    const doc = newNetworkDocument('核心事项：探照灯验证');
+    const h1 = addQuestionNode(doc, doc.rootId, { title: '1跳问题' });
+    const h2 = addQuestionNode(doc, h1, { title: '2跳问题' });
+    const h3 = addQuestionNode(doc, h2, { title: '3跳问题' });
+    const h4 = addQuestionNode(doc, h3, { title: '4跳问题' });
+    const h5 = addQuestionNode(doc, h4, { title: '5跳问题' });
+
+    // 每个节点自动分配互不重叠的蜂窝固定坐标
+    const coords = new Set(
+      Object.values(doc.nodes).map(n => `${n.position.x},${n.position.y}`)
+    );
+    expect(coords.size).toBe(6);
+
+    // 默认探照灯迷雾：0/1/2 不变浅 (opacity=1)，3 虚线变浅 (0.42)，4 微弱 (0.16)，5 隐藏 (0)
+    const fog = computeSpotlightGraphState(doc, doc.rootId);
+    expect(fog.nodes[doc.rootId].opacity).toBe(1);
+    expect(fog.nodes[h1].opacity).toBe(1);
+    expect(fog.nodes[h1].dashed).toBe(false);
+    expect(fog.nodes[h2].opacity).toBe(1);
+    expect(fog.nodes[h2].dashed).toBe(false);
+    expect(fog.nodes[h3].tier).toBe('fade3');
+    expect(fog.nodes[h3].opacity).toBeCloseTo(0.42, 2);
+    expect(fog.nodes[h3].dashed).toBe(true);
+    expect(fog.nodes[h4].tier).toBe('fade4');
+    expect(fog.nodes[h4].opacity).toBeCloseTo(0.16, 2);
+    expect(fog.nodes[h5].tier).toBe('hidden');
+    expect(fog.nodes[h5].opacity).toBe(0);
+    expect(fog.nodes[h5].visible).toBe(false);
+
+    // 单击点亮 h3：中心仍为 rootId，但 h3 不再变浅
+    const pinnedState = computeSpotlightGraphState(doc, doc.rootId, {
+      pinnedIds: new Set([h3]),
+    });
+    expect(pinnedState.centerId).toBe(doc.rootId);
+    expect(pinnedState.nodes[h3].tier).toBe('pinned');
+    expect(pinnedState.nodes[h3].opacity).toBe(1);
+    expect(pinnedState.nodes[h3].dashed).toBe(false);
+
+    // 开启连线模式：包括 5 跳节点在内的全图所有节点 100% 可见
+    const linkState = computeSpotlightGraphState(doc, doc.rootId, { linkMode: true });
+    expect(linkState.visibleCount).toBe(6);
+    expect(linkState.nodes[h5].visible).toBe(true);
+    expect(linkState.nodes[h5].opacity).toBe(1);
+
+    // 视野拖动到 h1 坐标附近时，自动将中心聚焦吸附到 h1（小偏移保持防抖）
+    expect(findCenterFocusNodeAtViewport(doc, 5, -4, doc.rootId, fog.nodes)).toBe(doc.rootId);
+    expect(
+      findCenterFocusNodeAtViewport(
+        doc,
+        doc.nodes[h1].position.x,
+        doc.nodes[h1].position.y,
+        doc.rootId,
+        fog.nodes
+      )
+    ).toBe(h1);
   });
 });
