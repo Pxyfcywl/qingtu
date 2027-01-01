@@ -23,12 +23,17 @@ test('知识网络：蜂窝探照灯 1/2 层清晰与 3/4/5+ 层渐隐、单击�
     await page.getByLabel('问题标题').fill(`第${i}层追问问题`);
   }
 
-  // 测试四色与 ✕/○/✓ 标记
+  // 测试四色与 ✕/○/✓ 标记，以及「上一节点」仅连线变红（不出现「上一路径」遮挡气泡、不把上一节点改成红边框）
   await page.getByRole('radio', { name: '颜色：紫色' }).click();
   await page.getByRole('radio', { name: '已讲透' }).click();
   await expect(page.locator('.network-node-card.hop-0')).toHaveClass(/node-color-purple/);
   await expect(page.locator('.network-node-card.hop-0 .net-mastery-mark')).toHaveText('✓');
   await expect(page.locator('path.network-edge-line.is-prev-trail')).toHaveCount(1);
+  await expect(page.locator('.network-edge-pill')).toHaveCount(0);
+  await expect(page.locator('.network-prev-badge,.network-node-card.is-prev-node')).toHaveCount(0);
+  await expect(
+    page.locator('.network-node-card').filter({ hasText: '第4层追问问题' })
+  ).toHaveClass(/node-color-green/);
 
   // 3. 通过左上角目录树跳回「dspark 源码阅读」起点，验证 0/1/2 清晰、3/4 渐隐、5 不可见
   await page.locator('.network-tree-panel').getByRole('button', { name: 'dspark 源码阅读' }).click();

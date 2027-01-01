@@ -820,13 +820,12 @@ export default function KnowledgeNetwork({
                 const isRoot = item.id === doc.rootId;
                 const isCentered = item.id === centerId;
                 const isInspected = item.id === inspectedId && !isCentered;
-                const isPrev = item.id === prevFocusId && item.id !== centerId;
                 const nColor = resolveNetworkNodeColor(item);
                 const st: QuestionMastery = item.mastery ?? 'todo';
                 return (
                   <div
                     key={item.id}
-                    className={`network-tree-row depth-${Math.min(row.depth, 6)} ${isCentered ? 'is-focused' : ''} ${isInspected ? 'is-inspected-row' : ''} ${isPrev ? 'is-prev-focus' : ''}`}
+                    className={`network-tree-row depth-${Math.min(row.depth, 6)} ${isCentered ? 'is-focused' : ''} ${isInspected ? 'is-inspected-row' : ''}`}
                     style={{ '--tree-depth': row.depth } as React.CSSProperties}
                   >
                     {row.hasChildren ? (
@@ -863,7 +862,6 @@ export default function KnowledgeNetwork({
                       <span className="network-tree-label">
                         {item.title || (isRoot ? '核心事项' : '未命名问题')}
                       </span>
-                      {isPrev && <span className="network-tree-prev-tag">↩</span>}
                       <span
                         className={`net-mastery-mark st-${st}`}
                         title={MASTERY_META[st].label}
@@ -1318,10 +1316,9 @@ export default function KnowledgeNetwork({
                 })()}
             </svg>
 
-            {/* Edge Relation Pills */}
+            {/* Edge Relation Pills (only rendered for user-authored edge labels or active edge selection) */}
             {visibleEdges.map(edge => {
-              const isRedTrail = spotlight.redEdgeIds.has(edge.id);
-              if (!edge.label && selectedEdgeId !== edge.id && !isRedTrail) return null;
+              if (!edge.label && selectedEdgeId !== edge.id) return null;
               const nA = doc.nodes[edge.source];
               const nB = doc.nodes[edge.target];
               const sA = spotlight.nodes[edge.source];
@@ -1334,16 +1331,12 @@ export default function KnowledgeNetwork({
               const text =
                 selectedEdgeId === edge.id
                   ? edge.label || '已选连线 · 按 Delete 断开'
-                  : edge.label
-                    ? isRedTrail
-                      ? `↩ ${edge.label}`
-                      : edge.label
-                    : '↩ 上一路径';
+                  : edge.label!;
               return (
                 <button
                   key={`lbl-${edge.id}`}
                   type="button"
-                  className={`network-edge-pill ${isRedTrail ? 'is-prev-pill' : ''} ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
+                  className={`network-edge-pill ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
                   style={{ left: `${lx}px`, top: `${ly}px`, opacity: edgeOpacity }}
                   title="点击选中此连线（按 Delete 可断开）"
                   onClick={e => {
@@ -1363,7 +1356,6 @@ export default function KnowledgeNetwork({
               const nColor = resolveNetworkNodeColor(node);
               const st: QuestionMastery = node.mastery ?? 'todo';
               const isRoot = node.id === doc.rootId;
-              const isPrev = node.id === prevFocusId && node.id !== centerId;
               const isInspected = node.id === inspectedId && !state.isCenter;
               const hopClass =
                 state.hop === null
@@ -1379,7 +1371,7 @@ export default function KnowledgeNetwork({
                   data-net-tier={state.tier}
                   data-net-hop={state.hop === null ? 'orphan' : String(state.hop)}
                   aria-hidden={!state.visible || undefined}
-                  className={`network-node-card ${hopClass} tier-${state.tier} node-color-${nColor} ${isRoot ? 'is-root-anchor' : ''} ${isPrev ? 'is-prev-node' : ''} ${isInspected ? 'is-inspected' : ''} ${state.dashed ? 'is-dashed-fade' : ''} ${linkMode && state.isConnectedToCenter ? 'is-linked-neighbor' : ''} ${draggingNodeId === node.id ? 'is-dragging' : ''}`}
+                  className={`network-node-card ${hopClass} tier-${state.tier} node-color-${nColor} ${isRoot ? 'is-root-anchor' : ''} ${isInspected ? 'is-inspected' : ''} ${state.dashed ? 'is-dashed-fade' : ''} ${linkMode && state.isConnectedToCenter ? 'is-linked-neighbor' : ''} ${draggingNodeId === node.id ? 'is-dragging' : ''}`}
                   style={{
                     left: `${node.position.x}px`,
                     top: `${node.position.y}px`,
@@ -1426,8 +1418,6 @@ export default function KnowledgeNetwork({
                       {!linkMode && !state.isCenter && !state.isPinned && state.hop !== null && (
                         <span className="network-hop-num">{state.hop}层</span>
                       )}
-
-                      {isPrev && !linkMode && <span className="network-prev-badge">↩ 上一题</span>}
                     </span>
 
                     <span className={`net-mastery-mark st-${st}`} title={MASTERY_META[st].label}>
@@ -1510,22 +1500,13 @@ export default function KnowledgeNetwork({
               if (!pt) return null;
               const vis = spotlight.nodes[item.id]?.visible;
               const isFocus = item.id === centerId;
-              const isPrev = item.id === prevFocusId && item.id !== centerId;
               return (
                 <circle
                   key={item.id}
                   cx={pt.nx * 142}
                   cy={pt.ny * 82}
-                  r={isFocus ? 4.3 : isPrev ? 3.6 : vis ? 2.9 : 2}
-                  fill={
-                    isFocus
-                      ? '#178e87'
-                      : isPrev
-                        ? '#e11d48'
-                        : vis
-                          ? '#2c485e'
-                          : '#b8c7d2'
-                  }
+                  r={isFocus ? 4.3 : vis ? 2.9 : 2}
+                  fill={isFocus ? '#178e87' : vis ? '#2c485e' : '#b8c7d2'}
                   style={{ cursor: 'pointer' }}
                   onClick={() => glideToNodeCenter(item.id)}
                 >

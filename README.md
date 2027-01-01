@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.41](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.41) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.42](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.42) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.41 · 知识网络「蜂窝探照灯迷雾」升级（拖动视野自动聚焦屏幕中心节点 · `1/2` 层清晰与 `3/4/5+` 层虚线渐隐不可见 · 单击点亮不变浅 / 双击平滑居中 · 连线模式全图可见自由连断）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.42 · 知识网络「上一节点纯红线极简标识」防遮挡与四色边框纯净度优化（去除「上一路径」遮挡气泡与节点额外红框 · 仅将连接上一节点的连线改为红色）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.42：知识网络「上一节点纯红线极简标识」防遮挡与四色边框纯净度优化
+
+精细打磨蜂窝探照灯知识网络中的来路视觉标识，消除文字遮挡与颜色语义冲突：
+
+- **去除「上一路径」悬浮文字气泡**：移除红线上自动浮出的 `↩ 上一路径` 标签，避免连线穿过相邻卡片时遮挡问题标题。
+- **保留节点原有四色边框，仅连线变红**：不再把上一个节点额外改成红色边框或加 `↩ 上一题` 角标（红色边框专用于「绿/橙/红/紫」四色标记），仅将连接上一节点的平常青绿色连线改为红色，其余保持不变。[v0.1.42 安装与更新说明](docs/release/0.1.42-install.md)。
 
 ## v0.1.41：知识网络「蜂窝探照灯迷雾」与全图连线模式升级
 
