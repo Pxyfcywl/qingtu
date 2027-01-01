@@ -8,10 +8,11 @@ import {TableKit} from '@tiptap/extension-table';
 import {QingtuTable} from './flat-table';
 import {DiagramCodeBlock} from './DiagramCodeBlock';
 import {lowlight} from '../domain/code-highlight';
-import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,FormattedPaste,insertClipboardTextIntoEditor} from './FormattedPaste';
+import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,CODE_PLAIN_CLIPBOARD_MIME,FormattedPaste,insertClipboardTextIntoEditor} from './FormattedPaste';
 import FloatingEditorTools from './FloatingEditorTools';
 import {openImagePreview} from './Media';
-import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage } from '../bridge';
+import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage,writeClipboardText } from '../bridge';
+import { recordInternalCodeCopy } from '../domain/code-format';
 import { addAsset,editDocument,getAssetById,patchState,redoCommand,showError,getState,subscribeState,undoCommand } from '../state';
 import type { RichNode } from '../domain/types';
 import { validateBody } from '../domain/body';
@@ -199,6 +200,29 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
     void copyAssetImageToClipboard(assetId).then(()=>patchState({notice:'图片已复制到剪贴板'})).catch(showError);
     return true;
   };
+  const copySelectedCodeText=(current:Editor|null,event:ClipboardEvent,isCut:boolean):boolean=>{
+    if(!current||current.isDestroyed)return false;
+    const {state,view}=current;
+    const sel=state.selection;
+    if(sel.empty||!(sel instanceof TextSelection))return false;
+    const {$from,$to}=sel;
+    if($from.parent.type.name!=='codeBlock'||!$from.sameParent($to))return false;
+    const selectedText=state.doc.textBetween(sel.from,sel.to,'\n','\n');
+    if(!selectedText)return false;
+    recordInternalCodeCopy(selectedText);
+    if(event.clipboardData){
+      event.clipboardData.clearData();
+      event.clipboardData.setData('text/plain',selectedText);
+      event.clipboardData.setData(CODE_PLAIN_CLIPBOARD_MIME,'1');
+    }else{
+      void writeClipboardText(selectedText);
+    }
+    if(isCut){
+      prepareDiscreteEdit(current);
+      view.dispatch(state.tr.deleteSelection().scrollIntoView());
+    }
+    return true;
+  };
   const editor=useEditor({extensions:bodyExtensions(),
     content:body,autofocus:false,editorProps:{attributes:{class:'rich-doc editor-content nodrag nopan nowheel'},
       handleScrollToSelection(view){if(fullPage||inlineTools)return false;const rect=revealEditorCaret(view);window.dispatchEvent(new CustomEvent('qingtu-reveal-caret',{detail:{docId:originDoc.current,rect}}));return true;},
@@ -265,7 +289,8 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
         },
         paste(){prepareDiscreteEdit(editorRef.current);return false;},
         drop(){prepareDiscreteEdit(editorRef.current);return false;},
-        copy(_view,event){if(copySelectedImage(editorRef.current)){event.preventDefault();return true;}return false;},
+        copy(_view,event){if(copySelectedImage(editorRef.current)||copySelectedCodeText(editorRef.current,event,false)){event.preventDefault();return true;}return false;},
+        cut(_view,event){if(copySelectedCodeText(editorRef.current,event,true)){event.preventDefault();return true;}return false;},
         compositionstart(){composing.current=true;return false;},compositionend(){composing.current=false;if(compositionTimer.current)clearTimeout(compositionTimer.current);compositionTimer.current=setTimeout(()=>{const current=editorRef.current;if(current&&!current.isDestroyed)try{commit(current);}catch(error){showError(error);}},30);return false;}}},
     onCreate({editor:ed}){
       lastPmDoc.current=ed.state.doc;

@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.42](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.42) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.43](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.43) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,15 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.42 · 知识网络「上一节点纯红线极简标识」防遮挡与四色边框纯净度优化（去除「上一路径」遮挡气泡与节点额外红框 · 仅将连接上一节点的连线改为红色）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.43 · 飞书/语雀级智能代码块升级（外部网页粘贴防语言头错位 · JSON/Dict 一键「美化格式 / 压缩单行」 · 默认自动换行切换 · 代码块内两段式 `⌘A` 全选与复制粘贴纯文本）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.43：飞书 / 语雀级智能代码块升级（粘贴防错位 · 一键美化格式 · 自动换行 · 两段式全选与纯文本复制）
+
+针对科研数据集样本（JSON / JSONL / Python `dict`）与外部网页代码片段的高频读写需求，全面升级代码块常驻顶栏与剪贴板管线：
+
+- **外部网页 / AI 对话代码块粘贴零错位**：自动识别并归并 Gemini、ChatGPT、DeepSeek、飞书与技术网页中分离的语言头（如 `text`、`json`、`python` + `复制代码` 按钮）与代码正文（含 `Google Sans Code`、`SF Mono`、CodeMirror 行容器及缩进语言头），彻底解决“`text` 语言名单独变成代码块、真实代码掉在下方变成普通文字”的问题。
+- **JSON / JSONL / Python `dict` 一键「美化格式 / 压缩单行」+ 默认「自动换行」**：默认开启自动换行一屏看全（顶栏支持一键切换「自动换行 / 横向滚动」）；检测到结构化单行/多行数据时顶栏自动出现 **「美化格式 / 压缩单行」** 按钮，默认保留原始单行数据，点击即展开为标准 2 空格缩进多行打印（支持 `⌘Z` 撤销）。
+- **两段式 `⌘A` 块内全选 + 内部复制粘贴为普通文字（与外部代码块粘贴零冲突）**：即时编辑与阅读态统一配备常驻顶栏（语言选择、美化格式、自动换行、全选、复制）；光标在代码块内按第 1 次 `⌘A` 仅全选当前代码块、第 2 次 `⌘A` 才全选全文；从代码块内部复制的内容粘贴到正文段落或列表时自动作为**纯文本文字**插入，不会误变成新代码块。[查看全页编辑指南](docs/markdown-workspace.md) · [v0.1.43 安装与更新说明](docs/release/0.1.43-install.md)。
 
 ## v0.1.42：知识网络「上一节点纯红线极简标识」防遮挡与四色边框纯净度优化
 

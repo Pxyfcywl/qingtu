@@ -26,6 +26,7 @@ import {
   type OpenCommentEventDetail,
 } from './CommentExtension';
 import { insertClipboardTextIntoEditor } from './FormattedPaste';
+import { recordInternalCodeCopy } from '../domain/code-format';
 import { copyAssetImageToClipboard, pasteSystemClipboardImage, readClipboardText, writeClipboardText } from '../bridge';
 import { commitDrafts, queuePendingBodyNode, queuePendingBodyPaste, recordBodyEditPoint } from '../editing';
 import { addAsset, editDocument, getState, patchState, showError, useAppValue } from '../state';
@@ -72,6 +73,7 @@ type ContextMenuTarget =
       canPasteIntoCard: boolean;
       selectedText: string;
       imageAssetId?: string;
+      inCodeBlock?: boolean;
       browseSelection: BrowseSelectionState | null;
       existingComment: ExistingCommentHit | null;
     }
@@ -796,6 +798,7 @@ export default function CommentOverlay() {
           canPasteIntoCard,
           selectedText: browseSelection?.rawText ?? rawText,
           imageAssetId: domImageAssetId || undefined,
+          inCodeBlock: Boolean(target.closest('pre,.code-block-shell')),
           browseSelection,
           existingComment,
         },
@@ -1138,6 +1141,9 @@ export default function CommentOverlay() {
         return;
       }
       if (!text) return;
+      if ((target.kind === 'editor' || target.kind === 'browse') && target.inCodeBlock) {
+        recordInternalCodeCopy(text);
+      }
       await writeClipboardText(text);
     } catch (error) {
       showError(error);

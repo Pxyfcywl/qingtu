@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.42）
+## 二、核心架构与功能模块索引（截至 v0.1.43）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -37,6 +37,7 @@
   - `[原文]{>>yellow: 评论<<}` **7 色彩虹原位文字评论**（`src/domain/comment.ts`、`src/components/CommentExtension.ts`、`src/components/CommentPopover.tsx`）：统一通过右键菜单「复制 / 粘贴 / 评论」触发，左键单击虚线文字在正上方弹出原位冒泡框查看、改色、编辑或删除；
   - `:::table flat` **左上角尖角扁平化微缩表格**（`src/components/flat-table.ts`、`src/components/RichContent.tsx`）：每栏强制单行展开（保留本人手动多行），超宽表格按论文 `\resizebox` 方式自动等比微缩至一屏看全（保底 `62%`）；
   - `$...$` / `$$...$$` **双栏防抖数学公式悬浮框**（`src/domain/latex-preview.ts`、`src/components/MathPopover.tsx`、`src/components/math-node-view.ts`）：点击公式弹出左右双栏气泡（不撑大原表格单元格），右侧实时预览在语法未闭合时锁定上一帧正确画面，内置 `、frac｛a｝｛b｝` → `\frac{a}{b}` 等中文输入法 1:1 光标安全纠错（保留 `\text{...}` 内正常顿号）；
+  - **飞书 / 语雀级智能代码块**（`v0.1.43`，`src/domain/code-format.ts`、`src/components/DiagramCodeBlock.ts`、`src/components/CodeBlock.tsx`、`src/components/FormattedPaste.ts`、`src/domain/markdown-paste.ts`）：常驻顶栏集成语言选择（首屏常用语言 + 按需懒加载）、JSON / JSONL / Python `dict` **「美化格式 / 压缩单行」** 一键切换、默认开启的 **「自动换行 / 横向滚动」** 切换、**两段式 `⌘A` 块内全选**（第 1 次选代码块、第 2 次选全文）与 **块内纯文本复制**（块内复制粘贴到正文段落/列表作为普通文字，外部网页代码块粘贴自动归并分离语言头与代码正文，二者零冲突）；
   - ```` ```html-widget ````（及 `widget` / `interactive` / `gemini`）**沙盒交互式 HTML 组件**（`src/domain/html-widget.ts`、`src/components/widget-runtime.ts`、`src/components/HtmlWidgetBlock.tsx`）：通过独立无权限 `qwidget://` 自定义协议（`connect-src 'none'`）隔离运行，支持直接粘贴完整 HTML 自动封装、高度自适应与全屏交互；
   - ```` ```mermaid ```` 本地 Pele 1.6.0 实时矢量图表（`src/components/DiagramBlock.tsx`）与 `:::columns 3:2` 双栏布局。
 

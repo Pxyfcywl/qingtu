@@ -139,3 +139,89 @@ test('顶部固定内置标题一双向同步节点与标签名称，且多级�
  await page.getByRole('button',{name:'返回导图',exact:true}).click();
  await expect(page.locator('.node-card').filter({has:page.getByText('勾股定理与直角边换算',{exact:true})})).toBeVisible();
 });
+
+test('飞书/语雀式代码块：外部语言头粘贴不分离、一键美化/压缩、自动换行、两段式全选与内部复制粘贴纯文本',async({page})=>{
+ await open(page);
+ const editor=page.locator('.markdown-workspace [contenteditable=true]');
+ await editor.evaluate(el=>(el as any).editor.commands.setContent({
+  type:'doc',
+  content:[{type:'paragraph',content:[{type:'text',text:'前置说明段落'}]}],
+ }));
+
+ const sampleJson='{"id": 0, "conversations": [{"role": "user", "content": "1+1等于几？"}, {"role": "assistant", "content": "等于2。"}]}';
+ // 1. 模拟从 Gemini / 网页复制代码块：语言栏 text 带有 monospace pre 样式，而代码体使用 Google Sans Code 或独立 div
+ const brokenWebHtml=`<div class="code-header" style="font-family:Roboto Mono,monospace;white-space:pre">text<button>复制代码</button></div><div style="font-family:'Google Sans Code',sans-serif;white-space:pre-wrap">${sampleJson}</div>`;
+ await editor.evaluate((el,{text,html})=>{
+  const ed=(el as any).editor;
+  ed.commands.focus('end');
+  const data=new DataTransfer();
+  data.setData('text/plain',`text\n${text}`);
+  data.setData('text/html',html);
+  el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+ },{text:sampleJson,html:brokenWebHtml});
+
+ // 语言名 text 进入代码块语言栏，正文完整留在代码块内，绝不分离成 text 代码块 + 下方散落文字
+ await expect(editor.locator('pre')).toHaveCount(1);
+ await expect(editor.locator('pre')).toHaveText(sampleJson);
+ await expect(editor.locator('.code-block-lang-select')).toHaveValue('text');
+
+ // 2. 默认开启自动换行（data-wrap="true"），顶栏支持一键切换横向滚动
+ await expect(editor.locator('pre')).toHaveAttribute('data-wrap','true');
+ await editor.getByRole('button',{name:'切换为横向滚动'}).click();
+ await expect(editor.locator('pre')).toHaveAttribute('data-wrap','false');
+ await editor.getByRole('button',{name:'开启自动换行'}).click();
+ await expect(editor.locator('pre')).toHaveAttribute('data-wrap','true');
+
+ // 3. 顶栏「美化格式 / 压缩单行」一键展开标准多行缩进打印并可压缩还原
+ await editor.getByRole('button',{name:'美化格式'}).click();
+ await expect(editor.locator('pre')).toContainText('\n  "id": 0,\n  "conversations": [');
+ await editor.getByRole('button',{name:'压缩单行'}).click();
+ await expect(editor.locator('pre')).toHaveText(sampleJson);
+
+ // 4. 代码块内两段式全选：第一次 Mod+A 仅全选当前代码块，第二次 Mod+A 才扩展到整篇文档
+ const modA=process.platform==='darwin'?'Meta+a':'Control+a';
+ await editor.locator('pre').click();
+ await page.keyboard.press(modA);
+ const firstSelect=await editor.evaluate(el=>{
+  const s=(el as any).editor.state;
+  return s.doc.textBetween(s.selection.from,s.selection.to,'\n','\n');
+ });
+ expect(firstSelect).toBe(sampleJson);
+
+ await page.keyboard.press(modA);
+ const secondSelect=await editor.evaluate(el=>{
+  const s=(el as any).editor.state;
+  return s.doc.textBetween(s.selection.from,s.selection.to,'\n','\n');
+ });
+ expect(secondSelect).toContain('前置说明段落');
+ expect(secondSelect).toContain(sampleJson);
+
+ // 5. 从代码块内部复制（⌘C / 顶栏全选复制）再粘贴到普通段落，变为纯文本文字而非新代码块
+ await editor.getByRole('button',{name:'全选代码'}).click();
+ const copiedPayload=await editor.evaluate(el=>{
+  const data=new DataTransfer();
+  el.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
+  return {
+   plain:data.getData('text/plain'),
+   html:data.getData('text/html'),
+   marker:data.getData('application/x-qingtu-code-plain'),
+  };
+ });
+ expect(copiedPayload.plain).toBe(sampleJson);
+ expect(copiedPayload.html).toBe('');
+ expect(copiedPayload.marker).toBe('1');
+
+ // 在代码块下方新建普通段落并粘贴，验证粘贴为普通文字且代码块数量仍为 1
+ await editor.evaluate((el,payload)=>{
+  const ed=(el as any).editor;
+  ed.commands.insertContentAt(ed.state.doc.content.size,{type:'paragraph',content:[{type:'text',text:'粘贴为文字：'}]});
+  ed.commands.focus('end');
+  const data=new DataTransfer();
+  data.setData('text/plain',payload.plain);
+  data.setData('application/x-qingtu-code-plain',payload.marker);
+  el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+ },copiedPayload);
+
+ await expect(editor.locator('pre')).toHaveCount(1);
+ await expect(editor.locator('p').last()).toContainText(`粘贴为文字：${sampleJson}`);
+});

@@ -22,7 +22,9 @@ export function installMarkdownSelection(unavailable: () => boolean) {
     if (!pointer || unavailable() || document.querySelector('dialog[open],.modal-backdrop')) return;
     const target = document.elementFromPoint(pointer.x, pointer.y);
     if (!target || target.closest('button,input,textarea,select,video,audio,[role="button"],.math-source')) return;
-    const body = target.closest<HTMLElement>('.card-body .rich-doc');
+    const body = target.closest<HTMLElement>(
+      '.card-body .rich-doc,.network-card-scroll .rich-doc,.markdown-workspace-document .rich-doc,.markdown-preview .rich-doc'
+    );
     if (!body || body.closest('[inert]')) return;
     const code = target.closest<HTMLElement>('pre');
     const selectEditor = editors.get(body);

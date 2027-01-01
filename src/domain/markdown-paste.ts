@@ -3,6 +3,7 @@ import type {RichNode} from './types';
 import {normalizeInlineMarks} from './body';
 import {convertMathContent} from './math-text';
 import {normalizeCalloutKind} from './callout';
+import {canFormatStructuredCode,parseStandaloneLanguageHeader} from './code-format';
 import {createCommentId,findCommentMarkdownStart,scanCommentMarkdownToken} from './comment';
 
 type ExtendedInline=Token&{node?:RichNode;markType?:string;markAttrs?:Record<string,unknown>;tokens?:Token[]};
@@ -142,10 +143,86 @@ function blocks(tokens:Token[]):RichNode[]{
     }
   });
 }
+function deindentStandaloneFencedSource(source:string):string{
+  const lines=source.split('\n');
+  const firstNonEmpty=lines.find(l=>l.trim().length>0);
+  if(!firstNonEmpty)return source;
+  const openMatch=/^([ \t]{4,})(```+|~~~+)/.exec(firstNonEmpty);
+  if(!openMatch)return source;
+  const nonEmptyLines=lines.filter(l=>l.trim().length>0);
+  const minIndent=Math.min(...nonEmptyLines.map(l=>/^[ \t]*/.exec(l)?.[0].length??0));
+  if(minIndent<4)return source;
+  return lines.map(l=>l.slice(Math.min(minIndent,l.length))).join('\n');
+}
+
+function tryParseWebpagePlainCodeCopy(source:string):RichNode[]|null{
+  const trimmed=source.trim();
+  const firstNewline=trimmed.indexOf('\n');
+  if(firstNewline<0)return null;
+  const firstLine=trimmed.slice(0,firstNewline).trim();
+  const lang=parseStandaloneLanguageHeader(firstLine);
+  if(!lang)return null;
+  let rest=trimmed.slice(firstNewline+1);
+  let hasExplicitCopyCue=/\b(?:copy(?:\s+code)?|copied!?)\b|(?:复制代码|已复制|复制|运行代码)/i.test(firstLine);
+  const secondLineMatch=/^[ \t]*(?:copy(?:\s+code)?|copied!?|复制代码|已复制|复制|运行代码)[ \t]*(?:\n|$)/i.exec(rest);
+  if(secondLineMatch){
+    hasExplicitCopyCue=true;
+    rest=rest.slice(secondLineMatch[0].length);
+  }
+  rest=rest.replace(/^\n+/,'').trimEnd();
+  if(!rest)return null;
+  const isCodePayload=
+    hasExplicitCopyCue||
+    canFormatStructuredCode(rest)||
+    /^(?:def\s+\w+|class\s+\w+|import\s+\S+|from\s+\S+\s+import\s+|function\s+\w+|(?:const|let|var|export|async)\s+\w+|#include\s+[<"]|package\s+\w+|(?:pub\s+)?fn\s+\w+|SELECT\s+.+\s+FROM\s+|#!\/)/m.test(rest);
+  if(!isCodePayload)return null;
+  return [{type:'codeBlock',attrs:{language:lang},content:text(rest)}];
+}
+
+function reuniteDetachedIndentedLanguageTokens(tokens:Token[]):Token[]{
+  const out:Token[]=[];
+  for(let i=0;i<tokens.length;i++){
+    const cur=tokens[i];
+    if(cur.type==='code'){
+      const codeTok=cur as Tokens.Code&{codeBlockStyle?:string};
+      const isIndented=codeTok.codeBlockStyle==='indented'||!/^[ \t]*(?:```|~~~)/.test(codeTok.raw??'');
+      const headerLang=isIndented&&!codeTok.lang?parseStandaloneLanguageHeader(codeTok.text):null;
+      if(headerLang){
+        let j=i+1;
+        while(j<tokens.length&&tokens[j].type==='space')j++;
+        const next=tokens[j];
+        if(next?.type==='code'){
+          const nextCode=next as Tokens.Code;
+          out.push({...nextCode,lang:nextCode.lang||headerLang});
+          i=j;
+          continue;
+        }
+        if(next&&(next.type==='paragraph'||next.type==='text')){
+          const bodyText=String(next.raw??('text' in next?next.text:'')).trimEnd();
+          if(bodyText){
+            out.push({
+              type:'code',
+              raw:`${cur.raw}${next.raw}`,
+              lang:headerLang,
+              text:bodyText,
+            } as Tokens.Code);
+            i=j;
+            continue;
+          }
+        }
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
 export function markdownPaste(value:string):RichNode[]|null{
-  const source=value.replace(/\r\n?/g,'\n');
+  const source=deindentStandaloneFencedSource(value.replace(/\r\n?/g,'\n'));
+  const directWebCode=tryParseWebpagePlainCodeCopy(source);
+  if(directWebCode)return directWebCode;
   // Plain paragraphs and standalone formulas continue through the existing paste path.
-  const tokens=pasteMarked.lexer(source);
+  const tokens=reuniteDetachedIndentedLanguageTokens(pasteMarked.lexer(source));
   const hasRichInline=/==[^=\n]+==|<u>[^\n]+?<\/u>|\]\{>>[^\n]+?<<\}|\*\*`[^`\n]+`\*\*|\*`[^`\n]+`\*|\[`[^`\n]+`\]\([^\n)]+\)|^:::table flat\n/m.test(source);
   if(!hasRichInline&&!tokens.some(token=>['code','table','heading','list','blockquote','hr'].includes(token.type)))return null;
   return convertMathContent(blocks(tokens));

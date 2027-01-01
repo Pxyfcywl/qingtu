@@ -1,5 +1,6 @@
-.rich-doc pre{white-space:pre;overflow-x:auto;max-width:100%;line-height:1.65;tab-size:4;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:8px;padding:14px 16px;caret-color:#fff;color-scheme:dark}
-.rich-doc pre code{background:none;color:inherit;padding:0;border-radius:0;font-family:Consolas,"Cascadia Code",monospace;font-size:13px}
+.rich-doc pre{white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;overflow-x:hidden;max-width:100%;line-height:1.65;tab-size:4;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:8px;padding:12px 16px 14px;caret-color:#fff;color-scheme:dark}
+.rich-doc pre[data-wrap="false"]{white-space:pre;overflow-wrap:normal;overflow-x:auto}
+.rich-doc pre code{background:none;color:inherit;padding:0;border-radius:0;font-family:Consolas,"Cascadia Code",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;white-space:inherit}
 /* VS Code Dark+ inspired palette, shared by editable and read-only code. */
 .rich-doc pre .hljs-keyword,.rich-doc pre .hljs-literal,.rich-doc pre .hljs-type,.rich-doc pre .hljs-name{color:#569cd6}
 .rich-doc pre .hljs-string,.rich-doc pre .hljs-template-tag{color:#ce9178}
@@ -59,14 +60,18 @@
 .rich-doc .callout-content>:first-child{margin-top:0}
 .rich-doc .callout-content>:last-child{margin-bottom:0}
 
-.rich-doc .code-block-shell{position:relative;margin:8px 0}
-.rich-doc .code-block-shell>pre{margin:0}
-.rich-doc .code-block-bar{position:absolute;top:7px;right:9px;z-index:3;display:flex;align-items:center;gap:6px;opacity:.72;transition:opacity .15s}
-.rich-doc .code-block-shell:hover .code-block-bar{opacity:1}
-.rich-doc .code-lang-badge{font-size:10.5px;color:#9daab6;background:#ffffff12;padding:2px 6px;border-radius:4px;font-family:Consolas,monospace;user-select:none;pointer-events:none}
-.rich-doc .code-copy-button{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:5px;background:#2d3742;border:1px solid #43505e;color:#dce6ef;font-size:11px;line-height:1.2}
-.rich-doc .code-copy-button:hover{background:#3a4856;color:#fff}
-.exporting .code-block-bar{display:none!important}
+.rich-doc .code-block-shell,.rich-doc .editor-code-block{position:relative;margin:10px 0;border-radius:8px;overflow:hidden;border:1px solid #323842;background:#1e1e1e}
+.rich-doc .code-block-shell>pre,.rich-doc .editor-code-block>pre{margin:0;border:0;border-radius:0}
+.rich-doc .code-block-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 10px 4px 12px;background:#262b33;border-bottom:1px solid #343b46;user-select:none;-webkit-user-select:none;color:#c7d2de}
+.rich-doc .code-block-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto}
+.rich-doc .code-lang-badge{font-size:11.5px;font-weight:500;color:#aebdcb;padding:2px 6px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:none;pointer-events:none}
+.rich-doc .code-block-lang-select{height:23px;max-width:146px;padding:0 6px;border-radius:5px;border:1px solid #3c4553;background:#1e232a;color:#d3dde7;font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none;cursor:pointer}
+.rich-doc .code-block-lang-select:hover,.rich-doc .code-block-lang-select:focus{border-color:#5ba99e;color:#fff}
+.rich-doc .code-copy-button{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:5px;background:#2f3640;border:1px solid #414b59;color:#d4dfea;font-size:11px;line-height:1;white-space:nowrap;cursor:pointer}
+.rich-doc .code-copy-button:hover{background:#3c4654;border-color:#59677a;color:#fff}
+.rich-doc .code-copy-button.is-active{background:#1c3d3b;border-color:#2f7d76;color:#9ef0e6}
+.rich-doc .editor-code-block.is-source-collapsed>.code-block-header{border-bottom:0}
+.exporting .code-block-header,.exporting .code-block-bar{display:none!important}
 .react-flow__viewport:not(.exporting) .card-body>.rich-doc:not(.editor-content)>:nth-child(n+12),
 .markdown-preview>.rich-doc>:nth-child(n+12){content-visibility:auto;contain-intrinsic-size:auto 44px}
 .react-flow__viewport:not(.exporting) .card-body>.rich-doc:not(.editor-content)>:is(.code-block-shell,.table-shell,.widget-block,.diagram-block,.rich-callout):nth-child(n+12),

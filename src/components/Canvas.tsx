@@ -78,8 +78,8 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
     const element=selectedId?document.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(selectedId)}"]`):null;
     const focusedNode=document.activeElement?.closest('[data-node-id]')?.getAttribute('data-node-id');
     const interacting=!!selectedId&&focusedNode===selectedId;
-    if(interacting)viewportAdjusted.current=doc.id;
-    if(!anchor.current&&element&&(readyDocument.current===doc.id||interacting)){
+    if(interacting&&readyDocument.current===doc.id)viewportAdjusted.current=doc.id;
+    if(!anchor.current&&element&&readyDocument.current===doc.id){
       const rect=element.getBoundingClientRect(),active=document.activeElement;
       const focus=active?.matches('.body-toggle')?'.body-toggle':active?.matches('.branch-toggle')?'.branch-toggle':undefined;
       anchor.current={id:selectedId!,x:rect.x,y:rect.y,focus};
@@ -169,13 +169,23 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
   useEffect(()=>{
     if(!doc||!nodes.length||readyDocument.current===doc.id)return;
     if(doc.layoutMode==='auto'&&!positions[doc.rootId])return;
-    let disposed=false,frame=0,stable=0,last='',viewApplied=false,finalFit=false;
+    let disposed=false,frame=0,stable=0,last='',viewApplied=false,finalFit=false,preliminaryApplied=false;
     const started=performance.now();
     const sample=()=>{
       if(disposed||getState().doc?.id!==doc.id)return;
       if(performance.now()-started>10000){showError('部分内容尚未加载完成，请检查素材或重新打开文档');return;}
       const elements=Array.from(document.querySelectorAll<HTMLElement>('.react-flow__node'));
       const currentNodes=flow.getNodes(),currentDocument=getState().doc;
+      if(!preliminaryApplied&&elements.length>0&&!layoutPending.current&&viewportAdjusted.current!==doc.id&&currentNodes.every(n=>currentDocument?.nodes[n.id]===n.data.item)){
+        if(doc.revision>0){void flow.setViewport(doc.viewport,{duration:0});preliminaryApplied=true;}
+        else if(fitCanvas(.17,1,.3)){preliminaryApplied=true;}
+      }
+      if(preliminaryApplied&&getState().editingId){
+        readyDocument.current=doc.id;
+        viewportAdjusted.current=doc.id;
+        onReady();
+        return;
+      }
       // An old viewport near a formerly unbounded card's bottom can become empty
       // after the card switches to internal scrolling. Recover only during opening,
       // before a user has moved the canvas, and leave ordinary saved views intact.
@@ -285,6 +295,7 @@ export function Canvas({onMedia,onPane,onReady}:{onMedia:(id:string)=>void;onPan
     onConnect={connection=>{try{commitDrafts();if(connection.source&&connection.target)editDocument(current=>addParentConnection(current,connection.source!,connection.target!));}catch(error){showError(error);}}}
     onlyRenderVisibleElements={!exportPath} proOptions={{hideAttribution:true}}
     onFocusCapture={event=>{
+      if(readyDocument.current!==doc.id)return;
       const target=event.target;if(!(target instanceof HTMLElement)||!target.closest('[data-node-id]'))return;
       const pane=document.querySelector('.react-flow');if(!pane)return;
       if(target.matches('[contenteditable="true"]'))return;

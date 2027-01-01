@@ -1,5 +1,15 @@
 # 更新记录
 
+## v0.1.43 · 飞书/语雀级智能代码块（外部粘贴防错位 · 一键美化格式/压缩单行 · 默认自动换行 · 两段式全选与纯文本复制）
+
+2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **外部网页代码块粘贴语言头与正文归并修复**：升级 `FormattedPaste.ts`（`normalizeCodeHTML`）与 `markdown-paste.ts`（`tryParseWebpagePlainCodeCopy`、`reuniteDetachedIndentedLanguageTokens`、`deindentStandaloneFencedSource`），兼容 `code-block` 自定义元素、多 `<code>` 行块、CodeMirror / Monaco 容器、`Google Sans Code` / `SF Mono` / `JetBrains Mono` 等宽预格式块及分离语言徽标栏，消除语言名（如 `text`）单独变成代码块而真实代码散落为下方普通段落的问题。
+- **结构化数据「美化格式 / 压缩单行」与默认自动换行**：新增 `src/domain/code-format.ts`，支持单条 JSON、多条 JSONL 与平衡 Python `dict / list` 字面量的一键 2 空格标准多行缩进美化与可读单行压缩（编辑态接入 ProseMirror 可撤销事务，阅读态支持原位即时切换）；代码块默认启用 `pre-wrap` 自动换行并在常驻顶栏提供「自动换行 / 横向滚动」一键切换。
+- **飞书/语雀式常驻顶栏、两段式 `⌘A` 全选与块内纯文本复制**：重构 `DiagramCodeBlock.ts`（含常用语言首屏渲染 + 全量语言按需懒加载）与 `CodeBlock.tsx`，配备语言选择器、美化格式、自动换行、全选与复制按钮；代码块内按第 1 次 `⌘A` / `Ctrl+A` 仅全选当前代码块、第 2 次扩展至全文；在 `Editor.tsx`、`CodeBlock.tsx` 与 `CommentPopover.tsx` 中拦截块内复制仅写入纯文本并标记内部代码来源（`application/x-qingtu-code-plain` + `recordInternalCodeCopy`），粘贴到正文段落/列表时直接作为普通文字插入而不误建代码块；顺带加固 `Canvas.tsx` 首帧预置视口以消除开图瞬时聚焦竞态。
+
+148 项前端单元测试（30 个测试套件）、Playwright 浏览器端到端回归与 33 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.42 · 知识网络「上一节点纯红线极简标识」防遮挡与四色边框纯净度优化
 
 2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
