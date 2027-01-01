@@ -21,6 +21,7 @@ import ImageViewer from './components/ImageViewer';
 import CommentOverlay from './components/CommentPopover';
 import MathPopover from './components/MathPopover';
 import {installMarkdownSelection} from './components/markdown-selection';
+import {installGlobalNoAutocorrectGuard} from './domain/input-hygiene';
 const MarkdownWorkspace=lazy(()=>import('./components/MarkdownWorkspace'));
 const PdfWorkspace=lazy(()=>import('./components/PdfWorkspace'));
 const MarkdownPresentation=lazy(()=>import('./components/MarkdownPresentation'));
@@ -60,6 +61,7 @@ export default function App() {
   const pdfNode=activePdf?.documentId===doc?.id?doc?.nodes[activePdf!.nodeId]:undefined;
   const pdfActive=pdfNode?.kind==='pdf'&&!!pdfNode.assetId;
   const subpageActive=markdownActive||pdfActive;
+  useEffect(()=>installGlobalNoAutocorrectGuard(),[]);
   const returnToMap=()=>{try{commitDrafts();const focusId=markdownNode?.id??pdfNode?.id??getState().selectedId;setActiveMarkdown(null);setActivePdf(null);patchState({selectedId:focusId,editingId:null});}catch(error){showError(error);}};
   const switchMarkdownTab=async(tab:MarkdownTab)=>{try{await flushSave();await openDocument(tab.documentId);if(getState().doc?.nodes[tab.nodeId]?.kind==='card'){setActivePdf(null);setActiveMarkdown(tab);}}catch(error){showError(error);}};
   const switchPdfTab=async(tab:PdfTab)=>{try{commitDrafts();await flushSave();await openDocument(tab.documentId);const target=getState().doc?.nodes[tab.nodeId];if(target?.kind==='pdf'&&target.assetId){setActiveMarkdown(null);setActivePdf(tab);}}catch(error){showError(error);}};
@@ -320,11 +322,11 @@ export default function App() {
       {starting&&<div className="startup"><GitBranch size={42}/><span>正在展开你的思路…</span></div>}
       {files&&<aside className="files-panel"><div className="panel-heading"><h2>我的项目</h2><Button title="关闭文档列表" onClick={()=>setFiles(false)}><X size={18}/></Button></div>
         <div className="file-actions"><button onClick={()=>{void createDocument().catch(showError);setFiles(false);}}><FilePlus2 size={17}/>新建导图</button><button onClick={()=>{void createNetworkDocument().catch(showError);setFiles(false);}}><Share2 size={17}/>新建知识网络</button><button onClick={()=>{setFiles(false);void importProject();}}><FolderOpen size={17}/>打开项目</button></div>
-        <label className="search-field"><Search size={16}/><input placeholder="搜索导图或知识网络" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+        <label className="search-field"><Search size={16}/><input spellCheck={false} autoCorrect="off" autoCapitalize="off" placeholder="搜索导图或知识网络" value={search} onChange={e=>setSearch(e.target.value)}/></label>
         <div className="document-list">{library?.documents.filter(d=>d.title.includes(search)).map(d=><button className={d.id===doc?.id?'selected':''} key={d.id} onClick={()=>{void openDocument(d.id).then(()=>setFiles(false)).catch(showError);}}><div className="file-icon">{d.docKind==='network'?<Share2 size={20}/>:<GitBranch size={20}/>}</div><div><strong>{d.title}</strong><small>{d.docKind==='network'?'知识网络':'思维导图'} · {d.nodeCount} 个节点 · {new Date(d.updatedAt).toLocaleDateString()}</small></div><ChevronRight size={15}/></button>)}</div>
       </aside>}
       {inspector&&selected&&!isNetwork&&<aside className="inspector"><div className="panel-heading"><h2>节点属性</h2><Button title="关闭节点属性" onClick={()=>setInspector(false)}><X size={18}/></Button></div>
-        <label>节点名称<input value={selected.title} onChange={e=>editDocument(d=>{d.nodes[selected.id].title=e.target.value;if(selected.id===d.rootId)d.title=e.target.value||'未命名思维导图';},{group:'title:'+selected.id})}/></label>
+        <label>节点名称<input spellCheck={false} autoCorrect="off" autoCapitalize="off" value={selected.title} onChange={e=>editDocument(d=>{d.nodes[selected.id].title=e.target.value;if(selected.id===d.rootId)d.title=e.target.value||'未命名思维导图';},{group:'title:'+selected.id})}/></label>
         <label>节点类型<select value={selected.kind} onChange={e=>requestKindChange(e.target.value as NodeKind)}><option value="text">文字</option><option value="card">内容卡片（Markdown）</option><option value="image">图片</option><option value="pdf">PDF 文档</option><option value="video">视频</option></select></label>
         <DefaultNodeKind value={library?.defaultNodeKind??null} saving={state.preferenceSaving} onChange={kind=>void setDefaultNodeKind(kind)}/>
         <ParentsEditor doc={doc!} node={selected}/>
@@ -333,7 +335,7 @@ export default function App() {
         {selected.kind!=='text'&&<label>节点宽度 {selected.preferredWidth??(selected.kind==='card'?432:280)} px<input type="range" min={selected.kind==='card'?240:160} max="640" value={selected.preferredWidth??(selected.kind==='card'?432:280)} onChange={e=>editDocument(d=>{d.nodes[selected.id].preferredWidth=Number(e.target.value);})}/></label>}
         {selected.parentId&&<label>移动到父节点<select value={selected.parentId} onChange={e=>moveToParent(e.target.value)}>{Object.values(doc!.nodes).filter(n=>n.id!==selected.id).map(n=><option value={n.id} key={n.id}>{n.title||'媒体节点'}</option>)}</select></label>}
         {selected.parentId&&<div className="file-actions"><button onClick={()=>editDocument(d=>{const list=d.nodes[selected.parentId!].childIds;const index=list.indexOf(selected.id);if(index>0)[list[index-1],list[index]]=[list[index],list[index-1]];})}>向前排序</button><button onClick={()=>editDocument(d=>{const list=d.nodes[selected.parentId!].childIds;const index=list.indexOf(selected.id);if(index<list.length-1)[list[index+1],list[index]]=[list[index],list[index+1]];})}>向后排序</button></div>}
-        {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<label>媒体说明<input value={selected.altText??''} onChange={e=>editDocument(d=>{d.nodes[selected.id].altText=e.target.value;},{group:'alt:'+selected.id})}/></label>}
+        {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<label>媒体说明<input spellCheck={false} autoCorrect="off" autoCapitalize="off" value={selected.altText??''} onChange={e=>editDocument(d=>{d.nodes[selected.id].altText=e.target.value;},{group:'alt:'+selected.id})}/></label>}
         {selected.kind==='pdf'&&selected.assetId&&<button className="secondary-button" onClick={()=>{try{openPdfNode(selected.id);}catch(error){showError(error);}}}>在标签页打开 PDF</button>}
         <button className="secondary-button" onClick={()=>startMapPresentation(selected.id)}>{selected.id===doc?.rootId?'一键演示整张导图':'从当前节点演示分支'}</button>
         {(selected.kind==='image'||selected.kind==='video'||selected.kind==='pdf')&&<button className="secondary-button" onClick={()=>void replaceMedia(selected.id)}>{selected.kind==='pdf'?'选择或替换 PDF':'选择或替换媒体'}</button>}

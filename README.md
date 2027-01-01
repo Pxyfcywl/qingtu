@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.43](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.43) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.44](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.44) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.43 · 飞书/语雀级智能代码块升级（外部网页粘贴防语言头错位 · JSON/Dict 一键「美化格式 / 压缩单行」 · 默认自动换行切换 · 代码块内两段式 `⌘A` 全选与复制粘贴纯文本）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.44 · 全局关闭 macOS 系统英文拼写自动更正（杜绝 `dspark` → `Spark` 等技术词汇被系统弹窗强改 · 仅公式编辑弹窗保留中文输入法 LaTeX 语法纠错）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.44：全局关闭 macOS 系统英文拼写自动更正（杜绝代码术语被乱改 · 仅公式区保留 LaTeX 语法纠错）
+
+针对在正文与标题中书写代码变量、模型与实验术语（如 `dspark`、`Ckpt_trainer`、`vllm`、`adamw`）时，macOS 系统 `WKWebView` 默认弹出原生英文拼写替换气泡（如 `Spark | ×`）并在按空格/回车时强行篡改原词的问题，本版完成三层彻底关闭：
+
+- **macOS 原生 `WKWebView` 应用域 + 全编辑区显式关闭系统拼写更正**：在轻图自身应用域（绝不改动系统全局或其它软件设置）关闭 WebKit 连续拼写检查、自动拼写更正与智能引号/破折号替换，并在全部正文编辑器、代码块、标题一、节点标题、评论与搜索框统一启用 `spellcheck="false" autocorrect="off" autocapitalize="off"` 及 `insertReplacementText` 拦截。
+- **公式纠错严格隔离于公式弹窗**：普通正文与代码输入零自动篡改，仅点击数学公式弹出的双栏公式编辑框保留 `、frac｛a｝｛b｝` → `\frac{a}{b}` 中文输入法语法纠错。[v0.1.44 安装与修复说明](docs/release/0.1.44-install.md)。
 
 ## v0.1.43：飞书 / 语雀级智能代码块升级（粘贴防错位 · 一键美化格式 · 自动换行 · 两段式全选与纯文本复制）
 

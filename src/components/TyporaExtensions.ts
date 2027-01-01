@@ -251,6 +251,10 @@ export const CalloutNode = Node.create({
       const titleInput = document.createElement('input');
       titleInput.type = 'text';
       titleInput.className = 'callout-title-input';
+      titleInput.spellcheck = false;
+      titleInput.setAttribute('spellcheck', 'false');
+      titleInput.setAttribute('autocorrect', 'off');
+      titleInput.setAttribute('autocapitalize', 'off');
       titleInput.setAttribute('aria-label', '提示块标题');
 
       let composing = false;

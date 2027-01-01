@@ -357,6 +357,8 @@ export default function MathPopover() {
             ref={textareaRef}
             aria-label="LaTeX 公式"
             spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
             placeholder={session.inline ? '例如 \\frac{a}{b}（支持 、frac 自动纠错）' : '例如 \\frac{x}{y} + z'}
             value={draft}
             onChange={e =>

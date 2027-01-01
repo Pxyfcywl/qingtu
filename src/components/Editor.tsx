@@ -224,7 +224,7 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
     return true;
   };
   const editor=useEditor({extensions:bodyExtensions(),
-    content:body,autofocus:false,editorProps:{attributes:{class:'rich-doc editor-content nodrag nopan nowheel'},
+    content:body,autofocus:false,editorProps:{attributes:{class:'rich-doc editor-content nodrag nopan nowheel',spellcheck:'false',autocorrect:'off',autocapitalize:'off'},
       handleScrollToSelection(view){if(fullPage||inlineTools)return false;const rect=revealEditorCaret(view);window.dispatchEvent(new CustomEvent('qingtu-reveal-caret',{detail:{docId:originDoc.current,rect}}));return true;},
       handleKeyDown(_view,event){
         if(event.key==='Escape'&&!event.isComposing){finishEditing();return true;}
@@ -274,7 +274,8 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
       },
       handleDOMEvents:{
         beforeinput(_view,event){
-          const inputType=(event as InputEvent).inputType;
+          const inputEvent=event as InputEvent;
+          const inputType=inputEvent.inputType;
           if(inputType==='historyUndo'||inputType==='historyRedo'){
             // Always prevent WebKit/WKWebView native C++ contenteditable DOM undo/redo,
             // which otherwise mutates ProseMirror's live DOM directly and freezes long documents.
@@ -283,6 +284,11 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
               if(inputType==='historyRedo')redoCommand();
               else undoCommand();
             }
+            return true;
+          }
+          if(inputType==='insertReplacementText'&&!inputEvent.isComposing&&!composing.current&&!editorRef.current?.view.composing){
+            // Prevent macOS NSSpellChecker / WKWebView autocorrect replacements (e.g. dspark -> Spark).
+            event.preventDefault();
             return true;
           }
           return false;

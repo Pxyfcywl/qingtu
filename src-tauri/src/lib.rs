@@ -505,7 +505,50 @@ fn build_macos_menu<R:tauri::Runtime>(app_handle:&tauri::AppHandle<R>)->tauri::R
     )
 }
 
+#[cfg(target_os="macos")]
+pub(crate) fn disable_macos_webview_autocorrect() {
+    use core::ffi::{c_char,c_void};
+    #[link(name="CoreFoundation",kind="framework")]
+    extern "C" {
+        static kCFBooleanFalse:*const c_void;
+        static kCFPreferencesCurrentApplication:*const c_void;
+        fn CFStringCreateWithCString(alloc:*const c_void,c_str:*const c_char,encoding:u32)->*const c_void;
+        fn CFPreferencesSetAppValue(key:*const c_void,value:*const c_void,application_id:*const c_void);
+        fn CFPreferencesAppSynchronize(application_id:*const c_void)->u8;
+        fn CFRelease(cf:*const c_void);
+    }
+    const K_CF_STRING_ENCODING_UTF8:u32=0x0800_0100;
+    // Scoped strictly to Qingtu's own NSUserDefaults application domain (`kCFPreferencesCurrentApplication`),
+    // disabling WKWebView / NSSpellChecker English autocorrect bubbles ("dspark" -> "Spark"),
+    // smart quote/dash mutations, and auto-capitalization before WKWebView TextCheckerMac initializes.
+    const KEYS:&[&[u8]]=&[
+        b"WebContinuousSpellCheckingEnabled\0",
+        b"WebAutomaticSpellingCorrectionEnabled\0",
+        b"WebGrammarCheckingEnabled\0",
+        b"WebAutomaticQuoteSubstitutionEnabled\0",
+        b"WebAutomaticDashSubstitutionEnabled\0",
+        b"WebAutomaticTextReplacementEnabled\0",
+        b"NSAutomaticSpellingCorrectionEnabled\0",
+        b"NSAutomaticCapitalizationEnabled\0",
+        b"NSAutomaticQuoteSubstitutionEnabled\0",
+        b"NSAutomaticDashSubstitutionEnabled\0",
+        b"NSAutomaticPeriodSubstitutionEnabled\0",
+    ];
+    unsafe {
+        for &raw in KEYS {
+            let cf_key=CFStringCreateWithCString(core::ptr::null(),raw.as_ptr() as *const c_char,K_CF_STRING_ENCODING_UTF8);
+            if !cf_key.is_null() {
+                CFPreferencesSetAppValue(cf_key,kCFBooleanFalse,kCFPreferencesCurrentApplication);
+                CFRelease(cf_key);
+            }
+        }
+        let _=CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
+    }
+}
+
 pub fn run() {
+    #[cfg(target_os="macos")]
+    disable_macos_webview_autocorrect();
     let builder=tauri::Builder::default();
     #[cfg(target_os="macos")]
     let builder=builder

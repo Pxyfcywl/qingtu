@@ -738,6 +738,9 @@ export default function PdfWorkspace({
               <input
                 ref={searchInputRef}
                 aria-label="搜索 PDF 关键词"
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
                 placeholder="搜索论文关键词…"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}

@@ -225,3 +225,48 @@ test('飞书/语雀式代码块：外部语言头粘贴不分离、一键美化/
  await expect(editor.locator('pre')).toHaveCount(1);
  await expect(editor.locator('p').last()).toContainText(`粘贴为文字：${sampleJson}`);
 });
+
+test('全应用编辑区与标题栏关闭系统英文自动拼写更正（dspark 不变 Spark），仅公式弹窗保留中文输入法语法纠错',async({page})=>{
+ await open(page);
+ const titleInput=page.getByRole('textbox',{name:'标题一'});
+ const editor=page.locator('.markdown-workspace [contenteditable=true]');
+
+ await expect(titleInput).toHaveAttribute('spellcheck','false');
+ await expect(titleInput).toHaveAttribute('autocorrect','off');
+ await expect(titleInput).toHaveAttribute('autocapitalize','off');
+ await expect(editor).toHaveAttribute('spellcheck','false');
+ await expect(editor).toHaveAttribute('autocorrect','off');
+ await expect(editor).toHaveAttribute('autocapitalize','off');
+
+ // 正文中输入 Ckpt_trainer 与 dspark，模拟系统拼写器触发 insertReplacementText ("Spark") 应被拦截
+ await editor.evaluate(el=>(el as any).editor.commands.setContent({
+  type:'doc',
+  content:[
+   {type:'paragraph',content:[{type:'text',text:'Ckpt_trainer'}]},
+   {type:'paragraph',content:[{type:'text',text:'dspark'}]},
+   {type:'paragraph',content:[{type:'mathInline',attrs:{latex:'x'}}]},
+  ],
+ }));
+ const blocked=await editor.evaluate(el=>{
+  const ev=new InputEvent('beforeinput',{
+   bubbles:true,
+   cancelable:true,
+   inputType:'insertReplacementText',
+   data:'Spark',
+  });
+  el.dispatchEvent(ev);
+  return ev.defaultPrevented;
+ });
+ expect(blocked).toBe(true);
+ await expect(editor.locator('p').nth(1)).toHaveText('dspark');
+
+ // 公式弹窗自身同样关闭系统英文拼写检查，但完整保留中文输入法 LaTeX 语法纠错（、frac -> \frac）
+ await editor.locator('.math-inline').click();
+ const mathInput=page.getByRole('textbox',{name:'LaTeX 公式'});
+ await expect(mathInput).toBeVisible();
+ await expect(mathInput).toHaveAttribute('spellcheck','false');
+ await expect(mathInput).toHaveAttribute('autocorrect','off');
+ await expect(mathInput).toHaveAttribute('autocapitalize','off');
+ await mathInput.fill('、frac｛a｝｛b｝');
+ await expect(mathInput).toHaveValue('\\frac{a}{b}');
+});

@@ -259,6 +259,10 @@ export const DiagramCodeBlock = CodeBlock.extend({
       header.append(langSelect, headerActions);
 
       const pre = document.createElement('pre');
+      pre.spellcheck = false;
+      pre.setAttribute('spellcheck', 'false');
+      pre.setAttribute('autocorrect', 'off');
+      pre.setAttribute('autocapitalize', 'off');
       const code = document.createElement('code');
       pre.append(code);
       syncWrapUi();

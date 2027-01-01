@@ -688,3 +688,48 @@ fn knowledge_network_cycles_dual_cards_and_1000_word_brief_limit_roundtrip() {
     assert!(imported["nodes"]["q-1"].get("briefBody").is_none());
     assert_eq!(imported["nodes"]["q-1"]["mastery"], "mastered");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_webview_autocorrect_preferences_are_disabled_for_app_domain() {
+    use core::ffi::{c_char, c_void};
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFPreferencesCurrentApplication: *const c_void;
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFPreferencesGetAppBooleanValue(
+            key: *const c_void,
+            application_id: *const c_void,
+            key_exists_and_has_valid_format: *mut u8,
+        ) -> u8;
+        fn CFRelease(cf: *const c_void);
+    }
+    crate::disable_macos_webview_autocorrect();
+    unsafe {
+        for &raw in &[
+            b"WebContinuousSpellCheckingEnabled\0".as_slice(),
+            b"WebAutomaticSpellingCorrectionEnabled\0".as_slice(),
+            b"NSAutomaticSpellingCorrectionEnabled\0".as_slice(),
+        ] {
+            let cf_key = CFStringCreateWithCString(
+                core::ptr::null(),
+                raw.as_ptr() as *const c_char,
+                0x0800_0100,
+            );
+            assert!(!cf_key.is_null());
+            let mut exists: u8 = 0;
+            let val = CFPreferencesGetAppBooleanValue(
+                cf_key,
+                kCFPreferencesCurrentApplication,
+                &mut exists,
+            );
+            CFRelease(cf_key);
+            assert_eq!(exists, 1);
+            assert_eq!(val, 0);
+        }
+    }
+}

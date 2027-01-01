@@ -1495,6 +1495,9 @@ export default function CommentOverlay() {
                 ref={textareaRef}
                 aria-label="评论内容"
                 rows={2}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
                 placeholder="写下你的评论…（Enter 保存，Shift+Enter 换行）"
                 value={draft}
                 onChange={e => setDraft(e.target.value)}

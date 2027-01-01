@@ -966,6 +966,9 @@ export default function KnowledgeNetwork({
                 <Search size={15} color="#7c8f9f" />
                 <input
                   autoFocus
+                  spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
                   placeholder={`在全部 ${allNodes.length} 个节点中搜索…`}
                   value={finderQuery}
                   onChange={e => setFinderQuery(e.target.value)}
@@ -1131,6 +1134,9 @@ export default function KnowledgeNetwork({
             <textarea
               ref={titleInputRef}
               rows={1}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               aria-label={inspectedNode.id === doc.rootId ? '核心事项标题' : '问题标题'}
               className="network-title-input"
               placeholder={

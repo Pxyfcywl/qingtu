@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.44 · 全局关闭 macOS 系统英文拼写自动更正（杜绝技术术语被乱改 · 仅公式区保留 LaTeX 语法纠错）
+
+2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **三层关闭 macOS `WKWebView` 与全编辑框原生英文拼写自动更正**：`src-tauri/src/lib.rs` 新增 `disable_macos_webview_autocorrect`（仅在轻图自身 `kCFPreferencesCurrentApplication` 应用域关闭 `WebContinuousSpellCheckingEnabled`、`WebAutomaticSpellingCorrectionEnabled`、`NSAutomaticSpellingCorrectionEnabled` 及智能引号/破折号自动替换）；前端新增 `src/domain/input-hygiene.ts` 并在 `index.html`、`Editor.tsx`、`DiagramCodeBlock.ts`、`MarkdownWorkspace.tsx`、`MathPopover.tsx`、`KnowledgeNetwork.tsx`、`MindNode.tsx`、`CommentPopover.tsx`、`TyporaExtensions.ts` 等全部输入面显式设置 `spellcheck="false" autocorrect="off" autocapitalize="off"` 并拦截非组合态 `beforeinput` `insertReplacementText`，彻底杜绝 `dspark` 被系统自动弹窗改为 `Spark`。
+- **公式中文输入法纠错严格隔离**：普通正文、代码与标题零拼写篡改，仅 `MathPopover.tsx` 公式编辑弹窗内保留 `autoCorrectLatexInput`（`、frac｛a｝｛b｝` → `\frac{a}{b}`）语法纠错。
+
+150 项前端单元测试（31 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.43 · 飞书/语雀级智能代码块（外部粘贴防错位 · 一键美化格式/压缩单行 · 默认自动换行 · 两段式全选与纯文本复制）
 
 2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
