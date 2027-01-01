@@ -266,6 +266,29 @@ fn read_clipboard_text()->Result<String> {
 }
 
 #[tauri::command]
+fn read_clipboard_html()->Result<String> {
+    #[cfg(target_os="macos")]
+    {
+        use std::process::Command;
+        let output=Command::new("/usr/bin/osascript")
+            .arg("-l")
+            .arg("JavaScript")
+            .arg("-e")
+            .arg("ObjC.import('AppKit'); const pb = $.NSPasteboard.generalPasteboard; const s = pb.stringForType('public.html'); s.isNil() ? '' : ObjC.unwrap(s)")
+            .output()
+            .map_err(err)?;
+        if !output.status.success() { return Ok(String::new()); }
+        let mut html=String::from_utf8_lossy(&output.stdout).into_owned();
+        if html.ends_with('\n') { html.pop(); }
+        Ok(html)
+    }
+    #[cfg(not(target_os="macos"))]
+    {
+        Ok(String::new())
+    }
+}
+
+#[tauri::command]
 fn stage_widget_html(app:tauri::AppHandle,id:String,html:String)->Result<()> {
     if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_') {
         return Err("交互组件 ID 无效".into());
@@ -597,7 +620,7 @@ pub fn run() {
             permit_assets(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,get_window_fullscreen,set_window_fullscreen,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text,copy_image_to_clipboard,paste_system_clipboard_image])
+        .invoke_handler(tauri::generate_handler![bootstrap,set_library_workspace,set_default_node_kind,storage_exists,initialize_storage,migrate_storage,load_document,save_document,delete_document,unused_assets_summary,purge_unused_assets,import_asset,import_clipboard_image,import_clipboard_video,import_clipboard_pdf,set_asset_metadata,seed_assets,export_project,export_snapshot,import_project,get_asset_path,save_png,pending_project,ready,get_window_fullscreen,set_window_fullscreen,stage_widget_html,release_widget_html,write_clipboard_text,read_clipboard_text,read_clipboard_html,copy_image_to_clipboard,paste_system_clipboard_image])
         .build(tauri::generate_context!())
         .expect("无法启动轻图")
         .run(|app,event| {

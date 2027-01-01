@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.44](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.44) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.45](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.45) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.44 · 全局关闭 macOS 系统英文拼写自动更正（杜绝 `dspark` → `Spark` 等技术词汇被系统弹窗强改 · 仅公式编辑弹窗保留中文输入法 LaTeX 语法纠错）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.45 · Gemini/ChatGPT/DeepSeek 网页手动拖选公式逆向还原（支持无 `<annotation>` 视觉层与右键富文本粘贴）及知识网络中心卡片极简优化（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.45：Gemini / ChatGPT / DeepSeek 网页手动拖选公式逆向还原与知识网络卡片精简
+
+针对在 Gemini、ChatGPT、DeepSeek 网页端直接用鼠标拖选复制公式（剪贴板缺失 `<annotation>` 隐藏源码，仅剩 `.katex-html` 视觉排版层）粘贴失败的问题，以及知识网络中心卡片文字精简需求，本版完成两项核心升级：
+
+- **网页手动拖选公式 KaTeX 视觉层 & MathML 逆向还原 + 右键富文本粘贴**：内置 `.katex-html` 视觉 DOM（上下标基线偏移、分式、根号、求和上下限、帽子/大括号、矩阵/分段函数及定界符）与纯 `<math>` MathML 逆向重建标准 LaTeX 引擎，并打通 macOS 右键「粘贴」对系统剪贴板 `public.html` 的读取——无论是按 `⌘V` 还是右键「粘贴」，手动框选单条公式或图文混排段落均可直接还原为可编辑 LaTeX 公式节点。
+- **知识网络中心卡片极简净化**：移除中心聚焦卡片底部多余的 `直连 X 项 · 迷雾隐藏 Y` 文字，并将左上角 `✓ 当前聚焦` 精简为纯 **`✓`** 图标（保留被单击节点的 `📌 点亮` 标签）。[v0.1.45 安装与更新说明](docs/release/0.1.45-install.md)。
 
 ## v0.1.44：全局关闭 macOS 系统英文拼写自动更正（杜绝代码术语被乱改 · 仅公式区保留 LaTeX 语法纠错）
 

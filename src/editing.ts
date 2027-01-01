@@ -3,12 +3,13 @@ import type { RichNode } from './domain/types';
 type Draft={commit:()=>void;composing:()=>boolean};
 const drafts=new Map<string,Draft>();
 const bodyPoints=new Map<string,{x:number;y:number}>();
-const pendingPastes=new Map<string,string>();
+export type PendingBodyPaste=string|{text:string;html?:string};
+const pendingPastes=new Map<string,PendingBodyPaste>();
 const pendingNodes=new Map<string,RichNode>();
 export function recordBodyEditPoint(id:string,point:{x:number;y:number}){bodyPoints.set(id,point);}
 export function takeBodyEditPoint(id:string){const point=bodyPoints.get(id);bodyPoints.delete(id);return point;}
-export function queuePendingBodyPaste(id:string,text:string){pendingPastes.set(id,text);}
-export function takePendingBodyPaste(id:string){const text=pendingPastes.get(id);pendingPastes.delete(id);return text;}
+export function queuePendingBodyPaste(id:string,payload:PendingBodyPaste){pendingPastes.set(id,payload);}
+export function takePendingBodyPaste(id:string){const payload=pendingPastes.get(id);pendingPastes.delete(id);return payload;}
 export function queuePendingBodyNode(id:string,node:RichNode){pendingNodes.set(id,node);}
 export function takePendingBodyNode(id:string){const node=pendingNodes.get(id);pendingNodes.delete(id);return node;}
 export function openMarkdownCard(id:string){commitDrafts();window.dispatchEvent(new CustomEvent('qingtu-open-markdown',{detail:id}));}

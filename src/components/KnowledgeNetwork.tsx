@@ -775,9 +775,6 @@ export default function KnowledgeNetwork({
       return aRed + aCenter - (bRed + bCenter);
     });
 
-  const directCenterDegree = spotlight.directNeighborIds.size;
-  const hiddenTotalCount = Math.max(0, allNodes.length - spotlight.visibleCount);
-
   return (
     <div className="network-workspace" aria-label="探照灯蜂窝知识网络工作区">
       <section ref={stageRef} className="network-graph-pane" aria-label="视野探照灯知识网络图谱">
@@ -1394,8 +1391,12 @@ export default function KnowledgeNetwork({
                   <div className="network-node-meta">
                     <span className={`network-role-tag ${isRoot || state.isCenter ? 'is-anchor' : ''}`}>
                       {state.isCenter ? (
-                        <span className="network-center-focus-pill">
-                          ✓ {linkMode ? '连线起点' : isRoot ? '核心聚焦' : '当前聚焦'}
+                        <span
+                          className="network-center-focus-pill"
+                          aria-label={linkMode ? '连线起点' : '当前聚焦'}
+                          title={linkMode ? '当前连线起点' : isRoot ? '核心事项（当前聚焦）' : '当前聚焦'}
+                        >
+                          <Check size={12} strokeWidth={3} />
                         </span>
                       ) : isRoot ? (
                         <>
@@ -1437,10 +1438,6 @@ export default function KnowledgeNetwork({
 
                   {state.isCenter && !linkMode && (
                     <div className="network-node-actions">
-                      <span style={{ fontSize: 11, color: '#7d90a0' }}>
-                        直连 {directCenterDegree} 项
-                        {hiddenTotalCount > 0 ? ` · 迷雾隐藏 ${hiddenTotalCount}` : ''}
-                      </span>
                       <button
                         type="button"
                         className="network-mini-action"

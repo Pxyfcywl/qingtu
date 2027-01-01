@@ -21,14 +21,14 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.44）
+## 二、核心架构与功能模块索引（截至 v0.1.45）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
 - **单双击分离交互**（`src/components/Media.tsx`、`src/components/Editor.tsx`、`src/components/VideoExtension.ts`）：画布节点与正文内嵌的图片、视频、PDF 统一为**单击选中**（支持移动、连线、`⌘C` 复制原图或 `Delete` 删除）、**双击展开**（放大原图灯箱 / 打开 PDF 阅读页 / 播放视频）。
 - **人眼可视位置自动布局**（`src/domain/layout.ts`、`src/components/Canvas.tsx`）：自由拖动后点击「布局」，按节点当前真实屏幕上下/左右位置重排同级分支与跨根节点左右侧归属；画布采用多层 `box-shadow` 与独立 GPU 合成层避免 macOS `WKWebView` 拖动拖尾。
 - **二次确认与引用计数清理**（`src/actions.ts`、`src-tauri/src/documents.rs`）：删除节点前统计子树与卡片内嵌媒体空间，确认后按全库引用计数自动清理无引用的 `assets/` 与 `thumbs/` 磁盘文件（共享媒体安全保留）。
-- **「蜂窝探照灯迷雾」知识网络工作区**（`v0.1.37 ~ v0.1.42`，`src/domain/network.ts`、`src/components/KnowledgeNetwork.tsx`、`src/styles-network.css`、`docs/knowledge-network.md`）：首页「创建新的思维导图」右侧并列「创建新的知识网络」入口（`docKind: 'network'`）；以「我做的核心事项」为起点在**交错蜂窝固定世界坐标**上向外自由延展问题节点并支持允许成环的球网状关联边（`networkEdges`）、绿/橙/红/紫四色视觉分类与 `✕ / ○ / ✓` 每日自测掌握符号；画布采用**视野探照灯跳数迷雾**（中心 `✓` 与 `1/2` 层 `100%` 清晰不变浅、`3` 层虚线半透明 `42%`、`4` 层微弱 `16%`、`5+` 层隐藏 `0%`，仅将连接上一中心节点的连线本身改为红线而不加遮挡气泡或改变节点四色边框），支持**鼠标拖动视野自动聚焦屏幕中心节点**、**单击节点仅点亮不变浅（`pinned`）**、**双击节点平滑移至视野正中心**，以及点击**「连线」进入全图 100% 可见自由拖动连断模式**；配左上角可折叠/可最小化目录树、右上角全网检索、左下角真实空间雷达与右侧极简「展开全文」悬浮卡片（旧版双版本正文自动无损合并，旧版零点坐标自动展开至蜂窝网格）。
+- **「蜂窝探照灯迷雾」知识网络工作区**（`v0.1.37 ~ v0.1.45`，`src/domain/network.ts`、`src/components/KnowledgeNetwork.tsx`、`src/styles-network.css`、`docs/knowledge-network.md`）：首页「创建新的思维导图」右侧并列「创建新的知识网络」入口（`docKind: 'network'`）；以「我做的核心事项」为起点在**交错蜂窝固定世界坐标**上向外自由延展问题节点并支持允许成环的球网状关联边（`networkEdges`）、绿/橙/红/紫四色视觉分类与 `✕ / ○ / ✓` 每日自测掌握符号；画布采用**视野探照灯跳数迷雾**（中心纯 `✓` 圆形图标无冗余统计文字、与 `1/2` 层 `100%` 清晰不变浅、`3` 层虚线半透明 `42%`、`4` 层微弱 `16%`、`5+` 层隐藏 `0%`，仅将连接上一中心节点的连线本身改为红线而不加遮挡气泡或改变节点四色边框），支持**鼠标拖动视野自动聚焦屏幕中心节点**、**单击节点仅点亮不变浅（`📌 点亮`）**、**双击节点平滑移至视野正中心**，以及点击**「连线」进入全图 100% 可见自由拖动连断模式**；配左上角可折叠/可最小化目录树、右上角全网检索、左下角真实空间雷达与右侧极简「展开全文」悬浮卡片（旧版双版本正文自动无损合并，旧版零点坐标自动展开至蜂窝网格）。
 
 ### 2. Typora 级 Markdown 编辑、扩展语法与源码双向同步
 - **编辑器内核与无干扰输入**（`src/components/Editor.tsx`、`src/components/TyporaExtensions.ts`、`src/domain/input-hygiene.ts`、`src-tauri/src/lib.rs`）：基于 Tiptap 3 / ProseMirror，行内代码 `RichCodeMark` 解除与加粗/斜体/链接/高亮/评论的互斥（完整兼容 Gemini 网页复合格式粘贴）；全应用输入面与 macOS `WKWebView` 应用域（`disable_macos_webview_autocorrect`）三层关闭系统英文自动拼写更正与智能标点替换（拦截非 IME `insertReplacementText`，杜绝 `dspark` → `Spark` 乱改技术术语，仅公式弹窗保留 LaTeX 中文输入法语法纠错）。
@@ -36,7 +36,7 @@
   - `- [ ]` / `[] ` 待办任务列表（画布浏览态与分屏预览均可直接单击打钩保存）与 `1. / 1.1 / 1.1.1` **紧凑自适应多级有序列表**（`v0.1.40`，`src/domain/list-numbers.ts` `orderedListMeta` / `--li-pad`，首层贴边对齐正文、子级每层仅紧凑递进 `1.05em` 并按同级最大位数自动对齐文字）；
   - `[原文]{>>yellow: 评论<<}` **7 色彩虹原位文字评论**（`src/domain/comment.ts`、`src/components/CommentExtension.ts`、`src/components/CommentPopover.tsx`）：统一通过右键菜单「复制 / 粘贴 / 评论」触发，左键单击虚线文字在正上方弹出原位冒泡框查看、改色、编辑或删除；
   - `:::table flat` **左上角尖角扁平化微缩表格**（`src/components/flat-table.ts`、`src/components/RichContent.tsx`）：每栏强制单行展开（保留本人手动多行），超宽表格按论文 `\resizebox` 方式自动等比微缩至一屏看全（保底 `62%`）；
-  - `$...$` / `$$...$$` **双栏防抖数学公式悬浮框**（`src/domain/latex-preview.ts`、`src/components/MathPopover.tsx`、`src/components/math-node-view.ts`）：点击公式弹出左右双栏气泡（不撑大原表格单元格），右侧实时预览在语法未闭合时锁定上一帧正确画面，内置 `、frac｛a｝｛b｝` → `\frac{a}{b}` 等中文输入法 1:1 光标安全纠错（保留 `\text{...}` 内正常顿号）；
+  - `$...$` / `$$...$$` **双栏防抖数学公式悬浮框与网页拖选公式逆向还原**（`src/domain/latex-preview.ts`、`src/domain/katex-html-to-latex.ts`、`src/components/MathExtension.ts`、`src/components/MathPopover.tsx`、`src/components/math-node-view.ts`）：支持直接从 Gemini / ChatGPT / DeepSeek 网页端手动拖选无 `<annotation>` 的 `.katex-html` 视觉 DOM 或纯 `<math>` MathML（通过 `⌘V` 或 `read_clipboard_html` 右键粘贴）逆向重建标准 LaTeX 公式；点击公式弹出左右双栏气泡（不撑大原表格单元格），右侧实时预览在语法未闭合时锁定上一帧正确画面，内置 `、frac｛a｝｛b｝` → `\frac{a}{b}` 等中文输入法 1:1 光标安全纠错（保留 `\text{...}` 内正常顿号）；
   - **飞书 / 语雀级智能代码块**（`v0.1.43`，`src/domain/code-format.ts`、`src/components/DiagramCodeBlock.ts`、`src/components/CodeBlock.tsx`、`src/components/FormattedPaste.ts`、`src/domain/markdown-paste.ts`）：常驻顶栏集成语言选择（首屏常用语言 + 按需懒加载）、JSON / JSONL / Python `dict` **「美化格式 / 压缩单行」** 一键切换、默认开启的 **「自动换行 / 横向滚动」** 切换、**两段式 `⌘A` 块内全选**（第 1 次选代码块、第 2 次选全文）与 **块内纯文本复制**（块内复制粘贴到正文段落/列表作为普通文字，外部网页代码块粘贴自动归并分离语言头与代码正文，二者零冲突）；
   - ```` ```html-widget ````（及 `widget` / `interactive` / `gemini`）**沙盒交互式 HTML 组件**（`src/domain/html-widget.ts`、`src/components/widget-runtime.ts`、`src/components/HtmlWidgetBlock.tsx`）：通过独立无权限 `qwidget://` 自定义协议（`connect-src 'none'`）隔离运行，支持直接粘贴完整 HTML 自动封装、高度自适应与全屏交互；
   - ```` ```mermaid ```` 本地 Pele 1.6.0 实时矢量图表（`src/components/DiagramBlock.tsx`）与 `:::columns 3:2` 双栏布局。

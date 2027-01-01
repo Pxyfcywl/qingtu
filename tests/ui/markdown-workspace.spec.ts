@@ -1,4 +1,5 @@
 import {test,expect,type Page} from './legacy-fixture';
+import katex from 'katex';
 const card=(page:Page)=>page.locator('.node-card').filter({has:page.getByText('勾股定理',{exact:true})});
 async function open(page:Page){await page.goto('/');await card(page).getByRole('button',{name:'全页编辑卡片',exact:true}).click();await expect(page.getByRole('region',{name:'Markdown 全页编辑'})).toBeVisible();await expect(page.locator('.markdown-workspace [contenteditable=true]')).toBeVisible();}
 const content='# 学习方法\n\n开头的说明。\n\n:::columns 3:2\n:::column\n## 核心原则\n\n- 主动回忆\n- 间隔练习\n:::column\n## 实践步骤\n\n1. 明确目标\n2. 完成练习\n:::\n\n## 每周复盘\n\n每周日整理本周收获。\n\n$$\na^2+b^2=c^2\n$$\n\n```mermaid\nflowchart LR\n A --> B\n```';
@@ -269,4 +270,86 @@ test('全应用编辑区与标题栏关闭系统英文自动拼写更正（dspar
  await expect(mathInput).toHaveAttribute('autocapitalize','off');
  await mathInput.fill('、frac｛a｝｛b｝');
  await expect(mathInput).toHaveValue('\\frac{a}{b}');
+});
+
+test('手动拖选复制 Gemini / ChatGPT / DeepSeek 网页无 annotation 的 KaTeX 视觉 DOM 与裸片段均可精准还原为可编辑 LaTeX 公式',async({page})=>{
+ await open(page);
+ const editor=page.locator('.markdown-workspace [contenteditable=true]');
+ await editor.evaluate(el=>(el as any).editor.commands.setContent({type:'doc',content:[{type:'paragraph'}]}));
+
+ // 1. 模拟 Gemini 整段拖选（无 <annotation>、仅 output:"html" 的 KaTeX 视觉层）：
+ //    包含块级公式 z_k = z_k^{\text{base}} + W_2\big(W_1[x_{k-1}]\big) + 行内代码 + 行内公式 h_k
+ const displayHtml=katex.renderToString('z_k = z_k^{\\text{base}} + W_2\\big(W_1[x_{k-1}]\\big)',{
+  output:'html',
+  displayMode:true,
+ });
+ const inlineHk=katex.renderToString('h_k',{output:'html',displayMode:false});
+ const geminiHtml=`<p>它做的核心计算只有一步加法：</p>${displayHtml}<p>多加了一个结合主干特征 ${inlineHk} 的门控与 <code>GatedMarkovHead</code>。</p>`;
+ await editor.evaluate((el,html)=>{
+  const data=new DataTransfer();
+  data.setData('text/plain','它做的核心计算只有一步加法：\nzk=zkbase+W2(W1[xk−1])\n多加了一个结合主干特征 hk 的门控与 GatedMarkovHead。');
+  data.setData('text/html',html);
+  el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+ },geminiHtml);
+
+ await expect(editor.locator('.math-block')).toHaveCount(1);
+ await expect(editor.locator('.math-inline')).toHaveCount(1);
+
+ const extracted=await editor.evaluate(el=>{
+  const doc=(el as any).editor.state.doc.toJSON();
+  const blockNode=doc.content.find((n:any)=>n.type==='mathBlock');
+  const allInlines:string[]=[];
+  const walk=(n:any)=>{
+   if(n.type==='mathInline')allInlines.push(n.attrs.latex);
+   (n.content??[]).forEach(walk);
+  };
+  walk(doc);
+  return {blockLatex:blockNode?.attrs?.latex,allInlines};
+ });
+ expect(extracted.blockLatex).toBe('z_k = z_k^{\\text{base}} + W_2\\big(W_1[x_{k-1}]\\big)');
+ expect(extracted.allInlines).toEqual(['h_k']);
+
+ // 2. 模拟在 ChatGPT / DeepSeek 网页端仅用鼠标从左到右手动框选单条复杂公式内部（选区落在 .katex-html 的裸 .base 子节点上，丢失外层 .katex 与 <annotation>）
+ const fullComplexHtml=katex.renderToString('\\sum_{i=1}^{N} \\frac{\\exp(\\ell_{k,v}^{\\text{base}})}{\\sqrt{d_k}}',{
+  output:'htmlAndMathml',
+  displayMode:true,
+ });
+ await editor.evaluate((el,fullHtml)=>{
+  const ed=(el as any).editor;
+  ed.commands.setContent({type:'doc',content:[{type:'paragraph'}]});
+  const host=document.createElement('div');
+  host.innerHTML=fullHtml;
+  const katexHtmlOnly=host.querySelector('.katex-html')!;
+  // 模拟浏览器选区仅克隆了 .katex-html 内部的裸 span.base 节点（完全不包含 .katex-mathml / annotation）
+  const bareBasesHtml=katexHtmlOnly.innerHTML;
+  const data=new DataTransfer();
+  data.setData('text/plain','∑i=1N exp(ℓk,vbase)/√dk');
+  data.setData('text/html',bareBasesHtml);
+  el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+ },fullComplexHtml);
+
+ const bareLatex=await editor.evaluate(el=>{
+  const doc=(el as any).editor.state.doc.toJSON();
+  let found='';
+  const walk=(n:any)=>{
+   if(n.type==='mathBlock'||n.type==='mathInline')found=n.attrs.latex;
+   (n.content??[]).forEach(walk);
+  };
+  walk(doc);
+  return found;
+ });
+ expect(bareLatex).toBe('\\sum_{i=1}^N \\frac{\\exp(\\ell_{k,v}^{\\text{base}})}{\\sqrt{d_k}}');
+
+ // 3. 模拟无 annotation 的纯 MathML (<math>) 公式粘贴（如 MathJax v3 / Safari），同样还原为标准 LaTeX
+ await editor.evaluate(el=>{
+  const ed=(el as any).editor;
+  ed.commands.setContent({type:'doc',content:[{type:'paragraph'}]});
+  const mathml='<math display="block"><mfrac><msub><mi>x</mi><mn>1</mn></msub><msqrt><mi>n</mi></msqrt></mfrac></math>';
+  const data=new DataTransfer();
+  data.setData('text/plain','x1/√n');
+  data.setData('text/html',mathml);
+  el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+ });
+ const mathmlLatex=await editor.evaluate(el=>(el as any).editor.state.doc.toJSON().content.find((n:any)=>n.type==='mathBlock')?.attrs?.latex);
+ expect(mathmlLatex).toBe('\\frac{x_1}{\\sqrt{n}}');
 });

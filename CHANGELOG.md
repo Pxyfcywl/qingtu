@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.45 · Gemini/ChatGPT/DeepSeek 网页手动拖选公式逆向还原与知识网络中心卡片极简优化
+
+2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **网页手动拖选公式 KaTeX 视觉层 & MathML 逆向还原引擎**：新增 `src/domain/katex-html-to-latex.ts` 并升级 `MathExtension.ts`（`normalizeMathHTML`）与 `FormattedPaste.ts`；当在 Gemini（`output: "html"` 无 `<annotation>`）或 ChatGPT / DeepSeek 网页端手动鼠标框选公式（浏览器选区落在 `.katex-html` 视觉层或裸 `span.base` 片段而丢失 `.katex-mathml` `<annotation>`）时，自动从 `.msupsub` 基线偏移、`.mfrac`、`.sqrt`、`.mop.op-limits`、`.accent / .overline / .munder / .mover`、`.mtable` 矩阵/分段函数与纯 `<math>` MathML 逆向重建标准可编辑 LaTeX 公式；同时在 `src-tauri/src/lib.rs`、`bridge.ts`、`CommentPopover.tsx` 与 `editing.ts` 中新增 `read_clipboard_html`（macOS `NSPasteboard` `public.html`），使右键菜单「粘贴」与 `⌘V` 具备一致的富文本公式/代码解析能力。
+- **知识网络中心聚焦卡片精简**：精简 `KnowledgeNetwork.tsx` 与 `styles-network.css` 中中心聚焦节点（`hop-0`）的卡片信息——移除底部 `直连 X 项 · 迷雾隐藏 Y` 统计文字，将左上角 `✓ 当前聚焦 / 核心聚焦` 胶囊精简为纯 `✓` 圆形图标，并保留被单击节点的 `📌 点亮` 徽标。
+
+151 项前端单元测试（32 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.44 · 全局关闭 macOS 系统英文拼写自动更正（杜绝技术术语被乱改 · 仅公式区保留 LaTeX 语法纠错）
 
 2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

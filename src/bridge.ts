@@ -198,6 +198,25 @@ export async function readClipboardText(): Promise<string> {
   }
   return await navigator.clipboard.readText();
 }
+export async function readClipboardHtml(): Promise<string> {
+  if (desktop) {
+    return await invoke<string>('read_clipboard_html').catch(() => '');
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        if (item.types.includes('text/html')) {
+          const blob = await item.getType('text/html');
+          return await blob.text();
+        }
+      }
+    } catch {
+      // Ignore permission errors in headless/browser fallback
+    }
+  }
+  return '';
+}
 let lastImageCopy = { id: '', at: 0 };
 export async function copyAssetImageToClipboard(id: string): Promise<void> {
   if (!id) throw new Error('缺少图片标识');

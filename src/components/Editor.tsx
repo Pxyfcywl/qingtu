@@ -8,7 +8,7 @@ import {TableKit} from '@tiptap/extension-table';
 import {QingtuTable} from './flat-table';
 import {DiagramCodeBlock} from './DiagramCodeBlock';
 import {lowlight} from '../domain/code-highlight';
-import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,CODE_PLAIN_CLIPBOARD_MIME,FormattedPaste,insertClipboardTextIntoEditor} from './FormattedPaste';
+import {AlignedCell,AlignedHeader,BEFORE_DISCRETE_EDIT_EVENT,CODE_PLAIN_CLIPBOARD_MIME,FormattedPaste,insertClipboardTextIntoEditor,pasteClipboardPayloadIntoEditor} from './FormattedPaste';
 import FloatingEditorTools from './FloatingEditorTools';
 import {openImagePreview} from './Media';
 import { assetUrl,chooseAsset,copyAssetImageToClipboard,desktop,pasteSystemClipboardImage,writeClipboardText } from '../bridge';
@@ -388,7 +388,12 @@ export default function BodyEditor({id,body,scrollTop=0,initialScrollRatio=0,ini
         viewportRestoredRef.current=true;
       }
       const pendingPaste=takePendingBodyPaste(id);
-      if(pendingPaste){try{insertClipboardTextIntoEditor(editor,pendingPaste);}catch(error){showError(error);}}
+      if(pendingPaste){
+        try{
+          if(typeof pendingPaste==='string')insertClipboardTextIntoEditor(editor,pendingPaste);
+          else pasteClipboardPayloadIntoEditor(editor,pendingPaste.text,pendingPaste.html);
+        }catch(error){showError(error);}
+      }
       const pendingNode=takePendingBodyNode(id);
       if(pendingNode){try{editor.chain().focus().insertContent(pendingNode).run();}catch(error){showError(error);}}
     });

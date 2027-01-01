@@ -47,10 +47,16 @@ test('知识网络：蜂窝探照灯 1/2 层清晰与 3/4/5+ 层渐隐、单击�
   await expect(cardByTitle('第4层追问问题')).toHaveAttribute('data-net-tier', 'fade4');
   await expect(cardByTitle('第5层追问问题')).toHaveAttribute('data-net-tier', 'hidden');
 
-  // 4. 单击第 3 层变浅节点：该节点立刻点亮为不变浅（pinned），但屏幕中心聚焦节点保持不变！
+  // 4. 单击第 3 层变浅节点：该节点立刻点亮为不变浅（pinned），保留「点亮」角标，且中心节点仅显示简洁打勾图标（无「当前聚焦 / 直连 X 项 · 迷雾隐藏 Y」冗余文字）！
   await cardByTitle('第3层追问问题').click();
   await expect(cardByTitle('第3层追问问题')).toHaveAttribute('data-net-tier', 'pinned');
+  await expect(cardByTitle('第3层追问问题').locator('.network-pin-pill')).toContainText('点亮');
   await expect(cardByTitle('dspark 源码阅读')).toHaveAttribute('data-net-tier', 'center');
+  await expect(cardByTitle('dspark 源码阅读').locator('.network-center-focus-pill')).toBeVisible();
+  await expect(cardByTitle('dspark 源码阅读')).not.toContainText('当前聚焦');
+  await expect(cardByTitle('dspark 源码阅读')).not.toContainText('核心聚焦');
+  await expect(cardByTitle('dspark 源码阅读')).not.toContainText('直连');
+  await expect(cardByTitle('dspark 源码阅读')).not.toContainText('迷雾隐藏');
 
   // 5. 双击第 1 层节点：平滑将其移至视野正中心成为新的聚焦中心
   const q1Box = await cardByTitle('第1层追问问题').boundingBox();

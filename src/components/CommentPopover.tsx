@@ -25,9 +25,9 @@ import {
   updateCommentInEditor,
   type OpenCommentEventDetail,
 } from './CommentExtension';
-import { insertClipboardTextIntoEditor } from './FormattedPaste';
+import { insertClipboardTextIntoEditor, pasteClipboardPayloadIntoEditor } from './FormattedPaste';
 import { recordInternalCodeCopy } from '../domain/code-format';
-import { copyAssetImageToClipboard, pasteSystemClipboardImage, readClipboardText, writeClipboardText } from '../bridge';
+import { copyAssetImageToClipboard, pasteSystemClipboardImage, readClipboardHtml, readClipboardText, writeClipboardText } from '../bridge';
 import { commitDrafts, queuePendingBodyNode, queuePendingBodyPaste, recordBodyEditPoint } from '../editing';
 import { addAsset, editDocument, getState, patchState, showError, useAppValue } from '../state';
 import '../styles-comments.css';
@@ -1155,12 +1155,19 @@ export default function CommentOverlay() {
     const target = contextMenu.target;
     closeContextMenu();
     try {
-      const text = await readClipboardText();
-      if (text) {
+      const [text, html] = await Promise.all([
+        readClipboardText(),
+        target.kind === 'textarea' ? Promise.resolve('') : readClipboardHtml(),
+      ]);
+      if (text || html) {
         if (target.kind === 'editor') {
           const editor = getActiveBodyEditor(target.nodeId);
-          if (editor) insertClipboardTextIntoEditor(editor, text);
+          if (editor) {
+            if (html) pasteClipboardPayloadIntoEditor(editor, text, html);
+            else insertClipboardTextIntoEditor(editor, text);
+          }
         } else if (target.kind === 'textarea') {
+          if (!text) return;
           const { textarea, start, end } = target;
           const nextValue = textarea.value.slice(0, start) + text + textarea.value.slice(end);
           setReactTextareaValue(textarea, nextValue, start + text.length);
@@ -1168,7 +1175,7 @@ export default function CommentOverlay() {
           commitDrafts();
           const { nodeId: realId } = decodeBodyTargetId(target.nodeId);
           recordBodyEditPoint(target.nodeId, target.clickPoint);
-          queuePendingBodyPaste(target.nodeId, text);
+          queuePendingBodyPaste(target.nodeId, html ? { text, html } : text);
           patchState({ selectedId: realId, editingId: target.nodeId, titleEditing: null });
         }
         return;

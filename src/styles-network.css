@@ -713,8 +713,10 @@
 .network-center-focus-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border-radius: 999px;
   background: #e6f6f4;
   color: #137871;
@@ -812,7 +814,7 @@
 .network-node-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 6px;
   margin-top: 3px;
   padding-top: 6px;

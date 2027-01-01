@@ -42,6 +42,31 @@ export function insertPlainTextIntoEditor(editor:Editor,rawText:string):void{
   editor.chain().focus().insertContent(paragraphs).run();
 }
 
+export function pasteClipboardPayloadIntoEditor(
+  editor:Editor,
+  rawText:string,
+  rawHtml?:string,
+):void{
+  if((!rawText&&!rawHtml)||editor.isDestroyed)return;
+  const inCode=
+    editor.state.selection.$from.parent.type.spec.code||
+    editor.state.selection.$from.marks().some(mark=>mark.type.name==='code');
+  if(inCode||!rawHtml||!rawHtml.trim()||isRecentInternalCodeCopy(rawText)){
+    insertClipboardTextIntoEditor(editor,rawText);
+    return;
+  }
+  if(typeof DataTransfer!=='undefined'&&typeof ClipboardEvent!=='undefined'&&editor.view?.dom){
+    editor.view.focus();
+    const clipboardData=new DataTransfer();
+    if(rawText)clipboardData.setData('text/plain',rawText);
+    clipboardData.setData('text/html',rawHtml);
+    const ev=new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true});
+    editor.view.dom.dispatchEvent(ev);
+    return;
+  }
+  insertClipboardTextIntoEditor(editor,rawText);
+}
+
 export function insertClipboardTextIntoEditor(
   editor:Editor,
   rawText:string,
@@ -295,6 +320,12 @@ function hasUnrenderedMarkdownSyntax(text:string):boolean{
   return /(?:^|\n)\s*(?:#{1,6}\s+\S|```|~~~|>\s*\[![a-zA-Z]+\]|[-*+]\s+\[[ xX]\]\s|\|[^\n]+\|\n\s*\|[-:\s|]+\|)|\*\*[^*\n]+\*\*|==[^=\n]+==|\]\{>>[^\n]+?<<\}|\$\$[\s\S]+?\$\$/m.test(text);
 }
 
+function hasRichMathHTML(html:string):boolean{
+  return /<(?:math|mjx-container|annotation)\b|data-(?:math|latex|tex|formula|math-source)\b|class="[^"]*(?:katex|math-block|math-inline|msupsub|mfrac|sqrt|vlist-t|mjx-|MathJax|mwe-math)|font-family:[^"']*KaTeX|eeimg=/i.test(
+    html
+  );
+}
+
 export const FormattedPaste=Extension.create({name:'formattedPaste',priority:1100,
   addProseMirrorPlugins(){const editor=this.editor;return [new Plugin({props:{transformPastedHTML:normalizeCodeHTML,handlePaste(view,event){
     if(view.state.selection.$from.parent.type.spec.code||view.state.selection.$from.marks().some(mark=>mark.type.name==='code'))return false;
@@ -315,7 +346,7 @@ export const FormattedPaste=Extension.create({name:'formattedPaste',priority:110
       }catch(error){event.preventDefault();showError(error);return true;}
     }
     if(/<(?:table|pre)\b|data-pm-slice/i.test(html))return false;
-    if(/<(?:strong|b|em|i|code|a|mark|math)\b|class="[^"]*katex/i.test(html)&&!hasUnrenderedMarkdownSyntax(text))return false;
+    if((/<(?:strong|b|em|i|code|a|mark|math)\b/i.test(html)||hasRichMathHTML(html))&&!hasUnrenderedMarkdownSyntax(text))return false;
     try{
       const content=markdownPaste(text)??(editor.isActive('table')?null:tabularPaste(text));if(!content)return false;
       validateBody({type:'doc',content});
