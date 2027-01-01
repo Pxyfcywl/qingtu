@@ -1,6 +1,6 @@
 import { lazy,Suspense,useCallback,useEffect,useState,useRef } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,FileText,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2,Presentation,Share2 } from 'lucide-react';
+import { GitBranch,Undo2,Redo2,Plus,PanelTop,ImagePlus,Film,FileText,Settings,FolderOpen,Download,ChevronDown,Check,LoaderCircle,LayoutGrid,MousePointer2,Maximize,Keyboard,X,Folder,ArrowRight,FilePlus2,Trash2,Search,ChevronRight,AlertCircle,FileCode2,Presentation,Share2,Cpu } from 'lucide-react';
 import { Canvas,canvasAction } from './components/Canvas';
 import { desktop,call,chooseDirectory,clearAssetUrls,copyAssetImageToClipboard,pasteSystemClipboardImage } from './bridge';
 import { useApp,patchState,showError,refreshLibrary,activateDocument,flushSave,createDocument,createNetworkDocument,openDocument,showHome,closeDocumentTab,editDocument,undoCommand,redoCommand,getState,setDefaultNodeKind,prunePurgedAssetsFromState,addAsset } from './state';
@@ -26,6 +26,7 @@ const MarkdownWorkspace=lazy(()=>import('./components/MarkdownWorkspace'));
 const PdfWorkspace=lazy(()=>import('./components/PdfWorkspace'));
 const MarkdownPresentation=lazy(()=>import('./components/MarkdownPresentation'));
 const KnowledgeNetwork=lazy(()=>import('./components/KnowledgeNetwork'));
+const DsparkWorkspace=lazy(()=>import('./components/DsparkWorkspace'));
 type MarkdownTab={documentId:string;nodeId:string;variant?:CardBodyVariant;title:string};
 type PdfTab={documentId:string;nodeId:string;title:string};
 
@@ -41,6 +42,9 @@ export default function App() {
   const [markdownTabs,setMarkdownTabs]=useState<MarkdownTab[]>([]),[activeMarkdown,setActiveMarkdown]=useState<MarkdownTab|null>(null);
   const [pdfTabs,setPdfTabs]=useState<PdfTab[]>([]),[activePdf,setActivePdf]=useState<PdfTab|null>(null);
   const [markdownToolbarContainer,setMarkdownToolbarContainer]=useState<HTMLDivElement|null>(null);
+  const [dsparkTabOpen,setDsparkTabOpen]=useState(false),[dsparkActive,setDsparkActive]=useState(false);
+  const dsparkActiveRef=useRef(false);dsparkActiveRef.current=dsparkActive;
+  const openDsparkStudio=useCallback(()=>{try{commitDrafts();setFiles(false);setInspector(false);setExportMenu(false);setDsparkTabOpen(true);setDsparkActive(true);}catch(error){showError(error);}},[]);
   const [mapPresentation,setMapPresentation]=useState<{doc:MindDocument;startNodeId:string;initialScope:'branch'|'document'}|null>(null);
   const startMapPresentation=(targetNodeId?:string)=>{
     try{
@@ -63,8 +67,8 @@ export default function App() {
   const subpageActive=markdownActive||pdfActive;
   useEffect(()=>installGlobalNoAutocorrectGuard(),[]);
   const returnToMap=()=>{try{commitDrafts();const focusId=markdownNode?.id??pdfNode?.id??getState().selectedId;setActiveMarkdown(null);setActivePdf(null);patchState({selectedId:focusId,editingId:null});}catch(error){showError(error);}};
-  const switchMarkdownTab=async(tab:MarkdownTab)=>{try{await flushSave();await openDocument(tab.documentId);if(getState().doc?.nodes[tab.nodeId]?.kind==='card'){setActivePdf(null);setActiveMarkdown(tab);}}catch(error){showError(error);}};
-  const switchPdfTab=async(tab:PdfTab)=>{try{commitDrafts();await flushSave();await openDocument(tab.documentId);const target=getState().doc?.nodes[tab.nodeId];if(target?.kind==='pdf'&&target.assetId){setActiveMarkdown(null);setActivePdf(tab);}}catch(error){showError(error);}};
+  const switchMarkdownTab=async(tab:MarkdownTab)=>{try{await flushSave();setDsparkActive(false);await openDocument(tab.documentId);if(getState().doc?.nodes[tab.nodeId]?.kind==='card'){setActivePdf(null);setActiveMarkdown(tab);}}catch(error){showError(error);}};
+  const switchPdfTab=async(tab:PdfTab)=>{try{commitDrafts();await flushSave();setDsparkActive(false);await openDocument(tab.documentId);const target=getState().doc?.nodes[tab.nodeId];if(target?.kind==='pdf'&&target.assetId){setActiveMarkdown(null);setActivePdf(tab);}}catch(error){showError(error);}};
   useEffect(()=>{
     const open=(event:Event)=>{try{commitDrafts();const current=getState().doc,raw=(event as CustomEvent<string>).detail,{nodeId:id,variant}=decodeBodyTargetId(raw);if(!current||current.nodes[id]?.kind!=='card')return;
       const tab:MarkdownTab={documentId:current.id,nodeId:id,variant,title:current.nodes[id].title};setMarkdownTabs(tabs=>tabs.some(item=>item.documentId===current.id&&item.nodeId===id&&(item.variant??'full')===variant)?tabs:[...tabs,tab]);setActivePdf(null);setActiveMarkdown(tab);setFiles(false);setInspector(false);patchState({selectedId:id,editingId:null,titleEditing:null});
@@ -157,8 +161,8 @@ export default function App() {
   },[]);
   useEffect(()=>{
     if(!desktop)return;
-    void import('@tauri-apps/api/window').then(({getCurrentWindow})=>getCurrentWindow().setTitle(doc?`${doc.title} - 轻图`:'轻图 - 首页'));
-  },[doc?.title]);
+    void import('@tauri-apps/api/window').then(({getCurrentWindow})=>getCurrentWindow().setTitle(dsparkActive?'DSpark 架构图 - 轻图':doc?`${doc.title} - 轻图`:'轻图 - 首页'));
+  },[doc?.title,dsparkActive]);
   useEffect(()=>{
     if(!desktop)return;let dispose:(()=>void)|undefined;let closing=false;
     import('@tauri-apps/api/window').then(({getCurrentWindow})=>getCurrentWindow().onCloseRequested(async event=>{
@@ -182,7 +186,8 @@ export default function App() {
       if(event.isComposing)return;
       if(document.querySelector('dialog[open]')){if((event.ctrlKey||event.metaKey)&&['s','z'].includes(event.key.toLowerCase()))event.preventDefault();return;}
       if(getState().busy){if(event.key==='Escape'&&(hasOperation('media-import')||hasOperation('png-export'))){cancelOperations();patchState({busy:'',error:'',notice:'操作已取消'});}event.preventDefault();return;}
-      const interactive=(event.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],.markdown-workspace,.pdf-workspace');
+      if(dsparkActiveRef.current)return;
+      const interactive=(event.target as HTMLElement).closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],.markdown-workspace,.pdf-workspace,.dspark-workspace');
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();void flushSave().catch(showError);return;}
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();event.shiftKey?redoCommand():undoCommand();return;}
       if(!interactive&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='c'){
@@ -196,7 +201,7 @@ export default function App() {
       if(event.key==='Escape'){try{commitDrafts();}catch(error){showError(error);return;}setSettings(false);setFiles(false);setHelp(false);patchState({editingId:null,titleEditing:null,notice:''});}
     };
     const onCopy=(event:ClipboardEvent)=>{
-      if(document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"],.markdown-workspace,.pdf-workspace')))return;
+      if(dsparkActiveRef.current||document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"],.markdown-workspace,.pdf-workspace,.dspark-workspace')))return;
       if(copySelectedCanvasImage())event.preventDefault();
     };
     const onBeforeInput=(event:InputEvent)=>{
@@ -217,7 +222,7 @@ export default function App() {
   },[]);
   useEffect(()=>{if(state.notice&&!state.notice.startsWith('image:')){const t=setTimeout(()=>patchState({notice:''}),4500);return()=>clearTimeout(t);}},[state.notice]);
   useEffect(()=>{const paste=(event:ClipboardEvent)=>{
-    if(getState().busy||document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"]')))return;
+    if(dsparkActiveRef.current||getState().busy||document.querySelector('dialog[open],.modal-backdrop')||(event.target instanceof Element&&event.target.closest('input,textarea,[contenteditable="true"]')))return;
     const directFiles=Array.from(event.clipboardData?.files??[]).filter(file=>mediaFileKind(file));
     const itemFiles=directFiles.length?[]:Array.from(event.clipboardData?.items??[]).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter((file):file is File=>!!file&&!!mediaFileKind(file));
     const files=directFiles.length?directFiles:itemFiles;
@@ -279,13 +284,13 @@ export default function App() {
   const ready=useCallback(()=>{void call('ready').catch(showError);},[]);
   return <div className="app-shell" onCompositionStartCapture={()=>compositionActive.current=true} onCompositionEndCapture={()=>compositionActive.current=false}>
     <nav className="document-tabs" aria-label="已打开的思维导图" inert={!!state.busy}>
-      <button className={`home-tab ${!doc?'active':''}`} onClick={()=>{setFiles(false);void showHome().catch(showError);}}><FolderOpen size={16}/>首页</button>
-      <div className="document-tab-list">{(library?.workspace?.openIds??[]).map(id=>{const item=library?.documents.find(item=>item.id===id);if(!item&&doc?.id!==id)return null;const title=doc?.id===id?doc.title:item!.title;const tabIsNet=doc?.id===id?isNetwork:item?.docKind==='network';return <div key={id} className={`document-tab ${doc?.id===id&&!subpageActive?'active':''}`}><button aria-label={`切换到 ${title}`} aria-current={doc?.id===id&&!subpageActive?'page':undefined} onClick={()=>{try{commitDrafts();setFiles(false);setActiveMarkdown(null);setActivePdf(null);void openDocument(id).catch(showError);}catch(error){showError(error);}}}>{tabIsNet?<Share2 size={15}/>:<GitBranch size={15}/>}<span>{title}</span></button><button className="tab-close" aria-label={`关闭标签 ${title}`} title="关闭此标签（保留导图文件）" onClick={()=>void closeDocumentTab(id).catch(showError)}><X size={13}/></button></div>;})}
-      {markdownTabs.map(tab=>{const title=tab.documentId===doc?.id?doc.nodes[tab.nodeId]?.title:tab.title;const v=tab.variant??'full';const active=markdownActive&&activeMarkdown?.documentId===tab.documentId&&activeMarkdown.nodeId===tab.nodeId&&(activeMarkdown.variant??'full')===v;const suffix=v==='brief'?'省流版':'Markdown';return <div key={'md:'+tab.documentId+':'+tab.nodeId+':'+v} className={`document-tab markdown-tab ${active?'active':''}`}><button aria-label={`切换 Markdown ${title||'卡片'}`} aria-current={active?'page':undefined} onClick={()=>void switchMarkdownTab(tab)}><FileCode2 size={15}/><span>{title||'卡片'} · {suffix}</span></button><button className="tab-close" aria-label={`关闭 Markdown ${title||'卡片'}`} onClick={()=>{try{commitDrafts();if(active)setActiveMarkdown(null);setMarkdownTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}
-      {pdfTabs.map(tab=>{const liveNode=tab.documentId===doc?.id?doc.nodes[tab.nodeId]:undefined;const title=liveNode?(liveNode.title||(liveNode.altText?cleanAssetTitle(liveNode.altText,'PDF 文档'):'PDF 文档')):tab.title;const active=pdfActive&&activePdf?.documentId===tab.documentId&&activePdf.nodeId===tab.nodeId;return <div key={'pdf:'+tab.documentId+':'+tab.nodeId} className={`document-tab pdf-tab ${active?'active':''}`}><button aria-label={`切换 PDF ${title||'PDF 文档'}`} aria-current={active?'page':undefined} onClick={()=>void switchPdfTab(tab)}><FileText size={15}/><span>{title||'PDF 文档'} · PDF</span></button><button className="tab-close" aria-label={`关闭 PDF ${title||'PDF 文档'}`} onClick={()=>{try{commitDrafts();if(active)setActivePdf(null);setPdfTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}</div>
-      <button className="new-map-tab" title="新建思维导图" aria-label="新建思维导图" onClick={()=>void createDocument().catch(showError)}><Plus size={18}/></button>
+      <button className={`home-tab ${!doc&&!dsparkActive?'active':''}`} onClick={()=>{setFiles(false);setDsparkActive(false);void showHome().catch(showError);}}><FolderOpen size={16}/>首页</button>
+      <div className="document-tab-list">{dsparkTabOpen&&<div className={`document-tab dspark-tab ${dsparkActive?'active':''}`}><button aria-label="切换到 DSpark 架构图" aria-current={dsparkActive?'page':undefined} onClick={openDsparkStudio}><Cpu size={15}/><span>DSpark 架构图</span></button><button className="tab-close" aria-label="关闭 DSpark 架构图标签" onClick={()=>{setDsparkActive(false);setDsparkTabOpen(false);}}><X size={13}/></button></div>}{(library?.workspace?.openIds??[]).map(id=>{const item=library?.documents.find(item=>item.id===id);if(!item&&doc?.id!==id)return null;const title=doc?.id===id?doc.title:item!.title;const tabIsNet=doc?.id===id?isNetwork:item?.docKind==='network';const isTabActive=!dsparkActive&&doc?.id===id&&!subpageActive;return <div key={id} className={`document-tab ${isTabActive?'active':''}`}><button aria-label={`切换到 ${title}`} aria-current={isTabActive?'page':undefined} onClick={()=>{try{commitDrafts();setFiles(false);setDsparkActive(false);setActiveMarkdown(null);setActivePdf(null);void openDocument(id).catch(showError);}catch(error){showError(error);}}}>{tabIsNet?<Share2 size={15}/>:<GitBranch size={15}/>}<span>{title}</span></button><button className="tab-close" aria-label={`关闭标签 ${title}`} title="关闭此标签（保留导图文件）" onClick={()=>void closeDocumentTab(id).catch(showError)}><X size={13}/></button></div>;})}
+      {markdownTabs.map(tab=>{const title=tab.documentId===doc?.id?doc.nodes[tab.nodeId]?.title:tab.title;const v=tab.variant??'full';const active=!dsparkActive&&markdownActive&&activeMarkdown?.documentId===tab.documentId&&activeMarkdown.nodeId===tab.nodeId&&(activeMarkdown.variant??'full')===v;const suffix=v==='brief'?'省流版':'Markdown';return <div key={'md:'+tab.documentId+':'+tab.nodeId+':'+v} className={`document-tab markdown-tab ${active?'active':''}`}><button aria-label={`切换 Markdown ${title||'卡片'}`} aria-current={active?'page':undefined} onClick={()=>void switchMarkdownTab(tab)}><FileCode2 size={15}/><span>{title||'卡片'} · {suffix}</span></button><button className="tab-close" aria-label={`关闭 Markdown ${title||'卡片'}`} onClick={()=>{try{commitDrafts();if(active)setActiveMarkdown(null);setMarkdownTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}
+      {pdfTabs.map(tab=>{const liveNode=tab.documentId===doc?.id?doc.nodes[tab.nodeId]:undefined;const title=liveNode?(liveNode.title||(liveNode.altText?cleanAssetTitle(liveNode.altText,'PDF 文档'):'PDF 文档')):tab.title;const active=!dsparkActive&&pdfActive&&activePdf?.documentId===tab.documentId&&activePdf.nodeId===tab.nodeId;return <div key={'pdf:'+tab.documentId+':'+tab.nodeId} className={`document-tab pdf-tab ${active?'active':''}`}><button aria-label={`切换 PDF ${title||'PDF 文档'}`} aria-current={active?'page':undefined} onClick={()=>void switchPdfTab(tab)}><FileText size={15}/><span>{title||'PDF 文档'} · PDF</span></button><button className="tab-close" aria-label={`关闭 PDF ${title||'PDF 文档'}`} onClick={()=>{try{commitDrafts();if(active)setActivePdf(null);setPdfTabs(tabs=>tabs.filter(item=>item!==tab));}catch(error){showError(error);}}}><X size={13}/></button></div>;})}</div>
+      <button className="new-map-tab" title="新建思维导图" aria-label="新建思维导图" onClick={()=>{setDsparkActive(false);void createDocument().catch(showError);}}><Plus size={18}/></button>
     </nav>
-    <header className={`topbar ${subpageActive?'markdown-topbar':''}`}>
+    {!dsparkActive&&<header className={`topbar ${subpageActive?'markdown-topbar':''}`}>
       <div className="brand">{isNetwork?<Share2 size={26}/>:<GitBranch size={28}/>}<strong>轻图</strong><span className="brand-divider"/></div>
       <button className="document-button" onClick={()=>{setFiles(!files);void refreshLibrary().catch(showError);}}><span>{doc?.title??'让思路自然展开'}</span><ChevronDown size={16}/></button>
       {doc&&<button className={`save-indicator save-${state.saving}`} onClick={()=>void flushSave().catch(showError)} title="Ctrl+S 保存">{state.saving==='saved'?<Check size={13}/>:state.saving==='error'?<AlertCircle size={14}/>:<LoaderCircle className={state.saving==='saving'?'spin':''} size={14}/>}<span>{({saved:'已保存',dirty:'未保存',saving:'保存中',error:'保存失败'})[state.saving]}</span></button>}
@@ -298,11 +303,11 @@ export default function App() {
         {exportMenu&&<div className="dropdown-menu"><button onClick={()=>{setExportMenu(false);void exportProject();}}><Folder size={17}/>完整项目 .qmap<span>含原始媒体</span></button><button disabled={subpageActive} onClick={()=>{setExportMenu(false);void exportPng();}}><ImagePlus size={17}/>{isNetwork?'知识网络图片 .png':'导图图片 .png'}<span>{subpageActive?'返回画布后导出':'当前可见结构'}</span></button></div>}
       </div>
       <Button title="设置" onClick={()=>setSettings(true)}><Settings size={18}/></Button>
-    </header>
+    </header>}
     {!desktop&&<div className="preview-label">开发预览 · 正式功能请使用桌面安装版</div>}
     <main className="workspace" inert={!!state.busy}>
-      {markdownActive?<Suspense fallback={<div className="startup">正在打开 Markdown 编辑器…</div>}><MarkdownWorkspace key={doc!.id+':'+markdownNode.id+':'+(activeMarkdown?.variant??'full')} node={markdownNode} variant={activeMarkdown?.variant??'full'} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:pdfActive?<Suspense fallback={<div className="startup">正在打开 PDF 阅读器…</div>}><PdfWorkspace key={doc!.id+':'+pdfNode.id} documentId={doc!.id} node={pdfNode} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:isNetwork&&doc?<Suspense fallback={<div className="startup">正在展开知识网络…</div>}><KnowledgeNetwork key={doc.id} onPane={()=>{setExportMenu(false);}} onReady={ready}/></Suspense>:<ReactFlowProvider>{doc?<Canvas key={doc.id} onMedia={onMedia} onPane={()=>{setExportMenu(false);}} onReady={ready}/>:!starting&&<LibraryHome/>}</ReactFlowProvider>}
-      {doc&&!subpageActive&&!isNetwork&&<>
+      {dsparkActive?<Suspense fallback={<div className="startup">正在展开 DSpark 架构图…</div>}><DsparkWorkspace onReturnHome={()=>{setDsparkActive(false);void showHome().catch(showError);}}/></Suspense>:markdownActive?<Suspense fallback={<div className="startup">正在打开 Markdown 编辑器…</div>}><MarkdownWorkspace key={doc!.id+':'+markdownNode.id+':'+(activeMarkdown?.variant??'full')} node={markdownNode} variant={activeMarkdown?.variant??'full'} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:pdfActive?<Suspense fallback={<div className="startup">正在打开 PDF 阅读器…</div>}><PdfWorkspace key={doc!.id+':'+pdfNode.id} documentId={doc!.id} node={pdfNode} onReturn={returnToMap} toolbarContainer={markdownToolbarContainer}/></Suspense>:isNetwork&&doc?<Suspense fallback={<div className="startup">正在展开知识网络…</div>}><KnowledgeNetwork key={doc.id} onPane={()=>{setExportMenu(false);}} onReady={ready}/></Suspense>:<ReactFlowProvider>{doc?<Canvas key={doc.id} onMedia={onMedia} onPane={()=>{setExportMenu(false);}} onReady={ready}/>:!starting&&<LibraryHome onOpenDspark={openDsparkStudio}/>}</ReactFlowProvider>}
+      {!dsparkActive&&doc&&!subpageActive&&!isNetwork&&<>
         <nav className="canvas-toolbar" aria-label="节点工具栏">
           <Button title="选择和拖动" onClick={()=>patchState({editingId:null})} className="active"><MousePointer2 size={20}/></Button>
           <span className="rail-divider"/>

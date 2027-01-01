@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.45）
+## 二、核心架构与功能模块索引（截至 v0.1.46）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -29,6 +29,8 @@
 - **人眼可视位置自动布局**（`src/domain/layout.ts`、`src/components/Canvas.tsx`）：自由拖动后点击「布局」，按节点当前真实屏幕上下/左右位置重排同级分支与跨根节点左右侧归属；画布采用多层 `box-shadow` 与独立 GPU 合成层避免 macOS `WKWebView` 拖动拖尾。
 - **二次确认与引用计数清理**（`src/actions.ts`、`src-tauri/src/documents.rs`）：删除节点前统计子树与卡片内嵌媒体空间，确认后按全库引用计数自动清理无引用的 `assets/` 与 `thumbs/` 磁盘文件（共享媒体安全保留）。
 - **「蜂窝探照灯迷雾」知识网络工作区**（`v0.1.37 ~ v0.1.45`，`src/domain/network.ts`、`src/components/KnowledgeNetwork.tsx`、`src/styles-network.css`、`docs/knowledge-network.md`）：首页「创建新的思维导图」右侧并列「创建新的知识网络」入口（`docKind: 'network'`）；以「我做的核心事项」为起点在**交错蜂窝固定世界坐标**上向外自由延展问题节点并支持允许成环的球网状关联边（`networkEdges`）、绿/橙/红/紫四色视觉分类与 `✕ / ○ / ✓` 每日自测掌握符号；画布采用**视野探照灯跳数迷雾**（中心纯 `✓` 圆形图标无冗余统计文字、与 `1/2` 层 `100%` 清晰不变浅、`3` 层虚线半透明 `42%`、`4` 层微弱 `16%`、`5+` 层隐藏 `0%`，仅将连接上一中心节点的连线本身改为红线而不加遮挡气泡或改变节点四色边框），支持**鼠标拖动视野自动聚焦屏幕中心节点**、**单击节点仅点亮不变浅（`📌 点亮`）**、**双击节点平滑移至视野正中心**，以及点击**「连线」进入全图 100% 可见自由拖动连断模式**；配左上角可折叠/可最小化目录树、右上角全网检索、左下角真实空间雷达与右侧极简「展开全文」悬浮卡片（旧版双版本正文自动无损合并，旧版零点坐标自动展开至蜂窝网格）。
+
+- **「DSpark 架构图」训练与推理源码级推演工作台**（`v0.1.46`，`src/domain/dspark-cases.ts`、`src/domain/dspark-graph.ts`、`src/components/DsparkWorkspace.tsx`、`src/components/dspark/*`、`src/styles-dspark.css`、`docs/dspark-architecture.md`）：首页顶部并列第 3 张独立工作区入口卡片（挂载顶栏持久标签）；严格对齐 `deepseek-ai/DeepSpec` 默认配置（`Qwen3-8B/14B + VanillaMarkov + AcceptRatePredictor`），提供「推理闭环架构」与「训练全链路架构」双主图、Target ∥ 跨模型共享桥 ∥ Drafter 三列泳道、`C_target` 只读广播母线与 5 层双流 `Qwen3DSparkDecoderLayer`（及 `VanillaMarkov`、验证模块、混合损失模块）同画布原地拆解展开、左侧真实算子实时演算的具体 Case 步进状态机（支持动态调节 `confidence_threshold`、`temperature`、`loss_decay_gamma` 与反向梯度流 `∂L/∂θ`），以及不遮挡主画布的右侧源码与专属数据切面（`FlexAttention` 二维 0/1 块掩码热力格、Markov 概率修正柱状图、残差重采样分布、双端 `DynamicCache` 写入与 `crop(start)` 槽位条、位置衰减三项损失表）分屏抽屉。
 
 ### 2. Typora 级 Markdown 编辑、扩展语法与源码双向同步
 - **编辑器内核与无干扰输入**（`src/components/Editor.tsx`、`src/components/TyporaExtensions.ts`、`src/domain/input-hygiene.ts`、`src-tauri/src/lib.rs`）：基于 Tiptap 3 / ProseMirror，行内代码 `RichCodeMark` 解除与加粗/斜体/链接/高亮/评论的互斥（完整兼容 Gemini 网页复合格式粘贴）；全应用输入面与 macOS `WKWebView` 应用域（`disable_macos_webview_autocorrect`）三层关闭系统英文自动拼写更正与智能标点替换（拦截非 IME `insertReplacementText`，杜绝 `dspark` → `Spark` 乱改技术术语，仅公式弹窗保留 LaTeX 中文输入法语法纠错）。

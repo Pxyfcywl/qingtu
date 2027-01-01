@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
-import {Clock,Folder,FolderPlus,GitBranch,Plus,Search,ChevronRight,FilePlus2,Share2,Trash2,X} from 'lucide-react';
+import {Clock,Cpu,Folder,FolderPlus,GitBranch,Plus,Search,ChevronRight,FilePlus2,Share2,Trash2,X} from 'lucide-react';
 import {createDocument,createNetworkDocument,deleteLibraryDocument,emptyWorkspace,openDocument,showError,updateWorkspace,useApp} from '../state';
 import {uid,type DocumentKind} from '../domain/types';
 import '../styles-library.css';
 
-export default function LibraryHome(){
+export default function LibraryHome({onOpenDspark}:{onOpenDspark?:()=>void}){
   const {library}=useApp();
   const workspace=library?.workspace??emptyWorkspace();
   const [folder,setFolder]=useState('all'),[search,setSearch]=useState(''),[newFolder,setNewFolder]=useState(false),[name,setName]=useState('');
@@ -50,6 +50,7 @@ export default function LibraryHome(){
       <div className="create-cards-row">
         <button className="create-map-card" onClick={()=>void createDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon"><GitBranch size={28}/><Plus size={15}/></span><strong>创建新的思维导图</strong><span>记录灵感，梳理思路</span><span className="create-map-arrow">↗</span></button>
         <button className="create-network-card" onClick={()=>void createNetworkDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon create-network-icon"><Share2 size={28}/><Plus size={15}/></span><strong>创建新的知识网络</strong><span>从所做之事延展追问，讲透每一词</span><span className="create-map-arrow">↗</span></button>
+        {onOpenDspark&&<button className="create-dspark-card" onClick={onOpenDspark}><span className="create-map-icon create-dspark-icon"><Cpu size={28}/><Plus size={15}/></span><strong>DSpark 架构图</strong><span>训练与推理源码双流架构 · 实时 Case 推演</span><span className="create-map-arrow">↗</span></button>}
       </div>
       <div className="library-list-tools"><h2>{title}<small>{documents.length} 个思维导图与知识网络</small></h2><label className="search-field"><Search size={17}/><input aria-label="搜索思维导图" spellCheck={false} autoCorrect="off" autoCapitalize="off" placeholder="搜索导图或知识网络名称…" value={search} onChange={event=>setSearch(event.target.value)}/></label></div>
       <div className="library-table" role="table" aria-label="思维导图列表"><div className="library-table-head" role="row"><span>名称</span><span>文件夹</span><span>修改时间 ↓</span><span>节点</span></div>

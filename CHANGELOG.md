@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.46 · DSpark 训练与推理源码级双流架构图工作台（5 层双流主干原地拆解 · 实时算子 Case 推演 · 不遮挡源码数据抽屉）
+
+2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **首页并列「DSpark 架构图」工作台与双主图三泳道画布**：在 `LibraryHome.tsx` 与 `App.tsx` 新增并列第 3 张首页入口卡片及顶部持久工作区标签；新增 `src/domain/dspark-graph.ts`、`src/components/DsparkWorkspace.tsx`、`DsparkNode.tsx`、`DsparkEdge.tsx` 与 `src/styles-dspark.css`，按 `Target LLM ∥ 跨模型共享桥 ∥ DSpark Drafter` 三列泳道构建「推理闭环架构」与「训练全链路架构」双主图，真实呈现 `C_target` 五叉只读广播母线与草稿串行流异构拓扑，并支持 `5× Qwen3DSparkDecoderLayer`（含 `Layer 0..4` 切层）、`VanillaMarkov`、验证模块与混合损失模块的同画布原地展开及训练期 `∂L/∂θ` 反向梯度流染色。
+- **源码算子实时 Case 推演引擎与右侧不遮挡分屏抽屉**：新增 `src/domain/dspark-cases.ts`、`DsparkCasePanel.tsx` 与 `DsparkInspector.tsx`；推理侧按 `DeepSpec` 算子实时演算 `VanillaMarkov.sample_block_tokens`、`AcceptRatePredictor`、`_confident_prefix_length`、`verify_draft_tokens`、`sample_residual` 与双端 `DynamicCache` `crop(start)`，训练侧实时演算 `create_dspark_attention_mask`、`build_eval_mask`（`.cumprod`）与指数衰减 $0.9\,\mathcal{L}_{\text{L1}} + 0.1\,\mathcal{L}_{\text{CE}} + 1.0\,\mathcal{L}_{\text{BCE}}$；单击节点在右侧不遮挡抽屉内同步呈现专属数据切面（二维 0/1 块掩码热力格、Markov 概率偏移柱状图、残差重采样分布、双 Cache 内存槽位条、三项损失拆解表、Target 抽取层位图）与 `DeepSpec` 核心 Python 源码对照。
+
+156 项前端单元测试（33 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.45 · Gemini/ChatGPT/DeepSeek 网页手动拖选公式逆向还原与知识网络中心卡片极简优化
 
 2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

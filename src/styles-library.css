@@ -8,5 +8,11 @@
 .create-network-card strong{font-size:16px;color:#23384a}
 .create-network-card>span:not(.create-map-icon):not(.create-map-arrow){font-size:12px;color:#7e919e}
 .create-network-icon{color:#17847d}
+.create-dspark-card{position:relative;width:285px;height:155px;padding:23px;text-align:left;background:linear-gradient(180deg,#f3f7ff 0%,#ffffff 64%);border:1px solid #d5e2f2;border-radius:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 4px 18px #26487506}
+.create-dspark-card:hover{border-color:#6498d8;box-shadow:0 6px 24px #1e569416}
+.create-dspark-card strong{font-size:16px;color:#1e3550}
+.create-dspark-card>span:not(.create-map-icon):not(.create-map-arrow){font-size:12px;color:#73879c}
+.create-dspark-icon{color:#2264b0}
+.create-dspark-icon svg+svg{background:#e7f0fd}
 .file-icon.is-network{color:#16857e;background:#e8f6f4}
 .doc-kind-tag{font-style:normal;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:#eaf6f4;color:#157f79;flex-shrink:0}

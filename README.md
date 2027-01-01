@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.45](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.45) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.46](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.46) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,15 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.45 · Gemini/ChatGPT/DeepSeek 网页手动拖选公式逆向还原（支持无 `<annotation>` 视觉层与右键富文本粘贴）及知识网络中心卡片极简优化（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.46 · DSpark 训练与推理源码级双流架构图工作台（5 层双流主干原地拆解 · 实时算子 Case 流向推演 · 不遮挡源码数据分屏抽屉）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.46：DSpark 训练与推理源码级双流架构图工作台（5 层双流主干原地拆解 · 实时 Case 推演 · 源码切面抽屉）
+
+围绕半自回归投机解码论文 **DSpark**（`arXiv:2607.05147`）及官方 **`deepseek-ai/DeepSpec`** 源码（`Qwen3 + VanillaMarkov + AcceptRatePredictor`），在首页新增并列第 3 张独立工作区卡片 **「DSpark 架构图」**：
+
+- **推理闭环 & 训练全链路双主图 + 三列协同泳道**：画布按 `❄️ Target LLM 泳道 ∥ ⇄ 跨模型共享权重与闭环桥 ∥ 🔥 DSpark Drafter 泳道` 清晰分区，支持 `Qwen3-8B / 14B` 生产维度规格切换与训练期 **「前向数据流 ⇄ 反向梯度流 `∂L/∂θ`」** 叠层对照（直观标出 ❄️ 冻结共享 `embed_tokens` / `lm_head` 与 `.detach()` 梯度截断点）。
+- **5 层双流主干合并宏视图与单层原地拆解**：准确呈现层外单次 `fc(5D→D) + hidden_norm` 降维后并联横插全部 5 层 `k_proj / v_proj` 的 `C_target` 只读广播母线，与仅在 `q_len=7` 草稿槽位上串行演进 `Q` 及 `Qwen3MLP` 的草稿主轴；支持同画布原地展开 `5× Qwen3DSparkDecoderLayer`（切换检视 `Layer 0 ~ 4`）、`VanillaMarkov`、`verify_draft_tokens` 与 `compute_dspark_loss`。
+- **左侧真实算子 Case 步进控制台 + 右侧不遮挡源码数据抽屉**：内置代码生成残差纠偏、GSM8K 7 词全过峰值 $\tau=8$、MT-Bench 阈值截断省算力及训练多锚点越界/跨轮 `eval_mask.cumprod` 等真实剧本，实时联动顶部 Token 磁带；单击任意节点在不遮挡主画布的右侧分屏抽屉中直接检视 `FlexAttention` 二维 0/1 块掩码矩阵、Markov 概率修正条、残差重采样分布、双端 `DynamicCache` `crop(start)` 槽位条、三项损失拆解表与 `DeepSpec` 真实 Python 源码片段。[查看 DSpark 架构图指南](docs/dspark-architecture.md) · [v0.1.46 安装与更新说明](docs/release/0.1.46-install.md)。
 
 ## v0.1.45：Gemini / ChatGPT / DeepSeek 网页手动拖选公式逆向还原与知识网络卡片精简
 
