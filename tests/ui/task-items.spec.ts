@@ -1,0 +1,43 @@
+import {test,expect} from './legacy-fixture';
+
+test('从 /todo 创建待办，切换源码和卡片视图后仍可勾选并保存',async({page})=>{
+  await page.goto('/');
+  const card=page.locator('.node-card').filter({has:page.getByText('勾股定理',{exact:true})});
+  await card.getByRole('button',{name:'全页编辑卡片',exact:true}).click();
+  const editor=page.locator('.editor-content');
+  await expect(editor).toBeVisible();
+  await editor.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('/todo');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Read notes');
+  await editor.getByRole('checkbox',{name:'Read notes'}).click();
+  await expect(editor.getByRole('checkbox',{name:'Read notes'})).toBeChecked();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Practice');
+  await expect(editor.getByRole('checkbox',{name:'Practice'})).not.toBeChecked();
+
+  await page.getByRole('button',{name:'源码',exact:true}).click();
+  const source=page.getByRole('textbox',{name:'Markdown 源码'});
+  await expect(source).toHaveValue(/^- \[x\] Read notes\n- \[ \] Practice(?:\n|$)/);
+  await source.fill('- [ ] Read notes\n- [x] Practice');
+  await page.getByRole('button',{name:'返回导图',exact:true}).click();
+  const task=card.getByRole('checkbox',{name:'Read notes'});
+  await expect(task).not.toBeChecked();
+  await task.click();
+  await expect(task).toBeChecked();
+  await expect(card.locator('.editor-content')).toHaveCount(0);
+  await page.getByRole('button',{name:'目录树',exact:true}).click();
+  await page.getByRole('navigation',{name:'项目目录'}).getByRole('button',{name:'勾股定理',exact:true}).click();
+  const readingTask=page.locator('.markdown-reading').getByRole('checkbox',{name:'Practice'});
+  await expect(readingTask).toBeChecked();
+  await readingTask.click();
+  await expect(readingTask).not.toBeChecked();
+  await expect(page.locator('.save-indicator')).toContainText('已保存');
+  await page.reload();
+  const map=page.getByRole('button',{name:'思维导图',exact:true});
+  if(await map.getAttribute('aria-pressed')==='false')await map.click();
+  await expect(task).toBeChecked();
+  await expect(card.getByRole('checkbox',{name:'Practice'})).not.toBeChecked();
+});

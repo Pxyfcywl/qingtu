@@ -1,0 +1,54 @@
+import {spawn} from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {NativeSession,sleep} from './lib/native.mjs';
+const version=JSON.parse(await fs.readFile('package.json','utf8')).version;
+const out=path.resolve('releases',version),root=path.resolve('.tooling/math-native',Date.now().toString());
+await fs.mkdir(root,{recursive:true});await fs.mkdir(out,{recursive:true});
+const app=path.resolve('.tooling/target/debug/qingtu.exe');
+const report={status:'running',version,app,exeSha256:crypto.createHash('sha256').update(await fs.readFile(app)).digest('hex'),checks:[]};
+const check=(ok,label)=>{if(!ok)throw Error(label);report.checks.push(label);};
+const driver=spawn(path.resolve('.tooling/webdriver/bin/tauri-driver.exe'),['--port','4483','--native-port','9583','--native-driver',path.resolve('.tooling/edgedriver/msedgedriver.exe')],{env:{...process.env,QINGTU_CONFIG_DIR:path.join(root,'config')},windowsHide:true,stdio:'ignore'});
+const session=new NativeSession('http://127.0.0.1:4483');
+try{
+ await sleep(1000);await session.open(app);
+ check(!(await session.native('bootstrap')).initialized,'隔离配置和资料库');
+ await session.native('initialize_storage',{directory:path.join(root,'library')});
+ const imageData=await session.execute('const canvas=document.createElement("canvas");canvas.width=1800;canvas.height=900;const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,1800,900);ctx.fillStyle="black";ctx.font="36px sans-serif";for(let y=60;y<900;y+=60)ctx.fillText("Original image 1800 x 900: ABC 0123456789",30,y);return canvas.toDataURL("image/png").split(",")[1];');
+ const img=Buffer.from(imageData,'base64'),fixture=path.join(root,'original.png');await fs.writeFile(fixture,img);
+ const original=await session.native('import_asset',{path:fixture});
+ const base={body:{type:'doc',content:[{type:'paragraph'}]},contentCollapsed:false,childrenCollapsed:false,side:'right',color:'teal',kind:'text'};
+ const doc={id:crypto.randomUUID(),schemaVersion:1,title:'公式粘贴验证',rootId:'root',revision:0,layoutMode:'free',viewport:{x:40,y:100,zoom:1},updatedAt:Date.now(),nodes:{root:{...base,id:'root',title:'公式',parentId:null,childIds:['card'],position:{x:0,y:0}},card:{...base,id:'card',title:'误差估计',kind:'card',parentId:'root',childIds:[],position:{x:250,y:0},preferredWidth:420}}};
+ doc.nodes.root.childIds.push('image');doc.nodes.image={...base,id:'image',title:'原图节点',kind:'image',assetId:original.id,parentId:'root',childIds:[],position:{x:700,y:0},preferredWidth:320};
+ await session.native('save_document',{patch:{document:doc,upserts:Object.values(doc.nodes),removedIds:[],baseRevision:0,commandId:crypto.randomUUID()}});
+ await session.refresh();await session.waitFor('return !!document.querySelector(".library-open-map");');
+ await session.execute('Array.from(document.querySelectorAll(".library-open-map")).find(el=>el.textContent.includes("公式粘贴验证")).click();');
+ await session.waitFor('return !!document.querySelector("[data-node-id=card]");');
+ await session.click('[data-node-id=card] [aria-label="全页编辑卡片"]');
+ await session.waitFor('return !!document.querySelector(".tiptap");');
+ const latex=String.raw`\boxed{\frac{\|\delta x\|}{\|x\|}\le\frac{\kappa}{1-\kappa\varepsilon_A}(\varepsilon_A+\varepsilon_b)}`;
+ const html=`<h3>7. 方程组的误差估计</h3><p><strong>优先背：</strong><span class="katex"><math><annotation encoding="application/x-tex">\\rho(A)\\le\\|A\\|</annotation></math><span class="katex-html">重复字形</span></span></p><span class="katex-display"><math><annotation encoding="application/x-tex">${latex}</annotation></math></span><p>图片前</p><img alt="示意图" src="data:image/png;base64,${img.toString('base64')}"><p>图片后</p>`;
+ await session.execute('const el=document.querySelector(".tiptap"),data=new DataTransfer();data.setData("text/html",arguments[0]);data.setData("text/plain","7. 方程组的误差估计 重复字形");el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));',[html]);
+ await session.waitFor('return document.querySelectorAll(".tiptap .katex").length===2&&!!document.querySelector(".editor-asset img")&&!document.querySelector(".busy-overlay");');
+ check(await session.execute('const el=document.querySelector(".tiptap");return !el.textContent.includes("重复字形")&&el.textContent.includes("图片前")&&el.textContent.includes("图片后")&&!!el.querySelector("strong");'),'桌面混合粘贴保留文字、粗体、两类公式和嵌入图片');
+ check(await session.execute('return Array.from(document.querySelectorAll(".math-inline .math-live-preview")).every(el=>getComputedStyle(el).overflowX==="visible");'),'短行内公式没有滚动容器');
+ check(await session.execute('const box=document.querySelector(".editor-asset"),img=box.querySelector("img"),style=getComputedStyle(box);return style.backgroundColor==="rgba(0, 0, 0, 0)"&&Math.abs(img.getBoundingClientRect().width-box.clientWidth)<2&&Math.abs(img.getBoundingClientRect().height-img.getBoundingClientRect().width*img.naturalHeight/img.naturalWidth)<2;'),'图片外框透明、填满正文宽度并保持原图比例');
+ check(await session.execute('const img=document.querySelector(".editor-asset img");return img.naturalWidth===1800&&img.naturalHeight===900;'),'编辑区加载 1800×900 原图，不加载 512 像素缩略图');
+ await fs.writeFile(path.join(out,'桌面公式预览.png'),Buffer.from(await session.request('GET',`/session/${session.id}/screenshot`),'base64'));
+ await session.execute('Array.from(document.querySelectorAll("button")).find(el=>el.textContent.trim()==="返回导图").click();');
+ await session.waitFor('return document.querySelectorAll("[data-node-id=card] .katex").length===2&&!!document.querySelector(".save-saved");');
+ check(await session.execute('const el=document.querySelector("[data-node-id=card] .math-block");return el.scrollWidth<=el.clientWidth+2;'),'窄卡片内长公式适配宽度');
+ await session.waitFor('return document.querySelector("[data-node-id=image] img")?.naturalWidth===1800&&document.querySelector("[data-node-id=card] .asset-image")?.naturalWidth===1800;');
+ check(true,'图片节点和卡片阅读均加载 1800 像素原图');
+ await session.refresh();await session.waitFor('return !!document.querySelector(".library-open-map");');
+ await session.execute('Array.from(document.querySelectorAll(".library-open-map")).find(el=>el.textContent.includes("公式粘贴验证")).click();');
+ await session.waitFor('return document.querySelectorAll("[data-node-id=card] .katex").length===2&&!!document.querySelector("[data-node-id=card] .asset-image");');
+ check(await session.execute('return Array.from(document.querySelectorAll("[data-node-id=card] annotation")).some(el=>el.textContent===arguments[0]);',[latex]),'桌面保存重开保留公式完整源码和本地图片');
+ report.status='passed';
+}catch(error){report.status='failed';report.error=String(error);report.ui=await session.execute('return document.body.innerText.slice(-2500);').catch(()=>null);process.exitCode=1;}
+finally{
+ if(session.id)await session.request('DELETE',`/session/${session.id}`).catch(()=>{});
+ driver.kill();await fs.writeFile(path.join(out,'桌面验证.json'),JSON.stringify(report,null,2));
+ console.log(JSON.stringify(report));
+}

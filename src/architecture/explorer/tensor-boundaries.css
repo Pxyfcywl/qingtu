@@ -1,0 +1,61 @@
+.tensor-repeat-summary{display:flex;align-items:center;gap:12px;margin-top:7px;color:#7264a6}
+.tensor-repeat-summary>span{font-size:15px;font-weight:650;background:#fff9;border-radius:5px;padding:2px 7px}
+.tensor-repeat-summary>small{font-size:10px}
+.tensor-repeat-guide{position:absolute;right:22px;top:108px;width:188px;z-index:3;color:#58718b}
+.tensor-repeat-kicker{font-size:9px;letter-spacing:1.6px;color:#8f84ae}
+.tensor-repeat-guide>strong{display:block;font-size:16px;margin-top:6px;color:#5d4a8c}
+.tensor-repeat-guide>strong>b{font-size:27px;margin:0 3px}
+.tensor-repeat-guide>p{font-size:11px;line-height:1.7;margin:4px 0 18px}
+.tensor-repeat-phase{display:flex;flex-direction:column;gap:6px;padding:10px 11px;border-left:3px solid;border-radius:0 5px 5px 0;margin:9px 0}
+.tensor-repeat-phase>small{font-size:11px}
+.tensor-repeat-phase .tensor-math{font-size:16px}
+.phase-initial{color:#326fcd;background:#edf4ff;border-color:#326fcd}
+.phase-iteration{color:#b2701e;background:#fff6e9;border-color:#c87b20}
+.phase-result{color:#078675;background:#eaf7f3;border-color:#078675}
+.tensor-repeat-phase.phase-iteration .tensor-math{font-size:13px}
+.tensor-repeat-guide label{display:block;font-size:11px;margin-top:18px}
+.tensor-repeat-guide select{display:block;width:100%;padding:7px 9px;background:white;border:1px solid #cbd9e9;border-radius:5px;margin-top:6px;color:#405c7d;font:inherit}
+.tensor-repeat-guide .tensor-repeat-footnote{margin-top:13px;font-size:10px;color:#8091a4}
+.tensor-repeat-arrow{position:absolute;inset:0;overflow:visible;pointer-events:none;z-index:1}
+.tensor-repeat-arrow>path{fill:none;stroke:#c87b20;stroke-width:2.2;stroke-dasharray:7 5;stroke-linejoin:round}
+.tensor-left-loop.tensor-container{background:transparent;border-color:transparent;box-shadow:none}
+.tensor-loop-frame{fill:#f6f2fc;fill-opacity:.35;stroke:#b4a6cf;stroke-width:1.5}
+.tensor-repeat-guide .tensor-repeat-special{font-size:11px;color:#8b581f;line-height:1.8;margin-top:14px}
+.tensor-layer-guide{position:absolute;top:78px;left:28px;right:28px;display:flex;align-items:center;gap:18px;font-size:11px;color:#58718b}
+.tensor-layer-guide label{display:flex;align-items:center;gap:10px}
+.tensor-layer-guide select{border:1px solid #cbd9e9;border-radius:5px;padding:5px 9px;background:white;color:#405c7d;font:inherit}
+.tensor-layer-guide small{color:#8091a4}
+.tensor-state-port{position:absolute;right:7px;transform:translateY(-50%);z-index:4;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #adc2d8;background:#f2f7fc;color:#52749a;font-size:10px;padding:2px 5px;border-radius:4px}
+.tensor-has-states:not(.tensor-container){padding-right:120px}
+.tensor-has-states:not(.tensor-container) .tensor-shape{right:120px}
+.tensor-node.tensor-phase-initial{--tensor-bg:#eff5ff;--tensor-border:#8eafe0}
+.tensor-node.tensor-phase-iteration{--tensor-bg:#fff6e9;--tensor-border:#dfb679}
+.tensor-node.tensor-phase-result{--tensor-bg:#ecf8f4;--tensor-border:#82bfb1}
+.tensor-phase-iteration .tensor-card-header strong,.tensor-phase-iteration .tensor-output-label{color:#af701e}
+.tensor-phase-result .tensor-card-header strong,.tensor-phase-result .tensor-output-label{color:#078675}
+.tensor-node.tensor-endpoint:not(.tensor-container){padding:13px 18px;border-radius:12px;border-left:5px solid #326fcd;background:#eef5ff;box-shadow:0 4px 15px #2e5e8c0a}
+.tensor-node.tensor-endpoint-logits:not(.tensor-container){border-left-color:#078675;border-color:#94c7bb;background:#eff9f5}
+.tensor-endpoint:not(.tensor-container) .tensor-card-header strong{font-size:15px}
+.tensor-endpoint:not(.tensor-container) .tensor-kind{background:white;font-size:10px;color:#326fcd}
+.tensor-endpoint-logits:not(.tensor-container) .tensor-kind{color:#078675}
+.tensor-endpoint-preview>p{font-size:12px;color:#597392;margin:7px 0 11px}
+.tensor-endpoint-preview>p b{font-size:14px;color:#2f628f}
+.tensor-endpoint-preview>p>span{margin:0 6px;color:#8ca1b9}
+.tensor-token-batches{display:flex;flex-direction:column;gap:8px}
+.tensor-token-batches>div{display:flex;align-items:center;gap:12px}
+.tensor-batch-label{display:flex;flex-direction:column;gap:2px;font-size:10px;color:#4d7096;flex-shrink:0}
+.tensor-batch-label small{font-size:9px;color:#8b9cb0}
+.tensor-token-batches>div>div{display:flex;gap:7px;align-items:center}
+.tensor-token-pill{display:flex;align-items:center;gap:8px;border:1px solid #c1d6ed;border-radius:6px;background:white;padding:5px 9px;font-size:13px;color:#356da6}
+.tensor-token-pill small{font-size:9px;color:#8ba2bc}
+.tensor-token-more{color:#7292b4}
+.tensor-endpoint-more{font-size:9px;color:#8195ad;display:block;margin-top:4px}
+.tensor-logits-batches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tensor-logits-batches>div{border:1px solid #c3ded5;border-radius:7px;padding:8px 10px;background:#ffffffa0}
+.tensor-logits-batches .tensor-batch-label{flex-direction:row;justify-content:space-between;color:#398571;margin-bottom:6px}
+.tensor-logits-row{display:flex;align-items:center;gap:7px;margin-top:4px}
+.tensor-logits-row>span{font-size:9px;color:#7b9b8f}
+.tensor-logits-row>div{background:#eaf5f0;border-radius:4px;padding:3px 6px;font-size:12px;color:#267b65}
+.tensor-logits-batches>div>small{font-size:9px;color:#7b9b8f}
+
+.tensor-node.tensor-endpoint-actions:not(.tensor-container){border-left-color:#078675;border-color:#94c7bb;background:#eff9f5}

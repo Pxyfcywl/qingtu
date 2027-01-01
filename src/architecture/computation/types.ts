@@ -1,0 +1,12 @@
+import type {Node,Edge} from '@xyflow/react';
+export type ComputationKind='attention'|'rope'|'norm'|'ffn';
+export type ComputationTab={id:string;documentId:string;nodeId:string;kind:ComputationKind;branch?:'Q'|'K';title:string;tensorId?:string};
+export type Dimensions={B:number;T:number;D:number;Hq:number;Hkv:number;dh:number;P:number;rotary:number;theta:number;I:number};
+export type DetailKind='stack'|'merge'|'pair'|'split'|'transpose'|'broadcast'|'mean'|'matmul'|'concat';
+export type CalculationData={title:string;formula:string;shape:string;color:'blue'|'green'|'purple'|'neutral';detail?:DetailKind;drill?:ComputationKind;branch?:'Q'|'K';expanded:boolean;entries?:string[][];inputs:string[];width:number;note?:string};
+export type CalculationNode=Node<CalculationData,'calculation'>;
+export type CalculationEdge=Edge<{label?:string},'smoothstep'>&{pathOptions?:{borderRadius:number;offset:number}};
+export type CalculationGraph={nodes:CalculationNode[];edges:CalculationEdge[];title:string;notes:string[]};
+export const teaching:Dimensions={B:2,T:3,D:16,Hq:4,Hkv:2,dh:4,P:2,rotary:4,theta:10000,I:32};
+export const shape=(...axes:number[])=>'['+axes.join(', ')+']';
+export const computationId=(documentId:string,nodeId:string,kind:ComputationKind,branch?:string)=>[documentId,nodeId,kind,branch??''].join(':');
