@@ -340,14 +340,15 @@ export const INFERENCE_CASES: InferenceCaseDefinition[] = [
             confidenceLogit: 1.66, // sigmoid ~ 0.840
             uniformDraw: 0.28,
             candidates: [
-              { token: ' <=', tokenId: 2714, baseLogit: 3.0, markovBiasByPrev: { ' n': 2.2, ' fib': -1.8 }, targetLogit: 5.0 },
-              { token: ' <', tokenId: 366, baseLogit: 3.2, markovBiasByPrev: { ' n': 0.5, ' fib': -1.5 }, targetLogit: 3.6 },
+              // Markov 看到前驱 ' n' 后把 ' <' 抬到第一（纯并行会误选 '('），与第 2 轮前文 `if n <` 严格衔接
+              { token: ' <=', tokenId: 2714, baseLogit: 3.0, markovBiasByPrev: { ' n': 1.2, ' fib': -1.8 }, targetLogit: 3.4 },
+              { token: ' <', tokenId: 366, baseLogit: 3.2, markovBiasByPrev: { ' n': 2.4, ' fib': -1.5 }, targetLogit: 5.2 },
               { token: '(', tokenId: 7, baseLogit: 3.5, markovBiasByPrev: { ' n': -2.1, ' fib': 2.4 }, targetLogit: 0.8 },
             ],
           },
           {
             slotIdx: 3,
-            confidenceLogit: 1.27, // sigmoid ~ 0.781 -> Draft predicts ' 1', Target wants ' 1' or ' 2'? Let's make Target strongly prefer ' 1' or ' 2': Draft picks ' 1' (base=3.3+1.7=5.0), Target actually writes `if n < 2:`? Wait: slot 2 was ' <=', if Target wants `if n <= 1:` vs say `if n <= 0:` or let's make slot 2 ' <' vs ' <=' or slot 3 ' 1' vs ' 2' realistic! E.g. Target prefers ' 1' on <=, wait: in fib, `if n <= 1:` vs `if n <= 0:`? Even better: slot 2 sampled ` <` or ` <=`! If slot 2 sampled ` <`, `if n < 2:` is exact fib! Let's make slot 2 sample ` <` or slot 3 draft guesses ` 1` after ` <` (buggy `if n < 1:`!) while Target corrects it to ` 2` (`if n < 2:`)! That's 100% real Python fib semantics!
+            confidenceLogit: 1.27, // sigmoid ~ 0.781：草稿在 ' <' 后误选 ' 1'（if n < 1），Target 纠偏为 ' 2'（if n < 2）
             uniformDraw: 0.55,
             candidates: [
               { token: ' 1', tokenId: 220, baseLogit: 3.6, markovBiasByPrev: { ' <': 1.1, ' <=': 2.3 }, targetLogit: 2.1 },

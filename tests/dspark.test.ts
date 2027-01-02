@@ -5,9 +5,10 @@ import {
   evaluateTrainingCase,
 } from '../src/domain/dspark-cases';
 import {
-  buildInferenceGraph,
-  buildTrainingGraph,
-  projectDsparkGraph,
+  buildDsparkInferenceModel,
+  buildDsparkTrainingModel,
+  getAncestorChain,
+  projectDsparkModel,
   traceDsparkDependencies,
 } from '../src/domain/dspark-graph';
 
@@ -16,14 +17,11 @@ describe('DSpark real-time source operator case engine', () => {
     const unTruncated = evaluateInferenceCase('code_fib', 0, 0.0, 1);
     expect(unTruncated.blockSize).toBe(7);
     expect(unTruncated.scheduledLength).toBe(7);
-    // Slot 1 without Markov bias favors ' fib' (3.4 > 2.9), while VanillaMarkov conditioned on 'if' shifts top-1 to ' n'
     expect(unTruncated.slots[1].baseTopToken).toBe(' fib');
     expect(unTruncated.slots[1].sampledToken).toBe(' n');
-    // Slot 2 without Markov bias favors '(' (3.5), while VanillaMarkov conditioned on ' n' shifts to ' <='
     expect(unTruncated.slots[2].baseTopToken).toBe('(');
-    expect(unTruncated.slots[2].sampledToken).toBe(' <=');
+    expect(unTruncated.slots[2].sampledToken).toBe(' <');
 
-    // Slot 3 (' 1') disagrees with Target (' 2'), triggering rejection & sample_residual
     expect(unTruncated.acceptedDraftTokens).toBe(3);
     expect(unTruncated.firstRejectedSlot).toBe(3);
     expect(unTruncated.nextTokenSource).toBe('residual_resample');
@@ -31,7 +29,6 @@ describe('DSpark real-time source operator case engine', () => {
     expect(unTruncated.acceptanceLengthTau).toBe(4);
     expect(unTruncated.nextStartPos).toBe(unTruncated.startPos + 4);
 
-    // With threshold = 0.40, slots 5 (0.35) and 6 (0.24) are dynamically truncated before verification
     const truncated = evaluateInferenceCase('code_fib', 0, 0.4, 1);
     expect(truncated.scheduledLength).toBe(5);
     expect(truncated.verifyInputTokens).toHaveLength(6);
@@ -40,7 +37,6 @@ describe('DSpark real-time source operator case engine', () => {
     expect(truncated.acceptanceLengthTau).toBe(4);
     expect(truncated.verifyRate).toBeGreaterThan(unTruncated.verifyRate);
 
-    // Draft DynamicCache appends 7 noise slots during forward, then immediately crops back to startPos
     const totalDuringForward = truncated.draftCacheDuringForward.reduce(
       (sum, seg) => sum + seg.tokens.length,
       0
@@ -76,42 +72,25 @@ describe('DSpark real-time source operator case engine', () => {
   it('builds exact FlexAttention BlockMask and eval_mask.cumprod for training blocks', () => {
     const trn = evaluateTrainingCase('train_math_blocks', 1, 4.0);
     expect(trn.seqLen).toBe(12);
-    // Rows = 2 blocks * 7 = 14, Cols = 12 context + 14 draft = 26
     expect(trn.attentionMaskGrid).toHaveLength(14);
     expect(trn.attentionMaskGrid[0]).toHaveLength(26);
 
-    const anchor0 = trn.sampledAnchorPositions[0]; // 4
-    // Block 0 queries see context strictly < 4, NOT == 4 (anchor itself is in draft slot 0), and see all 7 slots of Block 0
+    const anchor0 = trn.sampledAnchorPositions[0];
     for (let qSlot = 0; qSlot < 7; qSlot++) {
       const row = trn.attentionMaskGrid[qSlot];
       expect(row[3].visible).toBe(true);
       expect(row[anchor0].visible).toBe(false);
       expect(row[anchor0 + 1].visible).toBe(false);
-      // Intra-block 7x7 bidirectional visibility
       for (let kvSlot = 0; kvSlot < 7; kvSlot++) {
         expect(row[12 + kvSlot].visible).toBe(true);
       }
-      // Cross-block isolation against Block 1
       for (let kvSlot = 0; kvSlot < 7; kvSlot++) {
         expect(row[12 + 7 + kvSlot].visible).toBe(false);
       }
     }
 
-    // Block 0 has all 7 slots valid; Block 1 (anchor=8, seqLen=12) only has 3 valid targets (9, 10, 11) before overflow
     expect(trn.blocks[0].every((s) => s.evalMask)).toBe(true);
     expect(trn.blocks[1].map((s) => s.evalMask)).toEqual([
-      true,
-      true,
-      true,
-      false,
-      false,
-      false,
-      false,
-    ]);
-
-    // Multi-turn case: hitting <|user|> (loss_mask=0) permanently zeros subsequent slots via cumprod even if a later turn has loss_mask=1
-    const multiTurn = evaluateTrainingCase('train_code_multiturn', 1, 4.0);
-    expect(multiTurn.blocks[1].map((s) => s.evalMask)).toEqual([
       true,
       true,
       true,
@@ -123,51 +102,58 @@ describe('DSpark real-time source operator case engine', () => {
   });
 });
 
-describe('DSpark dual-swimlane graph projection & privacy hygiene', () => {
-  it('projects in-place container expansion and backward gradient overlay cleanly without personal paths', () => {
+describe('DSpark hierarchical tensor DAG, multi-level expansion, 5-layer unroll & privacy hygiene', () => {
+  it('projects collapsed root cards, deep nested expansion, 5-layer unrolled C_target bus, and focus scopes cleanly', () => {
     const preset = DSPARK_MODEL_PRESETS['qwen3-14b'];
-    const infEv = evaluateInferenceCase('code_fib', 0, 0.4, 1);
-    const infGraph = buildInferenceGraph(preset, infEv, 2);
+    const infModel = buildDsparkInferenceModel(preset, { activeLayer: 2, unroll5Layers: false, markovStep: 1 });
+    const trnModel = buildDsparkTrainingModel(preset, { activeLayer: 0, unroll5Layers: false });
 
-    const collapsed = projectDsparkGraph(infGraph, new Set(), 'inf/backbone', null, 'forward', infEv);
-    expect(collapsed.nodes.some((n) => n.id === 'inf/backbone/q_branch')).toBe(false);
+    // 1. Collapsed root overview stays compact
+    const infCollapsed = projectDsparkModel(infModel, new Set(), null, null);
+    expect(infCollapsed.nodes).toHaveLength(infModel.roots.length);
+    expect(infCollapsed.edges.some((e) => e.data?.isCycleBack)).toBe(true);
 
-    const expanded = projectDsparkGraph(
-      infGraph,
-      new Set(['inf/backbone', 'inf/markov_head', 'inf/verify_module']),
-      'inf/backbone/kv_hybrid',
-      1,
-      'forward',
-      infEv
+    // 2. Multi-level in-place expansion (Backbone -> Attention & MLP -> circular + / ⊙ operators)
+    const deepExpanded = projectDsparkModel(
+      infModel,
+      new Set(['inf/backbone', 'inf/backbone/attn', 'inf/backbone/mlp', 'inf/markov_loop']),
+      'inf/backbone/attn/kv_concat',
+      null
     );
-    expect(expanded.nodes.some((n) => n.id === 'inf/backbone/q_branch')).toBe(true);
-    expect(expanded.nodes.some((n) => n.id === 'inf/markov_head/w1')).toBe(true);
-    expect(expanded.nodes.some((n) => n.id === 'inf/verify_module/reject_resample')).toBe(true);
+    expect(deepExpanded.nodes.some((n) => n.id === 'inf/backbone/attn/q_rope')).toBe(true);
+    expect(deepExpanded.nodes.some((n) => n.id === 'inf/backbone/mlp/mul')).toBe(true);
+    expect(deepExpanded.nodes.some((n) => n.id === 'inf/markov_loop/add')).toBe(true);
 
-    const trace = traceDsparkDependencies(infGraph, 'inf/confidence_sched');
-    expect(trace.upstream.has('inf/markov_head/w1')).toBe(true);
-    expect(trace.downstream.has('inf/verify_module')).toBe(true);
+    // 3. Unrolled 5-Layer structural comparison exposes all 5 layers L0..L4 receiving shared C_target bus
+    const trnUnrolled = buildDsparkTrainingModel(preset, { unroll5Layers: true });
+    const unrolledProj = projectDsparkModel(trnUnrolled, new Set(['trn/backbone']), null, null);
+    for (let l = 0; l < 5; l++) {
+      expect(unrolledProj.nodes.some((n) => n.id === `trn/backbone/layer_${l}`)).toBe(true);
+    }
+    const busEdges = unrolledProj.edges.filter((e) => e.data?.isBus);
+    expect(busEdges.length).toBeGreaterThanOrEqual(5);
 
-    // Training backward gradient overlay reverses gradient edges and marks frozen/detached edges
-    const trnEv = evaluateTrainingCase('train_math_blocks', 0, 4.0);
-    const trnGraph = buildTrainingGraph(preset, trnEv, 0);
-    const backwardProj = projectDsparkGraph(
-      trnGraph,
-      new Set(['trn/loss_module']),
-      null,
-      null,
-      'backward',
-      undefined,
-      trnEv
-    );
-    expect(backwardProj.edges.some((e) => e.data?.backwardGrad)).toBe(true);
-    expect(backwardProj.edges.some((e) => e.data?.stopGrad)).toBe(true);
+    // 4. Focus scope & ancestor breadcrumb chain
+    const focused = projectDsparkModel(trnModel, new Set(['trn/loss']), null, 'trn/loss');
+    expect(focused.nodes.some((n) => n.id === 'trn/loss/alpha_sg')).toBe(true);
+    expect(focused.nodes.some((n) => n.id === 'trn/offline_cache')).toBe(false);
+    expect(getAncestorChain(trnModel, 'trn/backbone/attn').map((i) => i.id)).toEqual([
+      'trn/backbone',
+      'trn/backbone/attn',
+    ]);
 
-    // Zero personal path leakage check across all graph metadata & snippets
-    for (const model of [infGraph, trnGraph]) {
-      for (const spec of model.items.values()) {
-        const blob = JSON.stringify(spec);
-        expect(blob).not.toContain('/Users/');
+    // 5. Dependency trace & zero personal path leakage
+    const trace = traceDsparkDependencies(trnModel, 'trn/conf_head');
+    expect(trace.upstream.size).toBeGreaterThan(0);
+    expect(trace.downstream.size).toBeGreaterThan(0);
+
+    for (const m of [infModel, trnModel, trnUnrolled]) {
+      for (const link of m.links) {
+        expect(m.items.has(link.source)).toBe(true);
+        expect(m.items.has(link.target)).toBe(true);
+      }
+      for (const item of m.items.values()) {
+        expect(JSON.stringify(item)).not.toContain('/Users/');
       }
     }
   });

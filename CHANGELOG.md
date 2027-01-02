@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.47 · DSpark 清爽多级张量流架构画布重构（全画幅无侧栏 · 多级原地展开 · 单层循环 ×5 ⇄ 5 层串联母线对比）
+
+2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **全画幅纯净中心画布与分层渐进披露张量卡**：重构 `DsparkWorkspace.tsx`、`DsparkNode.tsx`、`DsparkEdge.tsx`、`DsparkInspector.tsx` 与 `styles-dspark.css`（移除挤压画布的 `DsparkCasePanel.tsx` 侧栏与多行顶栏，保留 `46px` 单行不换行工具栏与零闪烁同步受控视口 `computeFittedViewport`）；顶层采用无公式干扰的双行无截断浅彩模块卡、底部输出张量胶囊与 `B/H/T/D/V` 五色语义维度，点击 `›` 多级原地展开后再呈现内部变量 KaTeX 公式、圆形 `+` / `⊙` 算子节点与 `.detach()` 停止梯度虚线卡，并修复 `@xyflow/react` v12 动态更新时顶层 `width/height` 缺失导致的双击穿透问题。
+- **全量 `DeepSpec` 多级张量 DAG、`5层串联母线` 对照与 Sugiyama 防交叉自动布局**：重构 `src/domain/dspark-graph.ts`，完整建模推理闭环与训练全链路三级子模块（覆盖 `prepare_target_cache.py`、`parser.py`、`common.py`、`qwen3/modeling.py`、`markov_head.py`、`loss.py`、`draft_ops.py`、`evaluator.py`、`base_evaluator.py`、`sampling.py`），在 `5× Qwen3DSparkDecoderLayer` 容器子栏提供「单层循环 ×5（`L0..L4`）⇄ 5层串联母线（`Layer #0..#4` 串行草稿流对比右侧 `C_target` / `M_flex` 并联只读广播干线）」即时切换；内置递归 Sugiyama 四遍重心排序、左/右最近外侧跳线通道自动分流、广播母线标签去重、`⤢` 子图独立聚焦面包屑与双击检视源码公式详情。
+
+156 项前端单元测试（33 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.46 · DSpark 训练与推理源码级双流架构图工作台（5 层双流主干原地拆解 · 实时算子 Case 推演 · 不遮挡源码数据抽屉）
 
 2027-01-01，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

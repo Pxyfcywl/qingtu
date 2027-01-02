@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.46](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.46) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.47](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.47) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.46 · DSpark 训练与推理源码级双流架构图工作台（5 层双流主干原地拆解 · 实时算子 Case 流向推演 · 不遮挡源码数据分屏抽屉）（2027-01-01）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.47 · DSpark 清爽多级张量流架构画布重构（全画幅无侧栏 · 多级原地展开 · 单层循环 ×5 ⇄ 5 层串联母线对比）（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.47：DSpark 清爽多级张量流架构画布重构（全画幅无侧栏 · 多级原地展开 · `5层串联母线` 对比）
+
+针对 `v0.1.46` 单屏同时塞入左右侧栏、文字说明与公式导致信息密度过高的问题，本版将「DSpark 架构图」重构为**全画幅纯净中心画布 + 按需分层披露的多级张量流 DAG**：
+
+- **顶层极简清爽 · 展开看数学拼接与五色维度演化**：移除左右常驻侧栏与多行顶栏，精简为 `46px` 单行顶栏；顶层收起态仅展示功能角色徽标、完整无截断模块名、底部输出张量变量胶囊（`H_ctx`、`C_target`、`M_flex`、`H_out`、`x_draft`、`I_verify`、`L_total`）与 `B / H / S·T / D·r / V` 五色语义维度；点击模块右上角 `›` 多级原地展开后，内部变量卡再呈现纯粹的 KaTeX 数学变换公式、维度过渡箭头与圆形 `+` / `⊙` 算子节点。
+- **`单层循环 ×5 ⇄ 5层串联母线` 一键结构对照 + 防交叉自动布线**：展开 `5× Qwen3DSparkDecoderLayer` 后，既可在「单层循环 ×5」下切层（`L0 ~ L4`）并继续二级下钻查看 `Qwen3DSparkAttention`（仅草稿 Q 尾部切片 RoPE + 双源拼接 KV）与 `Qwen3MLP (SwiGLU)`，也可一键切至「5层串联母线」直观对比中间草稿流 `h_0 → h_5` 逐层串行与右侧 `C_target` / `M_flex` 只读母线并联横插 5 层 K/V 的异构拓扑；内置 Sugiyama 四遍重心防交叉布局与左/右最近外侧跳线分流，支持 `⤢` 子模块独立聚焦面包屑与双击查看 `DeepSpec` 源码公式详情。[查看 DSpark 架构图指南](docs/dspark-architecture.md) · [v0.1.47 安装与更新说明](docs/release/0.1.47-install.md)。
 
 ## v0.1.46：DSpark 训练与推理源码级双流架构图工作台（5 层双流主干原地拆解 · 实时 Case 推演 · 源码切面抽屉）
 
