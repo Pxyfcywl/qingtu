@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.51](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.51) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.52](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.52) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.51 · 原位文字评论极简 Markdown 升级与 DSpark 严格单向零折返多色连线优化（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.52 · 知识网络跨卡连线自动弧线避障（消除「先 2 层再 1 层」共线错觉）与连线模式极简去横幅（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.52：知识网络跨卡连线自动弧线避障与连线模式极简去横幅
+
+针对蜂窝知识网络中多分支节点跨格连线从中间卡片背后直穿、以及连线模式顶部提示横幅偏冗长的问题，完成两项体验修复：
+
+- **跨卡连线自动弧线避障 + 新节点无遮挡错位排布**：当两个直连节点之间恰好隔着其它节点卡片（例如枢纽节点超过 6 个子问题外推至第 2 环、或通过全图连线建立跨区连接）时，连线不再沿直线从中间 `2层` 卡片背后穿过造成“`✓ — 2层 — 1层`”的假串接错觉，而是自动沿行间空隙生成平滑避障弧线直接连通目标 `1层` 节点；同时新增追问与蜂窝重排优先选择视线无遮挡的交错通道，从源头避免共线遮挡。
+- **移除全图连线模式顶部黄色悬浮提示条**：点击右上角「连线」后直接散开全图迷雾并将该按钮切换为「完成连线」，不再在画布顶部中央弹出长条提示横幅。[查看知识网络指南](docs/knowledge-network.md) · [v0.1.52 安装与更新说明](docs/release/0.1.52-install.md)。
 
 ## v0.1.51：原位文字评论极简 Markdown 升级与 DSpark 严格单向零折返多色连线优化
 

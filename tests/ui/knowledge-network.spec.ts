@@ -66,9 +66,9 @@ test('知识网络：蜂窝探照灯 1/2 层清晰与 3/4/5+ 层渐隐、单击�
   // 原本不可见的第 5 层节点现在变为 4 跳微弱可见
   await expect(cardByTitle('第5层追问问题')).toHaveAttribute('data-net-tier', 'fade4');
 
-  // 6. 点击「连线」按钮：全图所有节点全部 100% 可见，点击第 5 层节点直接建立跨层连接！
+  // 6. 点击「连线」按钮：不弹出遮挡顶部的黄色提示横幅，全图所有节点全部 100% 可见，点击第 5 层节点直接建立跨层连接！
   await page.locator('.network-top-right-hud').getByRole('button', { name: '连线', exact: true }).click();
-  await expect(page.locator('.network-link-banner')).toBeVisible();
+  await expect(page.locator('.network-link-banner')).toHaveCount(0);
   await expect(cardByTitle('第5层追问问题')).toHaveAttribute('data-net-tier', 'link');
   // 即使第 5 层在屏幕较远处，也可在连线模式下自由拖动画布找到它并点击连线
   const q5BeforePan = await cardByTitle('第5层追问问题').boundingBox();

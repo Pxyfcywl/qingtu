@@ -415,45 +415,7 @@
   white-space: nowrap;
 }
 
-/* Top-Center Link Mode Full-Map Banner & Screen-Center Spotlight Reticle */
-.network-link-banner {
-  position: absolute;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 12;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: min(680px, calc(100% - 340px));
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: #fff8ed;
-  border: 1.5px solid #f2c288;
-  color: #8f4b10;
-  font-size: 12px;
-  box-shadow: 0 6px 22px rgba(184, 98, 27, 0.14);
-}
-
-.network-link-banner strong {
-  font-weight: 700;
-}
-
-.network-link-done-btn {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #178e87;
-  color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.network-link-done-btn:hover {
-  background: #137a74;
-}
-
+/* Screen-Center Spotlight Reticle */
 .network-spotlight-reticle {
   position: absolute;
   left: 50%;
@@ -517,6 +479,7 @@
 }
 
 .network-link-preview-line {
+  fill: none;
   stroke-width: 2.2;
   stroke-dasharray: 6 5;
   pointer-events: none;
@@ -775,6 +738,7 @@
   gap: 5px;
   font-weight: 600;
   color: #5b7184;
+  white-space: nowrap;
 }
 
 .network-role-tag.is-anchor {

@@ -27,6 +27,7 @@ import { savePng } from '../bridge';
 import {
   addQuestionNode,
   buildNetworkDirectoryTree,
+  buildObstacleAvoidingEdgePath,
   computeGlobalRadarLayout,
   computeSpotlightGraphState,
   connectNetworkNodes,
@@ -41,6 +42,7 @@ import {
   NETWORK_COLOR_META,
   NETWORK_COLORS,
   resolveNetworkNodeColor,
+  type RoutedNetworkEdge,
 } from '../domain/network';
 import type { NetworkNodeColor, QuestionMastery } from '../domain/types';
 import { getNetworkViewSession, saveNetworkViewSession } from '../domain/workspace-session';
@@ -381,7 +383,7 @@ export default function KnowledgeNetwork({
               !(
                 el instanceof HTMLElement &&
                 el.matches(
-                  '.network-top-right-hud,.network-link-banner,.network-tree-panel,.network-tree-minimized,.network-finder-popover,.network-zoom-bar,.network-drawer-reopen,.network-card-drawer'
+                  '.network-top-right-hud,.network-tree-panel,.network-tree-minimized,.network-finder-popover,.network-zoom-bar,.network-drawer-reopen,.network-card-drawer'
                 )
               ),
           });
@@ -775,6 +777,26 @@ export default function KnowledgeNetwork({
       return aRed + aCenter - (bRed + bCenter);
     });
 
+  // Route every visible edge so non-adjacent links cleanly curve around intermediate cards
+  // instead of slicing straight behind a middle 2-hop card
+  const visibleNodeObstacles = allNodes
+    .filter(n => linkMode || Boolean(spotlight.nodes[n.id]?.visible))
+    .map(n => ({ id: n.id, x: n.position.x, y: n.position.y }));
+
+  const routedEdgeById = new Map<string, RoutedNetworkEdge>();
+  for (const edge of visibleEdges) {
+    const nA = doc.nodes[edge.source];
+    const nB = doc.nodes[edge.target];
+    if (!nA || !nB) continue;
+    const obstacles = visibleNodeObstacles.filter(
+      item => item.id !== edge.source && item.id !== edge.target
+    );
+    routedEdgeById.set(
+      edge.id,
+      buildObstacleAvoidingEdgePath(nA.position, nB.position, obstacles)
+    );
+  }
+
   return (
     <div className="network-workspace" aria-label="探照灯蜂窝知识网络工作区">
       <section ref={stageRef} className="network-graph-pane" aria-label="视野探照灯知识网络图谱">
@@ -894,27 +916,6 @@ export default function KnowledgeNetwork({
                 <span>核心事项</span>
               </button>
             )}
-          </div>
-        )}
-
-        {/* TOP-CENTER: Full-Map Link Mode Banner when active */}
-        {linkMode && (
-          <div className="network-link-banner" role="status">
-            <Link2 size={14} />
-            <span>
-              <strong>全图连线模式</strong>：已显示全部 {allNodes.length} 个节点 · 自由拖动视野，点击任意节点即可与中心
-              <strong>「{centerNode.title || '当前中心节点'}」</strong>连接或取消连接
-            </span>
-            <button
-              type="button"
-              className="network-link-done-btn"
-              onClick={() => {
-                setLinkMode(false);
-                setHoverNodeId(null);
-              }}
-            >
-              完成连线
-            </button>
           </div>
         )}
 
@@ -1272,8 +1273,6 @@ export default function KnowledgeNetwork({
                 const sA = spotlight.nodes[edge.source];
                 const sB = spotlight.nodes[edge.target];
                 if (!nA || !nB || !sA || !sB) return null;
-                const a = nA.position;
-                const b = nB.position;
                 const touchesCenter = edge.source === centerId || edge.target === centerId;
                 const isRedTrail = spotlight.redEdgeIds.has(edge.id);
                 const edgeOpacity = linkMode
@@ -1282,11 +1281,15 @@ export default function KnowledgeNetwork({
                     : 0.45
                   : Math.min(sA.opacity, sB.opacity);
                 const isFadedDashed = !linkMode && !isRedTrail && (sA.dashed || sB.dashed);
-                const d = `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
+                const routed = routedEdgeById.get(edge.id);
+                const d =
+                  routed?.path ??
+                  `M ${nA.position.x} ${nA.position.y} L ${nB.position.x} ${nB.position.y}`;
                 return (
                   <path
                     key={edge.id}
                     d={d}
+                    data-curved={routed?.curved ? 'true' : undefined}
                     style={{ opacity: edgeOpacity }}
                     data-prev-trail={isRedTrail ? 'true' : undefined}
                     className={`network-edge-line ${touchesCenter ? 'is-primary' : ''} ${isFadedDashed ? 'is-chord' : ''} ${isRedTrail ? 'is-prev-trail' : ''} ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
@@ -1307,12 +1310,16 @@ export default function KnowledgeNetwork({
                   const a = centerNode.position;
                   const b = doc.nodes[hoverNodeId].position;
                   const alreadyConnected = spotlight.directNeighborIds.has(hoverNodeId);
+                  const previewRoute = buildObstacleAvoidingEdgePath(
+                    a,
+                    b,
+                    visibleNodeObstacles.filter(
+                      item => item.id !== centerId && item.id !== hoverNodeId
+                    )
+                  );
                   return (
-                    <line
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
+                    <path
+                      d={previewRoute.path}
                       className={`network-link-preview-line ${alreadyConnected ? 'is-disconnect' : 'is-connect'}`}
                     />
                   );
@@ -1329,8 +1336,9 @@ export default function KnowledgeNetwork({
               if (!nA || !nB || !sA || !sB) return null;
               const edgeOpacity = linkMode ? 1 : Math.min(sA.opacity, sB.opacity);
               if (edgeOpacity < 0.25) return null;
-              const lx = (nA.position.x + nB.position.x) * 0.5;
-              const ly = (nA.position.y + nB.position.y) * 0.5;
+              const routed = routedEdgeById.get(edge.id);
+              const lx = routed?.labelX ?? (nA.position.x + nB.position.x) * 0.5;
+              const ly = routed?.labelY ?? (nA.position.y + nB.position.y) * 0.5;
               const text =
                 selectedEdgeId === edge.id
                   ? edge.label || '已选连线 · 按 Delete 断开'

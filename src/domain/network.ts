@@ -882,8 +882,174 @@ export function computeGlobalRadarLayout(doc: MindDocument): Record<string, Rada
 
 // ---- Spatially Stable Axial Honeycomb World Layout & Panning Spotlight Fog-of-War ----
 
-export const HONEYCOMB_DX = 232;
-export const HONEYCOMB_DY = 114;
+export const HONEYCOMB_DX = 248;
+export const HONEYCOMB_DY = 124;
+
+/**
+ * Exact Liang-Barsky check: returns true if the interior [0.10, 0.90] of segment A->B
+ * slices through an obstacle card's padded bounding box [ox - halfW, ox + halfW] x [oy - halfH, oy + halfH].
+ */
+export function segmentHitsCardBox(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  ox: number,
+  oy: number,
+  halfW = 104,
+  halfH = 47
+): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  let t0 = 0.1;
+  let t1 = 0.9;
+
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-6) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+
+  return (
+    clip(-dx, ax - (ox - halfW)) &&
+    clip(dx, ox + halfW - ax) &&
+    clip(-dy, ay - (oy - halfH)) &&
+    clip(dy, oy + halfH - ay) &&
+    t0 <= t1
+  );
+}
+
+export interface RoutedNetworkEdge {
+  path: string;
+  labelX: number;
+  labelY: number;
+  curved: boolean;
+}
+
+/**
+ * Routes an edge between `a` and `b`: uses a straight line when unobstructed, or
+ * smoothly arches around any intermediate obstacle card(s) so an edge never hides behind
+ * an unrelated middle card (preventing false "0层 -> 2层 -> 1层" collinear illusions).
+ */
+export function buildObstacleAvoidingEdgePath(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  obstacles: readonly { x: number; y: number }[]
+): RoutedNetworkEdge {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 24 || obstacles.length === 0) {
+    return {
+      path: `M ${a.x} ${a.y} L ${b.x} ${b.y}`,
+      labelX: (a.x + b.x) * 0.5,
+      labelY: (a.y + b.y) * 0.5,
+      curved: false,
+    };
+  }
+
+  let hasCollision = false;
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    if (segmentHitsCardBox(a.x, a.y, b.x, b.y, obs.x, obs.y, 104, 47)) {
+      hasCollision = true;
+      break;
+    }
+  }
+  if (!hasCollision) {
+    return {
+      path: `M ${a.x} ${a.y} L ${b.x} ${b.y}`,
+      labelX: (a.x + b.x) * 0.5,
+      labelY: (a.y + b.y) * 0.5,
+      curved: false,
+    };
+  }
+
+  // Canonical normal oriented upward (ny < 0, or nx < 0 when vertical) so curve direction is order-invariant
+  let nx = -dy / len;
+  let ny = dx / len;
+  if (ny > 0 || (Math.abs(ny) < 1e-6 && nx > 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+
+  const mags = [80, 108, 138, 172, 210];
+  let bestC1 = { x: a.x + dx * 0.22 + nx * 80, y: a.y + dy * 0.22 + ny * 80 };
+  let bestC2 = { x: a.x + dx * 0.78 + nx * 80, y: a.y + dy * 0.78 + ny * 80 };
+  let bestPenalty = Infinity;
+  let bestClearance = -Infinity;
+
+  for (const mag of mags) {
+    let foundCleanAtMag = false;
+    for (const side of [1, -1] as const) {
+      const H = side * mag;
+      const c1x = a.x + dx * 0.22 + nx * H;
+      const c1y = a.y + dy * 0.22 + ny * H;
+      const c2x = a.x + dx * 0.78 + nx * H;
+      const c2y = a.y + dy * 0.78 + ny * H;
+
+      let penalty = 0;
+      let minClearance = Infinity;
+
+      for (let k = 0; k <= 15; k++) {
+        const t = 0.08 + (k / 15) * 0.84;
+        const mt = 1 - t;
+        const px =
+          mt * mt * mt * a.x +
+          3 * mt * mt * t * c1x +
+          3 * mt * t * t * c2x +
+          t * t * t * b.x;
+        const py =
+          mt * mt * mt * a.y +
+          3 * mt * mt * t * c1y +
+          3 * mt * t * t * c2y +
+          t * t * t * b.y;
+
+        for (let i = 0; i < obstacles.length; i++) {
+          const obs = obstacles[i];
+          const adx = Math.abs(px - obs.x);
+          const ady = Math.abs(py - obs.y);
+          if (adx < 103 && ady < 46) {
+            penalty += 1 - Math.max(adx / 103, ady / 46) + 0.25;
+            minClearance = 0;
+          } else {
+            const clear = Math.hypot(Math.max(0, adx - 98), Math.max(0, ady - 42));
+            if (clear < minClearance) minClearance = clear;
+          }
+        }
+      }
+
+      if (
+        penalty < bestPenalty - 1e-6 ||
+        (Math.abs(penalty - bestPenalty) <= 1e-6 && minClearance > bestClearance)
+      ) {
+        bestPenalty = penalty;
+        bestClearance = minClearance;
+        bestC1 = { x: c1x, y: c1y };
+        bestC2 = { x: c2x, y: c2y };
+      }
+      if (penalty === 0) foundCleanAtMag = true;
+    }
+    if (foundCleanAtMag && bestPenalty === 0) break;
+  }
+
+  const midX = 0.125 * a.x + 0.375 * bestC1.x + 0.375 * bestC2.x + 0.125 * b.x;
+  const midY = 0.125 * a.y + 0.375 * bestC1.y + 0.375 * bestC2.y + 0.125 * b.y;
+
+  return {
+    path: `M ${a.x} ${a.y} C ${Math.round(bestC1.x)} ${Math.round(bestC1.y)}, ${Math.round(bestC2.x)} ${Math.round(bestC2.y)}, ${b.x} ${b.y}`,
+    labelX: midX,
+    labelY: midY,
+    curved: true,
+  };
+}
 
 const HEX_RING_DIRECTIONS: readonly [number, number][] = [
   [1, 0],
@@ -1042,6 +1208,7 @@ export function layoutNetworkHoneycomb(doc: MindDocument): void {
     }
 
     const minPreferredRing = Math.min(maxRing - 1, Math.max(1, depth));
+    const placedAll = [...placedCoords.entries()];
     let bestIdx = -1;
     let bestScore = Infinity;
     for (let i = 1; i < slots.length; i++) {
@@ -1049,7 +1216,16 @@ export function layoutNetworkHoneycomb(doc: MindDocument): void {
       const s = slots[i];
       const dist = Math.hypot(s.x - targetX, (s.y - targetY) * 1.15);
       const inwardPenalty = s.ring < minPreferredRing ? (minPreferredRing - s.ring) * 140 : 0;
-      const score = dist + inwardPenalty;
+      let sightlinePenalty = 0;
+      for (const nb of placedNeighbors) {
+        for (const [, op] of placedAll) {
+          if ((op.x === nb.x && op.y === nb.y) || (op.x === s.x && op.y === s.y)) continue;
+          if (segmentHitsCardBox(nb.x, nb.y, s.x, s.y, op.x, op.y, 104, 47)) {
+            sightlinePenalty += 520;
+          }
+        }
+      }
+      const score = dist + inwardPenalty + sightlinePenalty;
       if (score < bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -1084,14 +1260,26 @@ export function findOpenHoneycombSlot(
   const outUy = anchorNorm > 20 ? ay / anchorNorm : -1;
 
   const localOffsets = buildHoneycombSlots(14);
+  let fallbackBest: { x: number; y: number } | null = null;
+  let fallbackBestScore = -Infinity;
+
   for (let ring = 1; ring <= 14; ring++) {
-    let best: { x: number; y: number } | null = null;
-    let bestScore = -Infinity;
+    let cleanBest: { x: number; y: number } | null = null;
+    let cleanBestScore = -Infinity;
     for (const slot of localOffsets) {
       if (slot.ring !== ring) continue;
       const cx = ax + slot.x;
       const cy = ay + slot.y;
       if (!isPositionFree(cx, cy, occupied)) continue;
+
+      let obstructions = 0;
+      for (let i = 0; i < occupied.length; i++) {
+        const op = occupied[i];
+        if (Math.abs(op.x - ax) < 2 && Math.abs(op.y - ay) < 2) continue;
+        if (segmentHitsCardBox(ax, ay, cx, cy, op.x, op.y, 104, 47)) {
+          obstructions += 1;
+        }
+      }
 
       const dLen = Math.max(1, Math.hypot(slot.x, slot.y));
       const outwardDot = (slot.x / dLen) * outUx + (slot.y / dLen) * outUy;
@@ -1100,17 +1288,25 @@ export function findOpenHoneycombSlot(
         const sd = Math.hypot(cx - sib.x, cy - sib.y);
         if (sd < minSiblingDist) minSiblingDist = sd;
       }
-      const score =
-        (anchorNorm > 20 ? outwardDot * 120 : 0) + Math.min(420, minSiblingDist) * 0.45;
-      if (score > bestScore) {
-        bestScore = score;
-        best = { x: cx, y: cy };
+      const baseScore =
+        (anchorNorm > 20 ? outwardDot * 120 : 0) +
+        Math.min(420, minSiblingDist) * 0.45 -
+        ring * 28;
+      const score = baseScore - obstructions * 900;
+
+      if (obstructions === 0 && score > cleanBestScore) {
+        cleanBestScore = score;
+        cleanBest = { x: cx, y: cy };
+      }
+      if (score > fallbackBestScore) {
+        fallbackBestScore = score;
+        fallbackBest = { x: cx, y: cy };
       }
     }
-    if (best) return best;
+    if (cleanBest) return cleanBest;
   }
 
-  return { x: ax + HONEYCOMB_DX, y: ay };
+  return fallbackBest ?? { x: ax + HONEYCOMB_DX, y: ay };
 }
 
 export type SpotlightVisibilityTier =

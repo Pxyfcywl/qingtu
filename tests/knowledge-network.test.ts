@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   addQuestionNode,
   buildNetworkDirectoryTree,
+  buildObstacleAvoidingEdgePath,
   computeConcentricNeighborhood,
   computeGlobalRadarLayout,
   computeSpotlightGraphState,
@@ -14,6 +15,7 @@ import {
   removeNetworkNode,
   resolveNetworkNodeColor,
   resolvePreviousFocusTrail,
+  segmentHitsCardBox,
   updateNetworkEdgeLabel,
 } from '../src/domain/network';
 import { validateDocument } from '../src/domain/tree';
@@ -220,5 +222,48 @@ describe('知识网络（同心双环 2-Hop + 目录树 + 上一题红线 + 历�
         fog.nodes
       )
     ).toBe(h1);
+  });
+
+  it('超过 6 个直连子问题时优先选择无遮挡交错槽位，且跨节点直连边自动弧线绕开中间卡片（避免伪造「0层—2层—1层」假象）', () => {
+    // 1. 同一锚点连续延展 10 个直连子问题：前 6 个占满第 1 环后，第 7~10 个应优先选无遮挡错位通道，不直接压在第 1 环卡片正后方
+    const doc = newNetworkDocument('问问题');
+    const children: string[] = [];
+    for (let i = 1; i <= 10; i++) {
+      children.push(addQuestionNode(doc, doc.rootId, { title: `追问 ${i}` }));
+    }
+    const rootPos = doc.nodes[doc.rootId].position;
+    for (let i = 6; i < 10; i++) {
+      const childPos = doc.nodes[children[i]].position;
+      const blockedBySibling = children.some((otherId, idx) => {
+        if (idx === i) return false;
+        const op = doc.nodes[otherId].position;
+        return segmentHitsCardBox(rootPos.x, rootPos.y, childPos.x, childPos.y, op.x, op.y, 104, 47);
+      });
+      expect(blockedBySibling).toBe(false);
+    }
+
+    // 2. 即使在已有历史坐标或跨图手动连线中三点共线（verify[-464,0] — Model[-232,0] — 问问题[0,0]），
+    //    直连边 verify <-> 问问题 也必须自动生成避障弧线绕过中间 2 层卡片 Model，绝不从卡片背后直穿
+    const routed = buildObstacleAvoidingEdgePath(
+      { x: -464, y: 0 },
+      { x: 0, y: 0 },
+      [
+        { x: -232, y: 0 },
+        { x: -348, y: -114 },
+        { x: -116, y: -114 },
+      ]
+    );
+    expect(routed.curved).toBe(true);
+    expect(routed.path.startsWith('M -464 0 C ')).toBe(true);
+    expect(Math.abs(routed.labelY)).toBeGreaterThan(48);
+
+    // 相邻无遮挡连线继续保持简洁直线
+    const direct = buildObstacleAvoidingEdgePath(
+      { x: -232, y: 0 },
+      { x: 0, y: 0 },
+      [{ x: -464, y: 0 }]
+    );
+    expect(direct.curved).toBe(false);
+    expect(direct.path).toBe('M -232 0 L 0 0');
   });
 });

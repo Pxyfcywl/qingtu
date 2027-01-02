@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.52 · 知识网络跨卡连线自动弧线避障与连线模式极简去横幅
+
+2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **跨卡连线自动弧线避障与无遮挡交错排布**：在 `src/domain/network.ts` 新增 `segmentHitsCardBox`（Liang-Barsky 精确线段卡片碰撞检测）与 `buildObstacleAvoidingEdgePath`（三次贝塞尔自动避障弧线路由），并在 `KnowledgeNetwork.tsx` 接入全部可见边与连线悬停预览线——当两个直连节点之间存在中间卡片时，连线自动沿行间空隙平滑绕过中间卡片，彻底消除直线从 `2层` 卡片背后穿过造成“`✓ — 2层 — 1层`”的视觉错觉；同时升级 `findOpenHoneycombSlot`、`layoutNetworkHoneycomb` 与蜂窝间距（`248 × 124`），当单节点关联超过 6 个子问题时自动优先落入无视线遮挡的交错槽位。
+- **去除连线模式顶部黄色提示横幅**：移除 `KnowledgeNetwork.tsx` 与 `styles-network.css` 中的 `.network-link-banner` 顶部悬浮横幅，仅通过右上角工具栏「连线 ⇄ 完成连线」状态与卡片角标完成零遮挡交互。
+
+159 项前端单元测试（33 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.51 · 原位文字评论极简 Markdown 升级与 DSpark 严格单向零折返多色连线优化
 
 2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
