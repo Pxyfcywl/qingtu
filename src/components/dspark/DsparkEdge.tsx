@@ -1,5 +1,66 @@
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Position, type EdgeProps } from '@xyflow/react';
-import type { ExplorerFlowEdge } from '../../domain/dspark-graph';
+import { BaseEdge, EdgeLabelRenderer, type EdgeProps } from '@xyflow/react';
+import Formula from '../Formula';
+import type { DsparkFlowEdge, Waypoint } from '../../domain/dspark-graph';
+
+function buildRoundedOrthogonalPath(rawPts: Waypoint[], radius = 7): string {
+  // Collapse consecutive duplicate or near-zero segments
+  const pts: Waypoint[] = [];
+  for (const p of rawPts) {
+    const prev = pts[pts.length - 1];
+    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 0.75) {
+      pts.push(p);
+    }
+  }
+  // Remove collinear intermediate vertices
+  const clean: Waypoint[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0 || i === pts.length - 1) {
+      clean.push(pts[i]);
+      continue;
+    }
+    const a = clean[clean.length - 1];
+    const b = pts[i];
+    const c = pts[i + 1];
+    const collinearX = Math.abs(a.x - b.x) < 0.8 && Math.abs(b.x - c.x) < 0.8;
+    const collinearY = Math.abs(a.y - b.y) < 0.8 && Math.abs(b.y - c.y) < 0.8;
+    if (!collinearX && !collinearY) clean.push(b);
+  }
+
+  if (clean.length === 0) return '';
+  if (clean.length === 1) return `M ${clean[0].x} ${clean[0].y}`;
+  if (clean.length === 2) {
+    return `M ${clean[0].x} ${clean[0].y} L ${clean[1].x} ${clean[1].y}`;
+  }
+
+  let d = `M ${clean[0].x} ${clean[0].y}`;
+  for (let i = 1; i < clean.length - 1; i++) {
+    const prev = clean[i - 1];
+    const curr = clean[i];
+    const next = clean[i + 1];
+
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const len1 = Math.hypot(dx1, dy1);
+
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len2 = Math.hypot(dx2, dy2);
+
+    const r = Math.min(radius, len1 * 0.45, len2 * 0.45);
+    if (r < 1) {
+      d += ` L ${curr.x} ${curr.y}`;
+      continue;
+    }
+    const pInX = curr.x - (dx1 / len1) * r;
+    const pInY = curr.y - (dy1 / len1) * r;
+    const pOutX = curr.x + (dx2 / len2) * r;
+    const pOutY = curr.y + (dy2 / len2) * r;
+    d += ` L ${pInX} ${pInY} Q ${curr.x} ${curr.y} ${pOutX} ${pOutY}`;
+  }
+  const end = clean[clean.length - 1];
+  d += ` L ${end.x} ${end.y}`;
+  return d;
+}
 
 export default function DsparkEdge({
   id,
@@ -7,48 +68,70 @@ export default function DsparkEdge({
   sourceY,
   targetX,
   targetY,
-  sourcePosition,
-  targetPosition,
   data,
   style,
   markerEnd,
-  label,
-}: EdgeProps<ExplorerFlowEdge>) {
-  let [path, x, y] = getSmoothStepPath({
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    sourcePosition,
-    targetPosition,
-    borderRadius: 8,
-    offset: 24,
-  });
+}: EdgeProps<DsparkFlowEdge>) {
+  const wps = data?.waypoints ?? [];
+  let alignedPts: Waypoint[];
 
-  if (data?.lane !== undefined) {
-    const lane = data.lane;
-    path =
-      targetPosition === Position.Right
-        ? `M ${sourceX} ${sourceY} ${sourcePosition === Position.Right ? '' : `V ${sourceY + 24}`} H ${lane} V ${targetY} H ${targetX}`
-        : `M ${sourceX} ${sourceY} V ${sourceY + 16} Q ${sourceX} ${sourceY + 24} ${sourceX + 8} ${sourceY + 24} H ${lane - 8} Q ${lane} ${sourceY + 24} ${lane} ${sourceY + 32} V ${targetY - 32} Q ${lane} ${targetY - 24} ${lane - 8} ${targetY - 24} H ${targetX + 8} Q ${targetX} ${targetY - 24} ${targetX} ${targetY - 16} V ${targetY}`;
-    x = lane + 8;
-    y = (sourceY + targetY) / 2;
+  if (wps.length <= 2) {
+    if (Math.abs(sourceY - targetY) < 1.5) {
+      alignedPts = [
+        { x: sourceX, y: sourceY },
+        { x: targetX, y: sourceY },
+      ];
+    } else {
+      const midX = (sourceX + targetX) / 2;
+      alignedPts = [
+        { x: sourceX, y: sourceY },
+        { x: midX, y: sourceY },
+        { x: midX, y: targetY },
+        { x: targetX, y: targetY },
+      ];
+    }
+  } else {
+    const mid = wps.slice(1, -1).map((p) => ({ ...p }));
+    // Snap first horizontal exit to exact ReactFlow sourceY and final horizontal entry to exact targetY
+    mid[0].y = sourceY;
+    mid[mid.length - 1].y = targetY;
+    alignedPts = [{ x: sourceX, y: sourceY }, ...mid, { x: targetX, y: targetY }];
   }
+
+  const path = buildRoundedOrthogonalPath(alignedPts, 7);
+  const opacity = typeof style?.opacity === 'number' ? style.opacity : 1;
 
   return (
     <>
+      {/* Subtle canvas-colored bridge halo so 90° wire crossings stay visually separated */}
+      <path
+        d={path}
+        fill="none"
+        stroke="#f7f9fc"
+        strokeWidth={data?.active ? 5.2 : 4.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ opacity: opacity > 0.3 ? 0.92 : 0, pointerEvents: 'none' }}
+      />
       <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={14} />
-      {label && (
+
+      {data?.busLabel && data.busLabelPos && (
         <EdgeLabelRenderer>
           <span
-            className="tensor-edge-label"
+            className={[
+              'dspark-bus-pill',
+              data.isLoopBack ? 'is-loopback' : 'is-bus',
+            ].join(' ')}
             style={{
-              transform: `translate(-50%,-50%) translate(${x}px,${y}px)`,
-              opacity: style?.opacity,
-              color: String(style?.stroke ?? '#607d9c'),
+              transform: `translate(-50%, -50%) translate(${data.busLabelPos.x}px, ${data.busLabelPos.y}px)`,
+              opacity,
             }}
           >
-            {String(label)}
+            {data.isLoopBack ? (
+              <Formula latex={data.busLabel} inline />
+            ) : (
+              <code>{data.busLabel}</code>
+            )}
           </span>
         </EdgeLabelRenderer>
       )}

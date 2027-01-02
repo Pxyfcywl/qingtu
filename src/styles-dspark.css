@@ -1,6 +1,10 @@
 /* ==========================================================================
-   Original ArchitectureExplorer Variable-Flow Styling (explorer.css + tensor-boundaries.css)
-   No left sidebar, no top toolbar, leaf double-click drill-in disabled.
+   DSpark Left-to-Right Pure-Math Schematic Styles
+   - Top horizontal ribbon of stretched colored mechanism ovals
+   - Soft-rounded variable boxes (name + KaTeX shape + optional dashed rename)
+   - Sharp-cornered horizontally divided pure-math formula boxes
+   - Outer ×5 / ×7 loop frames & clean orthogonal bus tags
+   - Double-click centered dismissible modal card
    ========================================================================== */
 
 .dspark-workspace.architecture-explorer {
@@ -10,7 +14,7 @@
   width: 100%;
   min-height: 0;
   min-width: 0;
-  color: #263e58;
+  color: #1f364d;
   background: #f7f9fc;
   font-size: 12px;
   overflow: hidden;
@@ -37,26 +41,404 @@
   display: flex;
   box-shadow: 0 2px 8px rgba(48, 68, 91, 0.08);
 }
+
 .dspark-workspace .tensor-stage .react-flow__controls-button {
   border-right: 1px solid #e8eef5;
   border-bottom: 0;
 }
+
 .dspark-workspace .tensor-stage .react-flow__handle {
-  width: 7px;
-  height: 7px;
-  background: #fff;
-  border: 1px solid #8da8c2;
+  width: 6px;
+  height: 6px;
+  background: #ffffff;
+  border: 1.5px solid #6e8cab;
   opacity: 1;
 }
-.dspark-workspace .tensor-stage .react-flow__edge {
-  cursor: pointer;
+
+.dspark-workspace .tensor-stage .react-flow__handle.is-loopback-handle {
+  border-color: #c87b20;
+  background: #fff7eb;
 }
-.dspark-workspace .tensor-stage .react-flow__node {
+
+.dspark-workspace .tensor-stage .react-flow__node-stageOval,
+.dspark-workspace .tensor-stage .react-flow__node-loopFrame {
+  pointer-events: none !important;
+}
+
+.dspark-workspace .tensor-stage .react-flow__node-varCard,
+.dspark-workspace .tensor-stage .react-flow__node-formulaCard {
   pointer-events: all !important;
   cursor: pointer;
 }
 
-/* Unobtrusive Bottom-Left Corner Switch (symmetric with ReactFlow bottom-right Controls) */
+/* KaTeX wrapper inside schematic boxes */
+.dspark-workspace .dspark-katex {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.dspark-workspace .dspark-katex .math-inline {
+  margin: 0 !important;
+  display: inline !important;
+}
+
+/* ==========================================================================
+   1. Top Stretched Colored Mechanism Ovals (Image 1 Ribbon)
+   ========================================================================== */
+.dspark-stage-oval {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  border: 1.5px solid var(--oval-border, #99b8dc);
+  background: var(--oval-bg, #eaf3ff);
+  color: var(--oval-fg, #1e4f8a);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  position: relative;
+  box-shadow: 0 2px 6px rgba(31, 58, 92, 0.06);
+}
+
+.dspark-stage-oval-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dspark-stage-column-tint {
+  position: absolute;
+  top: 100%;
+  left: 10px;
+  right: 10px;
+  border-left: 1px dashed var(--oval-guide, rgba(145, 173, 204, 0.36));
+  border-right: 1px dashed var(--oval-guide, rgba(145, 173, 204, 0.36));
+  pointer-events: none;
+}
+
+.tone-blue {
+  --oval-bg: #e8f2ff;
+  --oval-border: #8ab4e8;
+  --oval-fg: #1b4f8c;
+  --oval-guide: rgba(114, 158, 214, 0.28);
+}
+
+.tone-amber {
+  --oval-bg: #fff4e3;
+  --oval-border: #e5b773;
+  --oval-fg: #8c520d;
+  --oval-guide: rgba(212, 158, 78, 0.28);
+}
+
+.tone-teal {
+  --oval-bg: #e6f7f3;
+  --oval-border: #7fc7b8;
+  --oval-fg: #0f6657;
+  --oval-guide: rgba(105, 184, 168, 0.28);
+}
+
+.tone-purple {
+  --oval-bg: #f2ecff;
+  --oval-border: #b8a2e8;
+  --oval-fg: #54338f;
+  --oval-guide: rgba(158, 134, 214, 0.28);
+}
+
+.tone-indigo {
+  --oval-bg: #eaefff;
+  --oval-border: #99ace8;
+  --oval-fg: #2b428c;
+  --oval-guide: rgba(130, 148, 212, 0.28);
+}
+
+.tone-green {
+  --oval-bg: #eaf8ec;
+  --oval-border: #8bc997;
+  --oval-fg: #1c682d;
+  --oval-guide: rgba(118, 186, 132, 0.28);
+}
+
+.tone-rose {
+  --oval-bg: #ffeef2;
+  --oval-border: #e59eb0;
+  --oval-fg: #8f2847;
+  --oval-guide: rgba(212, 132, 152, 0.28);
+}
+
+/* ==========================================================================
+   2. Outer ×5 / ×7 Loop Frames
+   ========================================================================== */
+.dspark-loop-frame {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  border: 1.5px solid #c5b6e6;
+  background: rgba(244, 240, 253, 0.34);
+  position: relative;
+}
+
+.dspark-loop-header {
+  position: absolute;
+  top: -13px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dspark-loop-subtitle {
+  background: #fbf9ff;
+  border: 1px solid #d5c9ee;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  color: #5b4391;
+}
+
+.dspark-loop-badge {
+  background: #5b3fa3;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  letter-spacing: 0.4px;
+  box-shadow: 0 2px 5px rgba(91, 63, 163, 0.22);
+}
+
+/* ==========================================================================
+   3. Soft-Rounded Variable Cards (╭───╮)
+   ========================================================================== */
+.dspark-var-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 15px;
+  border: 1.5px solid #a9c3de;
+  background: #ffffff;
+  padding: 8px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 2px 7px rgba(38, 66, 98, 0.06);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.dspark-var-card.is-weight {
+  background: #f5f8fc;
+  border-style: dashed;
+  border-color: #9bb3cb;
+}
+
+.dspark-var-card:hover {
+  border-color: #3b7dd8;
+  box-shadow: 0 4px 12px rgba(45, 98, 173, 0.12);
+}
+
+.dspark-var-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dspark-var-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dspark-var-name {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #163a63;
+  background: transparent;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.dspark-var-weight-tag {
+  font-size: 9.5px;
+  color: #5b748e;
+  background: #e7eef6;
+  border-radius: 4px;
+  padding: 1px 4px;
+  flex-shrink: 0;
+}
+
+.dspark-var-shape {
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* In-Box Dashed Rename Row (Structure 3: a [shape] / ---- / ---> b) */
+.dspark-var-alias-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 5px;
+  border-top: 1.2px dashed #bfd1e3;
+}
+
+.dspark-var-alias-arrow {
+  color: #c87b20;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.dspark-var-alias-name {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #8f4f08;
+  background: transparent;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.dspark-var-alias-row .dspark-var-shape {
+  margin-left: auto;
+}
+
+.dspark-var-handover {
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0d695b;
+  background: #e5f7f3;
+  border: 1px solid #9fd8cc;
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   4. Sharp-Cornered Horizontally Divided Pure-Math Formula Boxes (┌───┐)
+   ========================================================================== */
+.dspark-formula-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  border: 1.5px solid #8ea9c7;
+  background: #fbfdff;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 2px 7px rgba(34, 58, 88, 0.06);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.dspark-formula-card:hover {
+  border-color: #2d6bc4;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+}
+
+.dspark-formula-upper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
+  font-size: 14px;
+  color: #162e47;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.dspark-formula-upper::-webkit-scrollbar,
+.dspark-formula-lower::-webkit-scrollbar {
+  display: none;
+}
+
+.dspark-formula-lower {
+  flex-shrink: 0;
+  border-top: 1.2px solid #c3d4e6;
+  background: #f1f6fc;
+  padding: 5px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  color: #46617d;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+/* ==========================================================================
+   5. 1-Click Upstream / Downstream Trace Highlighting & Bus Labels
+   ========================================================================== */
+.dspark-var-card.trace-selected,
+.dspark-formula-card.trace-selected {
+  border-color: #2563eb;
+  border-width: 2px;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+.dspark-var-card.trace-upstream,
+.dspark-formula-card.trace-upstream {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+}
+
+.dspark-var-card.trace-downstream,
+.dspark-formula-card.trace-downstream {
+  border-color: #059669;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.12);
+}
+
+.dspark-var-card.trace-muted,
+.dspark-formula-card.trace-muted {
+  opacity: 0.28;
+}
+
+.dspark-bus-pill {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  z-index: 4;
+}
+
+.dspark-bus-pill.is-bus {
+  background: #eef4fb;
+  border: 1px solid #bdd0e4;
+  color: #2d5580;
+}
+
+.dspark-bus-pill.is-bus code {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.dspark-bus-pill.is-loopback {
+  background: #fff6e8;
+  border: 1px solid #e6be86;
+  color: #96550c;
+  font-size: 11px;
+}
+
+/* ==========================================================================
+   6. Bottom-Left Minimal Floating Switch Pill
+   ========================================================================== */
 .dspark-corner-pill {
   position: absolute;
   left: 14px;
@@ -64,612 +446,301 @@
   z-index: 6;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 5px;
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid #dce5ef;
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(48, 68, 91, 0.08);
+  gap: 6px;
+  padding: 4px 6px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #d8e2ee;
+  border-radius: 7px;
+  box-shadow: 0 2px 10px rgba(42, 64, 90, 0.09);
 }
+
 .dspark-corner-tabs {
   display: inline-flex;
-  background: #f1f5f9;
-  border-radius: 4px;
+  background: #eef3f8;
+  border-radius: 5px;
   padding: 1px;
   gap: 1px;
 }
+
 .dspark-corner-tabs button {
-  padding: 3px 10px;
-  font-size: 11px;
-  border-radius: 3px;
-  color: #6b8096;
+  padding: 3px 11px;
+  font-size: 11.5px;
+  border-radius: 4px;
+  color: #5f768e;
   white-space: nowrap;
 }
+
 .dspark-corner-tabs button[aria-selected='true'] {
   background: #ffffff;
-  color: #2166b7;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(38, 59, 87, 0.1);
+  color: #1f62b8;
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(34, 56, 84, 0.1);
 }
+
 .dspark-corner-pill select {
-  padding: 2px 6px;
-  border: 1px solid #e1e8f0;
-  border-radius: 4px;
+  padding: 2.5px 7px;
+  border: 1px solid #dce5ef;
+  border-radius: 5px;
   background: #ffffff;
-  color: #45607c;
-  font-size: 11px;
-}
-.dspark-corner-reset {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 1px solid #e1e8f0;
-  background: #ffffff;
-  color: #57718d;
-}
-.dspark-corner-reset:hover {
-  background: #f1f6fc;
-  color: #2166b7;
+  color: #3f5a77;
+  font-size: 11.5px;
 }
 
-/* ==========================================================================
-   Original TensorNode Cards & Containers
-   ========================================================================== */
-.dspark-workspace .tensor-node {
-  box-sizing: border-box;
-  border: 1px solid var(--tensor-border);
-  border-radius: 9px;
-  background: var(--tensor-bg);
-  padding: 13px 14px;
-  position: relative;
-  box-shadow: 0 2px 6px #344c6c07;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-.dspark-workspace .tensor-blue {
-  --tensor-bg: #f0f6ff;
-  --tensor-border: #b3cde9;
-}
-.dspark-workspace .tensor-green {
-  --tensor-bg: #edf8f3;
-  --tensor-border: #a8d1c1;
-}
-.dspark-workspace .tensor-purple {
-  --tensor-bg: #f3effc;
-  --tensor-border: #c5b7e5;
-}
-.dspark-workspace .tensor-gray,
-.dspark-workspace .tensor-neutral {
-  --tensor-bg: #f2f5f8;
-  --tensor-border: #bfcedb;
-}
-
-.dspark-workspace .tensor-card-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 20px;
-}
-.dspark-workspace .tensor-card-header strong {
-  font-size: 14px;
-  line-height: 1.4;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dspark-workspace .tensor-kind {
-  font-size: 9px;
-  color: #7e93a9;
-  border: 1px solid #cbd9e680;
-  border-radius: 3px;
-  padding: 1px 4px;
-  background: #ffffff70;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.dspark-workspace .tensor-card-header > button {
-  display: grid;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  flex-shrink: 0;
-  border-radius: 4px;
-  color: #4778b4;
-  background: #ffffffa0;
-}
-.dspark-workspace .tensor-card-header > button:hover {
-  background: #fff;
-  color: #1861b8;
-}
-
-/* Readable 20px \displaystyle Equations Directly on Pastel Variable Cards */
-.dspark-workspace .tensor-math {
-  display: inline-block;
-  vertical-align: middle;
-  max-width: none;
-}
-.dspark-workspace .tensor-math .math-inline {
-  margin: 0 !important;
-  display: inline !important;
-  vertical-align: baseline !important;
-}
-.dspark-workspace .tensor-math .katex {
-  font-size: 1.05em;
-}
-.dspark-workspace .tensor-card-formula {
-  display: block;
-  width: 100%;
-  font-family: 'Cambria Math', Cambria, 'Microsoft YaHei', serif;
-  font-size: 20px;
-  color: #4a6583;
-  line-height: 1.5;
-  margin-top: 10px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  flex-shrink: 0;
-}
-.dspark-workspace .tensor-card-formula::-webkit-scrollbar {
-  display: none;
-}
-.dspark-workspace .tensor-formula-line {
-  display: block;
-  line-height: 1.7;
-  white-space: nowrap;
-}
-.dspark-workspace .tensor-card-note {
-  font-size: 12px;
-  line-height: 19px;
-  color: #617992;
-  margin: 8px 0 0;
-  overflow-wrap: anywhere;
-  flex-shrink: 0;
-}
-.dspark-workspace .tensor-card-note .tensor-math {
-  vertical-align: baseline;
-}
-
-.dspark-workspace .tensor-node:not(.tensor-container):not(.tensor-root-node) {
-  display: flex;
-  flex-direction: column;
-}
-.dspark-workspace .tensor-node:not(.tensor-container) > .tensor-output-tags {
-  display: flex;
+.dspark-corner-fit {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding-bottom: 18px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-.dspark-workspace .tensor-node:not(.tensor-container):not(.tensor-root-node) > .tensor-output-tags {
-  margin-top: auto;
-  padding-top: 0;
-}
-.dspark-workspace .tensor-output-tags button {
-  font-size: 10px;
-  background: #ffffffb0;
-  border: 1px solid #c5d5e477;
-  border-radius: 4px;
-  padding: 1px 5px;
-  color: #386da8;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dspark-workspace .tensor-output-tags button:hover {
-  border-color: #4484c9;
-  background: #fff;
-}
-.dspark-workspace .tensor-output-tags b {
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid #dce5ef;
+  background: #ffffff;
+  color: #395879;
+  font-size: 11px;
   font-weight: 500;
-}
-.dspark-workspace .tensor-output-tags > .tensor-output-label {
-  position: absolute;
-  bottom: 6px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  line-height: 15px;
-  z-index: 1;
-}
-.dspark-workspace .tensor-shape {
-  margin-left: auto;
-  font-size: 13px;
-  color: #7d93a9;
   white-space: nowrap;
 }
-.dspark-workspace .tensor-output-tags > .tensor-shape {
-  position: absolute;
-  right: 14px;
-  bottom: 30px;
-}
 
-/* Compact Root Nodes */
-.dspark-workspace .tensor-root-node:not(.tensor-container):not(.tensor-root-add) {
-  padding: 7px 10px;
-}
-.dspark-workspace .tensor-root-node:not(.tensor-container) .tensor-card-header strong {
-  font-size: 14px;
-}
-.dspark-workspace .tensor-root-node:not(.tensor-container) .tensor-output-tags {
-  margin-top: 4px;
-}
-.dspark-workspace .tensor-root-node:not(.tensor-container) .tensor-output-tags > .tensor-output-label {
-  bottom: 5px;
-  padding: 1px 4px;
-}
-.dspark-workspace .tensor-root-node:not(.tensor-container) .tensor-output-tags > .tensor-shape {
-  right: 10px;
-}
-.dspark-workspace .tensor-root-node.tensor-trace-selected:not(.tensor-container):not(.tensor-root-add) {
-  padding: 6px 9px;
-}
-.dspark-workspace .tensor-root-add {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  padding: 0;
-}
-.dspark-workspace .tensor-operator-symbol {
-  font-size: 30px;
-  font-weight: 300;
-  line-height: 1;
-  color: #4c7097;
-}
-
-/* Expanded Module Containers */
-.dspark-workspace .tensor-container {
-  background: #f8fbffb5;
-  border-color: #94b4da;
-  box-shadow: 0 2px 10px #2f548312;
-  padding: 0;
-}
-.dspark-workspace .tensor-container > .tensor-card-header {
-  height: 44px;
-  padding: 10px 15px;
-  background: #eaf2fd;
-  border-radius: 8px 8px 0 0;
-  border-bottom: 1px solid #cfdfef;
-}
-.dspark-workspace .tensor-container > .tensor-card-header strong {
-  font-size: 14px;
-}
-.dspark-workspace .tensor-container-caption {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 15px;
-  font-size: 10px;
-  color: #738da9;
-}
-.dspark-workspace .tensor-container-caption span {
-  font-size: 9px;
-  white-space: nowrap;
-  color: #91a4b9;
-}
-
-/* Dependency Trace Highlighting */
-.dspark-workspace .tensor-trace-selected:not(.tensor-container) {
-  border: 2px solid #377dcd;
-  padding: 12px 13px;
-  box-shadow: 0 0 0 3px #397bcc18;
-}
-.dspark-workspace .tensor-trace-selected.tensor-container {
-  border-color: #377dcd;
-}
-.dspark-workspace .tensor-trace-upstream:not(.tensor-container) {
-  border-color: #6092d3;
-}
-.dspark-workspace .tensor-trace-downstream:not(.tensor-container) {
-  border-color: #51a993;
-}
-.dspark-workspace .tensor-trace-muted:not(.tensor-container) {
-  opacity: 0.3;
-}
-.dspark-workspace .tensor-trace-muted.tensor-container {
-  border-color: #d7e0e9;
-  background: #f7f9fb70;
-}
-
-/* Edge Labels */
-.dspark-workspace .tensor-edge-label {
-  position: absolute;
-  pointer-events: none;
-  background: #f8faffdf;
-  border-radius: 3px;
-  padding: 2px 4px;
-  white-space: nowrap;
-  font-size: 10px;
+.dspark-corner-fit:hover {
+  background: #f0f6fd;
+  border-color: #b7cde6;
+  color: #1d5fb5;
 }
 
 /* ==========================================================================
-   Original RepeatGuide, Phases, Side State Ports & EndpointPreview
+   7. Double-Click Centered Dismissible Modal Card (Confirm-Dialog Style)
    ========================================================================== */
-.dspark-workspace .tensor-repeat-summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-  color: #7264a6;
-}
-.dspark-workspace .tensor-repeat-summary > span {
-  font-size: 14px;
-  font-weight: 650;
-  background: #fff9;
-  border-radius: 5px;
-  padding: 1px 7px;
-  flex-shrink: 0;
-}
-.dspark-workspace .tensor-repeat-summary > small {
-  font-size: 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dspark-workspace .tensor-repeat-guide {
-  position: absolute;
-  right: 22px;
-  top: 108px;
-  width: 188px;
-  z-index: 3;
-  color: #58718b;
-}
-.dspark-workspace .tensor-repeat-kicker {
-  font-size: 9px;
-  letter-spacing: 1.6px;
-  color: #8f84ae;
-}
-.dspark-workspace .tensor-repeat-guide > strong {
-  display: block;
-  font-size: 16px;
-  margin-top: 6px;
-  color: #5d4a8c;
-}
-.dspark-workspace .tensor-repeat-guide > strong > b {
-  font-size: 27px;
-  margin: 0 3px;
-}
-.dspark-workspace .tensor-repeat-guide > p {
-  font-size: 11px;
-  line-height: 1.7;
-  margin: 4px 0 14px;
-}
-.dspark-workspace .tensor-repeat-guide label {
-  display: block;
-  font-size: 11px;
-  margin-top: 14px;
-}
-.dspark-workspace .tensor-repeat-guide select {
-  display: block;
-  width: 100%;
-  padding: 7px 9px;
-  background: white;
-  border: 1px solid #cbd9e9;
-  border-radius: 5px;
-  margin-top: 6px;
-  color: #405c7d;
-  font: inherit;
-}
-.dspark-workspace .tensor-unroll-btn {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-  padding: 6px 9px;
-  border-radius: 5px;
-  border: 1px solid #c5b7e5;
-  background: #f6f3fd;
-  color: #553c9a;
-  font-size: 11px;
-  font-weight: 500;
-  text-align: center;
-}
-.dspark-workspace .tensor-unroll-btn:hover {
-  background: #ede7fb;
-}
-.dspark-workspace .tensor-repeat-guide .tensor-repeat-footnote {
-  margin-top: 13px;
-  font-size: 10px;
-  color: #8091a4;
-}
-.dspark-workspace .tensor-repeat-guide .tensor-repeat-special {
-  font-size: 11px;
-  color: #8b581f;
-  line-height: 1.8;
-  margin-top: 12px;
-}
-
-.dspark-workspace .tensor-repeat-arrow {
+.dspark-modal-backdrop {
   position: absolute;
   inset: 0;
-  overflow: visible;
-  pointer-events: none;
-  z-index: 1;
-}
-.dspark-workspace .tensor-repeat-arrow > path {
-  fill: none;
-  stroke: #c87b20;
-  stroke-width: 2.2;
-  stroke-dasharray: 7 5;
-  stroke-linejoin: round;
-}
-.dspark-workspace .tensor-left-loop.tensor-container {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.dspark-workspace .tensor-loop-frame {
-  fill: #f6f2fc;
-  fill-opacity: 0.35;
-  stroke: #b4a6cf;
-  stroke-width: 1.5;
+  z-index: 40;
+  background: rgba(19, 34, 53, 0.32);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 24px;
 }
 
-.dspark-workspace .tensor-state-port {
-  position: absolute;
-  right: 7px;
-  transform: translateY(-50%);
-  z-index: 4;
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid #adc2d8;
-  background: #f2f7fc;
-  color: #52749a;
-  font-size: 10px;
-  padding: 2px 5px;
-  border-radius: 4px;
-}
-.dspark-workspace .tensor-has-states:not(.tensor-container) {
-  padding-right: 120px;
-}
-.dspark-workspace .tensor-has-states:not(.tensor-container) .tensor-shape {
-  right: 120px;
-}
-
-.dspark-workspace .tensor-node.tensor-phase-initial {
-  --tensor-bg: #eff5ff;
-  --tensor-border: #8eafe0;
-}
-.dspark-workspace .tensor-node.tensor-phase-iteration {
-  --tensor-bg: #fff6e9;
-  --tensor-border: #dfb679;
-}
-.dspark-workspace .tensor-node.tensor-phase-result {
-  --tensor-bg: #ecf8f4;
-  --tensor-border: #82bfb1;
-}
-.dspark-workspace .tensor-phase-iteration .tensor-card-header strong,
-.dspark-workspace .tensor-phase-iteration .tensor-output-label {
-  color: #af701e;
-}
-.dspark-workspace .tensor-phase-result .tensor-card-header strong,
-.dspark-workspace .tensor-phase-result .tensor-output-label {
-  color: #078675;
-}
-
-.dspark-workspace .tensor-node.tensor-endpoint:not(.tensor-container) {
-  padding: 13px 18px;
-  border-radius: 12px;
-  border-left: 5px solid #326fcd;
-  background: #eef5ff;
-  box-shadow: 0 4px 15px #2e5e8c0a;
-}
-.dspark-workspace .tensor-node.tensor-endpoint-logits:not(.tensor-container) {
-  border-left-color: #078675;
-  border-color: #94c7bb;
-  background: #eff9f5;
-}
-.dspark-workspace .tensor-endpoint:not(.tensor-container) .tensor-card-header strong {
-  font-size: 15px;
-}
-.dspark-workspace .tensor-endpoint:not(.tensor-container) .tensor-kind {
-  background: white;
-  font-size: 10px;
-  color: #326fcd;
-}
-.dspark-workspace .tensor-endpoint-logits:not(.tensor-container) .tensor-kind {
-  color: #078675;
-}
-.dspark-workspace .tensor-endpoint-preview > p {
-  font-size: 12px;
-  color: #597392;
-  margin: 7px 0 11px;
-}
-.dspark-workspace .tensor-endpoint-preview > p b {
-  font-size: 14px;
-  color: #2f628f;
-}
-.dspark-workspace .tensor-endpoint-preview > p > span {
-  margin: 0 6px;
-  color: #8ca1b9;
-}
-.dspark-workspace .tensor-token-batches {
+.dspark-modal-card {
+  width: min(580px, 92vw);
+  max-height: min(82vh, 680px);
+  background: #ffffff;
+  border: 1px solid #cfdbe8;
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(18, 37, 61, 0.22);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  overflow: hidden;
 }
-.dspark-workspace .tensor-token-batches > div {
+
+.dspark-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 13px;
+  border-bottom: 1px solid #e7eef6;
+  background: #fafcfe;
+}
+
+.dspark-modal-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dspark-modal-stage {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--oval-bg, #e8f2ff);
+  border: 1px solid var(--oval-border, #8ab4e8);
+  color: var(--oval-fg, #1b4f8c);
+}
+
+.dspark-modal-heading-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
-.dspark-workspace .tensor-batch-label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 10px;
-  color: #4d7096;
+
+.dspark-modal-heading-row h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #163352;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dspark-modal-heading-row h3 code {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  color: #153b66;
+}
+
+.dspark-modal-alias {
+  font-size: 13.5px;
+  color: #96550c;
+}
+
+.dspark-modal-alias code {
+  color: #96550c !important;
+}
+
+.dspark-modal-shape {
+  font-size: 13.5px;
+}
+
+.dspark-modal-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #627b94;
+  background: transparent;
   flex-shrink: 0;
 }
-.dspark-workspace .tensor-batch-label small {
-  font-size: 9px;
-  color: #8b9cb0;
+
+.dspark-modal-close:hover {
+  background: #edf2f8;
+  color: #1c3652;
 }
-.dspark-workspace .tensor-token-batches > div > div {
+
+.dspark-modal-body {
+  padding: 15px 18px;
+  overflow-y: auto;
   display: flex;
-  gap: 7px;
-  align-items: center;
+  flex-direction: column;
+  gap: 14px;
 }
-.dspark-workspace .tensor-token-pill {
+
+.dspark-modal-summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: #2c4661;
+}
+
+.dspark-modal-section h4 {
+  margin: 0 0 7px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #627c96;
+  letter-spacing: 0.3px;
+}
+
+.dspark-modal-formula-box {
+  border: 1.5px solid #9ab4cf;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #fbfdff;
+}
+
+.dspark-modal-formula-upper {
+  padding: 12px 14px;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #c1d6ed;
-  border-radius: 6px;
-  background: white;
-  padding: 5px 9px;
-  font-size: 13px;
-  color: #356da6;
+  justify-content: center;
+  font-size: 15px;
+  overflow-x: auto;
 }
-.dspark-workspace .tensor-token-pill small {
-  font-size: 9px;
-  color: #8ba2bc;
+
+.dspark-modal-formula-lower {
+  border-top: 1px solid #cbd9e8;
+  background: #f2f6fc;
+  padding: 7px 12px;
+  display: flex;
+  justify-content: center;
+  font-size: 12.5px;
+  color: #46617d;
+  overflow-x: auto;
 }
-.dspark-workspace .tensor-token-more {
-  color: #7292b4;
+
+.dspark-modal-axes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
 }
-.dspark-workspace .tensor-endpoint-more {
-  font-size: 9px;
-  color: #8195ad;
-  display: block;
-  margin-top: 4px;
+
+.dspark-modal-axes-table th,
+.dspark-modal-axes-table td {
+  border: 1px solid #e3ebf3;
+  padding: 6px 10px;
+  text-align: left;
 }
-.dspark-workspace .tensor-logits-batches {
+
+.dspark-modal-axes-table th {
+  background: #f4f8fc;
+  color: #536e88;
+  font-weight: 600;
+}
+
+.dspark-modal-axes-table td code {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-weight: 650;
+  color: #1f4f86;
+}
+
+.dspark-modal-flow-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.dspark-workspace .tensor-logits-batches > div {
-  border: 1px solid #c3ded5;
-  border-radius: 7px;
-  padding: 8px 10px;
-  background: #ffffffa0;
+
+.dspark-modal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.dspark-workspace .tensor-logits-batches .tensor-batch-label {
-  flex-direction: row;
-  justify-content: space-between;
-  color: #398571;
-  margin-bottom: 6px;
+
+.dspark-modal-chip {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
 }
-.dspark-workspace .tensor-logits-row {
+
+.dspark-modal-chip code {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.dspark-modal-chip.is-up {
+  background: #edf4ff;
+  border: 1px solid #bdd4f5;
+  color: #1e559e;
+}
+
+.dspark-modal-chip.is-down {
+  background: #e9f9f2;
+  border: 1px solid #a8dfc7;
+  color: #0d6b4b;
+}
+
+.dspark-modal-empty {
+  font-size: 12px;
+  color: #7c92a8;
+}
+
+.dspark-modal-footer {
+  padding: 10px 18px;
+  background: #f5f8fc;
+  border-top: 1px solid #e5edf5;
+  font-size: 11.5px;
+  color: #5f7892;
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.dspark-workspace .tensor-logits-row > span {
-  font-size: 9px;
-  color: #7b9b8f;
-}
-.dspark-workspace .tensor-logits-row > div {
-  background: #eaf5f0;
-  border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 12px;
-  color: #267b65;
+
+.dspark-modal-footer code {
+  font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  color: #294c73;
 }

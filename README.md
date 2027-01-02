@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.48](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.48) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.49](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.49) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.48 · DSpark 原版逐变量演化架构图回归（无左栏无顶栏全画幅 · 四级逐变量展开 · 最里层双击不跳详情页）（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.49 · DSpark 从左往右纯数学架构图重构（顶部机制椭圆 · 上下分格初等数学公式框 · 正交无穿卡总线 · 双击居中说明弹窗）（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.49：DSpark 从左往右纯数学架构图重构（顶部机制椭圆 · 上下分格初等数学公式框 · 双击居中说明弹窗）
+
+将「DSpark 架构图」重构为一图到底、清爽易读的**从左往右纯数学原理图**：
+
+- **顶部拉伸彩色机制椭圆 + 上下分格纯初等数学公式框**：顶端按列横向排列彩色机制椭圆胶囊（只标明当前列公式属于哪一机制）；下方尖角公式框按横线分为上下两格——**横线上方**仅保留唯一一个纯初等数学表达式（将 `RMSNorm`、尾部切片 `RoPE`、双向/块稀疏注意力、`SwiGLU`、`Sigmoid`、分段残差采样与混合损失全部写为初等算式，右侧输出箭头代表赋值 `=`），**横线下方**收纳局部中间符号定义、独享权重形状与常数参数；圆角变量框仅展示变量名、KaTeX 多色维度与框内虚线改名（`┄▸`），并以 `×5` / `×7` 循环框包裹重复层。
+- **正交分轨无穿卡连线 + 单击追踪 + 双击居中可关闭说明卡片**：跨列依赖自动走顶/底独立水平总线并共享同源扇出主干（含 `90°` 交叉桥接间隙，0 条连线穿过非端点卡片），左下角支持一键切换 `阅读比例 / 全局总览`；单击高亮上下游完整链路，双击任意变量或公式在画布中央弹出可关闭说明卡片（含通俗专业兼具的解释、维度轴物理含义表、上下游一键跳转与 `DeepSpec` 源码定位）。[查看 DSpark 架构图指南](docs/dspark-architecture.md) · [v0.1.49 安装与更新说明](docs/release/0.1.49-install.md)。
 
 ## v0.1.48：DSpark 原版逐变量演化架构图回归（无左栏无顶栏全画幅 · 四级逐变量展开 · 最里层不跳详情页）
 

@@ -1,36 +1,44 @@
-# DSpark 训练与推理逐变量演化架构图指南
+# DSpark 从左往右纯数学变量流架构图指南
 
-本文档说明轻图内置独立工作区 **「DSpark 架构图」**（首页顶部第 3 张并列入口卡片，挂载至顶栏文档标签）的视觉规范、逐变量配方体系与多级原地展开交互。
+本文档说明轻图内置独立工作区 **「DSpark 架构图」**（首页顶部第 3 张并列入口卡片，挂载至顶栏持久文档标签）的**从左往右纯数学原理图语法**、**正交无穿卡总线布线**与**双击居中可关闭说明弹窗**。
 
 架构模型严格对齐 **DSpark**（`arXiv:2607.05147`）及官方 **`deepseek-ai/DeepSpec`** 源码（`Qwen3-8B / Qwen3-14B` + 5 层双流 `Qwen3DSparkDecoderLayer` + 低秩 `VanillaMarkov` + `AcceptRatePredictor`）。
 
 ---
 
-## 一、核心设计：原版 `TensorNode` 逐变量演化 + 无左栏无顶栏纯净画布
+## 一、核心视觉语法：一图从左到右 + 5 类正交图元
 
-1. **无左侧栏、无顶部栏的全画幅点阵画布**
-   - 移除左侧结构面板与顶部工具条，整个工作区 100% 为纯粹的 React Flow 点阵变量画布；仅在左下角保留与右下角缩放控件对称的迷你悬浮胶囊（`推理 / 训练` 切换、`Qwen3-14B / 8B` 维度切换与展开态 `↺` 一键全收起）。
-2. **每一个权重与每一次张量变换均为独立节点（`Recipe` 逐变量粒度）**
-   - 顶层提供原版 `EndpointPreview` 模型输入批次序列卡片、独立共享冻结权重卡（`W_embed`、`W_lm`、`W_markov1`）、位置编码卡与模块组卡，所有张量均标注具体多色整数形状（如 `[1, 7, 5120]`、`[1, 11, 8, 128]`、`[2, 28, 44]`、`[2, 4, 7, 151936]`）。
-   - 每个可展开模块组均以显式 **`输入引用`（`X`）** 与 **`输出`（`Y`）** 节点界定边界，展开后内部以 `20px \displaystyle` KaTeX 公式直接呈现每一步线性投影、权重矩阵、分头、归一化、旋转、序列拼接、缓存裁剪与损失归约。
-   - **最里层叶子节点不跳详情页**：双击任意模块组（`group`）在当前画布原地展开/收起（最多可四级下钻至 `RMSNorm` 内部 `W_gamma / rms / X_norm` 与 `RoPE` 内部 `omega / cos / sin / rotate`）；最里层叶子变量双击不再跳进独立计算详情页，单击任意节点或底部输出标签直接在画布上高亮上游来源（蓝）与下游去向（绿）。
-3. **原版 `RepeatGuide` 循环导览与 5 层串联一键对照**
-   - `第 1–5 层 · Qwen3DSparkDecoderLayer 循环` 与 `第 1–7 步 · VanillaMarkov 低秩递推采样` 展开后，左侧绘制循环回接虚线箭头，右侧配备原版 `RepeatGuide` 导览栏（下拉选择具体查看 `第 1..5 层` 或 `第 1..7 步`），并在 5 层主干导览栏内支持一键 **「展开全部 5 层串联 / 合并为单层循环 ×5」**，直观对比草稿流逐层串行更新与右侧 `C_target`（及 `M_flex`）只读并联广播。
+整个工作区隐藏左侧目录栏与顶部工具栏，100% 为可横向滚动/拖拽缩放的点阵画布（左下角保留 `推理 / 训练`、`Qwen3-14B / 8B` 与 `阅读比例 / 全局总览` 迷你切换胶囊）：
+
+1. **顶部水平拉伸彩色机制椭圆条（`stageOval`）**
+   - 画布最上方按列宽横向排列不同长度的彩色胶囊椭圆（如 `输入与历史缓存`、`草稿块嵌入 & 母线降维`、`RMSNorm`、`双源 Q / K / V 投影 & QK-Norm`、`RoPE 旋转位置编码`、`GQA 双向注意力 & 残差`、`SwiGLU 门控前馈 & 残差`、`缓存切分 & 冻结 LM Head`、`VanillaMarkov 低秩采样`、`AcceptRatePredictor 置信截断`、`Target 并行核验 & 残差采样`），下方垂落列边界虚线导引，只点明当前列公式所属机制，不堆砌长段文字。
+2. **圆角矩形变量框（`varCard`）与框内虚线改名（`┄▸`）**
+   - 采用柔和圆角矩形，框内仅展示**代码变量名**与 **KaTeX 多色维度**（如 `H_ctx` $\left[1,\,4,\,25600\right]$）。
+   - 当变量进入/流出循环仅改变别名或归集维度时（如 `X_noise ┄▸ h_in`、`h_out ┄▸ H_5`、`e_k [1, 1, 256] ┄▸ E_prev [1, 7, 256]`），直接在同一个圆角变量框内通过水平虚线分隔展示改名，消除冗余中转节点；跨轮交接状态（如 `↪ 下轮 K_past, V_past`、`↪ 下轮 x_start`、`↪ 下轮 H_ctx`）以尾端胶囊标明，不拉跨全图的回环乱线。
+3. **尖角上下分格纯数学公式框（`formulaCard`）**
+   - 采用更方正的 `4px` 尖角矩形，通过水平横线分为上下两格，右侧输出实线箭头 `──►` 直接代表赋值 `=`：
+     - **横线上方（主计算式）**：只写**唯一一个纯初等数学表达式**（求和、分式、根号、$\cos/\sin$、指数、分段函数 `\begin{cases}...\end{cases}`），杜绝 `RMSNorm(...)`、`RoPE(...)`、`SiLU(...)`、`Softmax(...)` 等黑盒函数名，也不在同一格混排两条等式。
+     - **横线下方（局部中间量与参数规格）**：放置主式引用的局部中间符号定义（如 $L_{h,t,s}$、$O_{t,h,i}$、$g, u$、$\Delta_{a,v}$）以及独享权重维度与常数取值（如 $W_{\mathrm{fc}}\in\mathbb{R}^{25600\times 5120}$、$\varepsilon=10^{-6}$、$\omega_j=1000000^{-2j/128}$、切分长度守恒 $19 = 12 + 7$）。
+4. **`×5` / `×7` 循环外框（`loopFrame`）**
+   - 单次执行的前置/后置运算（层外单次 `C_target` 降维归一化、5 层结束后的 `DraftCache.crop(12)`、最终 `RMSNorm` 与 `Z_base`）严格置于循环框外两侧；`×5` 框包裹解码层列，`×7` 框包裹 `VanillaMarkov` 逐步递推列，沿框内顶部专用通道绘制不穿卡的橙色虚线回传箭头。
+5. **无穿卡正交分轨总线 + 单击流向追踪 + 双击居中说明弹窗**
+   - 跨列长连线自动分流至画布顶部/底部及循环内底部水平独立总线轨道，同源扇出共享垂直主干并在 `90°` 交叉处渲染底色桥接间隙，确保**零连线穿过任何非端点卡片**。
+   - **单击**任意变量框或公式框高亮其全部上游来源（蓝）与下游去向（绿）；**双击**弹出居中可关闭说明卡片（类似确认弹窗，支持点击遮罩、右上角 `×` 或按 `Esc` 关闭，点击弹窗内上下游变量标签可直接跳转查看），完整展示通俗与专业兼具的变量解释、各维度轴物理含义表、公式对照与 `DeepSpec` 源码文件/符号定位。
 
 ---
 
-## 二、推理与训练逐变量配方覆盖范围
+## 二、推理（17 列）与训练（15 列）覆盖范围
 
-- **推理变量流（`buildDsparkInferenceTensorModel`）**：`position_ids`、`draft_input_ids [x_start, MASK×6]`、共享冻结 `W_embed`、`Target` 增量 5 层拼接特征 `H_ctx_5L`、`Token Embedding`、`fc + hidden_norm` 母线降维 `C_target`、`5× Qwen3DSparkDecoderLayer`（含 `input_layernorm`、仅草稿 Q 尾部切片 `RoPE [-7:]`、双源共享 `W_k / W_v` 序列拼接 `K_cat / V_cat`、历史 `k_past / v_past` 拼接与 5 层跑完即刻 `crop(start)` 产出 `k_next / v_next`、全双向 GQA 点积汇聚、`post_attention_layernorm`、仅草稿槽 `SwiGLU` 与双残差相加）、最终 `RMSNorm`、共享冻结 `W_lm` 并行基底分数 `Z_base`、`7× VanillaMarkov` 逐步 `W_1 / W_2` 低秩偏置与采样、7 步前驱嵌入栈 `E_prev`、`AcceptRatePredictor` 通道拼接打分与 `_confident_prefix_length` 前缀截断 `I_verify`，以及 `Target` 单次并行核验、`min(1, p/q)`、`cumprod`、`sample_residual(p-q)` 与 `TargetCache.crop(s+τ)`。
-- **训练变量流（`buildDsparkTrainingTensorModel`）**：`position_ids`、On-Policy `input_ids`、`loss_mask`、共享冻结 `W_embed / W_lm`、离线 5 层 Hook 特征 `H_ctx` 与末层 `H_last`、合法锚点采样 `anchors`、`create_noise_embed` 展平草稿嵌入 `X_noise`、`fc + hidden_norm` 母线 `C_target`、`FlexAttention` 二维块稀疏掩码 `M_ctx / M_draft / M_flex`、`5× Qwen3DSparkDecoderLayer`、末尾 `RMSNorm` 与四维重塑 `[B, N, 7, D]`、`gather + W_lm` 还原对齐教师分布 `P_target`、Teacher-Forcing 真实前驱 `I_prev` 与 `W_1` 低秩嵌入 `E_prev`、`W_lm + W_2` 并行草稿分布 `P_draft`、`AcceptRatePredictor` 存活分数 `eta_conf`，以及 `slot_valid → cumprod → exp(-k/4.0)` 位置衰减权重、`L_l1`、`L_ce`、`accept_rate.detach()` 停止梯度真值 `alpha_star`、`L_bce` 与加权总损失 `L_total`。
+- **推理全图（`buildDsparkInferenceSchematic`，列 `0..16`）**：起点输入与历史缓存（`x_start`、`W_E`、`H_ctx`、`pos_ids`、`K_past`、`V_past`、`W_lm`）→ 草稿 7 槽嵌入 `X_noise ┄▸ h_in` 与 `H_ctx W_fc` 线性降维 `C_raw` → 层外单次 `RMSNorm` 得只读母线 `C_target` → **`×5` 双流解码层**（输入 `RMSNorm` `h_norm` → 仅草稿 Q 与双源拼接 K/V 投影及头内 `RMSNorm` → Query 末尾 7 位切片 `RoPE` 与新增 11 位 Key `RoPE` 拼 `K_past` → GQA 全双向缩放点积指数归一化 `A_probs` 与多头加权残差 `H_attn` → 前馈前 `RMSNorm` `a_norm` → 仅草稿槽初等分式 `SwiGLU` `G_mid` 与第二残差 `h_out ┄▸ H_5`）→ 层后即时切片 `KV_next`（裁除 7 槽草稿噪声）、最终 `RMSNorm` `H_block` 与并行基底分数 `Z_base` → **`×7` `VanillaMarkov` 低秩采样**（$W_1[\tilde{x}_k,:]$ 查表 `e_k ┄▸ E_prev`、叠加 $e_k W_2$ 温度归一化 `q_k ┄▸ Q_draft`、分段采样 `x_k ┄▸ x_draft`）→ `AcceptRatePredictor` 指数分式存活率 `c_probs`、高置信前缀长度 `m` 与送检序列 `I_verify` → `Target` 单次并行核验产出 `P_target` + 5 层拼接特征 `H_ver`、重要性比值前缀累乘通过数 `a`、分段残差/Bonus 无损采样 `x_star`、正式提交序列 `y_committed` 与下轮特征切片 `H_ctx_next`。
+- **训练全图（`buildDsparkTrainingSchematic`，列 `0..14`）**：离线缓存样本与冻结权重（`input_ids`、`loss_mask`、`H_ctx`、`H_last`、`pos_ids`、`W_E`、`W_lm`）→ 合法回复区间无放回均匀锚点采样 `anchors`、多锚点展平草稿嵌入 `X_noise ┄▸ h_in` 与 `FlexAttention` 二维分段块稀疏掩码 `M_flex`（`0 / -∞`）→ 只读母线 `C_target` → **`×5` 双流解码层**（带加性掩码 $L_{h,t,s} + M_{\mathrm{flex},t,s}$ 的块稀疏注意力与仅草稿槽 `SwiGLU`）→ 末尾 `RMSNorm` 按 $t=7n+k$ 四维重塑 `H_out_4d` 与 Teacher-Forcing 并行前驱低秩查表 `E_prev` → 并行草稿分布 `P_draft`、末层特征对齐还原教师分布 `P_target` 与置信度分数 `eta_conf` → 连续有效前缀累乘与 $e^{-k/4.0}$ 位置衰减权重 `w_loss`、停止梯度（$\nabla_\theta\alpha^*=0$）总变差接受率真值 `alpha_star`，以及 $0.9\,\ell_{\mathrm{L1}} + 0.1\,\ell_{\mathrm{CE}} + 1.0\,\ell_{\mathrm{BCE}}$ 加权混合总损失 `L_total`。
 
 ---
 
 ## 三、代码实现目录
 
-- `src/domain/dspark-graph.ts`：原版 `Recipe` / `repeatStages` 惰性逐变量构建器、五色维度轴规则、推理与训练完整变量流配方、权重就近紧缩层次布局（`layoutTensorModel`）与依赖追踪投影（`projectTensorModel`、`traceTensor`）。
-- `src/domain/dspark-cases.ts`：`Qwen3-8B / Qwen3-14B` 模型规格预设与 `DeepSpec` 算子数值推演引擎。
-- `src/components/DsparkWorkspace.tsx`：无左栏无顶栏全画幅 React Flow 容器、多级展开视口平滑跟随与左下角极简视图胶囊。
-- `src/components/dspark/DsparkNode.tsx`：原版 `TensorNode`、`20px \displaystyle` `TensorMath`、`EndpointPreview` 与 `RepeatGuide` 组件（叶子节点禁用双击跳详情页）。
-- `src/components/dspark/DsparkEdge.tsx`：原版 `TensorEdge` 正交圆角连线与右侧状态通道渲染器。
-- `src/styles-dspark.css`：原版 `explorer.css` + `tensor-boundaries.css` 卡片、公式、循环框与端点预览样式。
+- `src/domain/dspark-graph.ts`：从左往右列式原理图编译器（`SchematicBuilder`）、上下独立总线与同源扇出正交路由器、`buildDsparkInferenceSchematic`、`buildDsparkTrainingSchematic` 与 `highlightDsparkSchematic`。
+- `src/domain/dspark-cases.ts`：`Qwen3-8B / Qwen3-14B` 模型维度预设与 `DeepSpec` 算子推演规格。
+- `src/components/DsparkWorkspace.tsx`：无左栏无顶栏全画幅 React Flow 容器、`阅读比例 / 全局总览` 视口适配与双击居中可关闭说明弹窗 `DsparkModalDialog`。
+- `src/components/dspark/DsparkNode.tsx`：`StageOvalNode`、`LoopFrameNode`、`VarCardNode` 与 `FormulaCardNode` 四类原理图节点组件。
+- `src/components/dspark/DsparkEdge.tsx`：带底色桥接间隙光晕的正交圆角连线与总线/回传标签渲染器。
+- `src/styles-dspark.css`：彩色顶部椭圆、分格公式框、圆角变量改名框、循环框与居中弹窗样式。

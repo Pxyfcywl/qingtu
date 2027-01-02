@@ -4,11 +4,11 @@ import {
   evaluateTrainingCase,
 } from '../src/domain/dspark-cases';
 import {
-  buildDsparkInferenceTensorModel,
-  buildDsparkTrainingTensorModel,
-  descendants,
-  projectTensorModel,
-  traceTensor,
+  buildDsparkInferenceSchematic,
+  buildDsparkTrainingSchematic,
+  highlightDsparkSchematic,
+  type DsparkSchematicModel,
+  type FormulaCardData,
 } from '../src/domain/dspark-graph';
 
 describe('DSpark real-time source operator case engine', () => {
@@ -101,67 +101,122 @@ describe('DSpark real-time source operator case engine', () => {
   });
 });
 
-describe('DSpark original Recipe variable-by-variable TensorModel & 4-level expansion', () => {
-  it('lazily expands every variable, weight, RMSNorm, tail-sliced RoPE, dual-source KV, cache crop, Markov step, and hybrid loss', () => {
-    // 1. Collapsed root overview stays compact
-    const infRoot = buildDsparkInferenceTensorModel({ requested: new Set() });
-    const infRootProj = projectTensorModel(infRoot, new Set(), null);
-    expect(infRootProj.nodes).toHaveLength(infRoot.roots.length);
+function segmentIntersectsRect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number
+): boolean {
+  const minX = Math.min(ax, bx);
+  const maxX = Math.max(ax, bx);
+  const minY = Math.min(ay, by);
+  const maxY = Math.max(ay, by);
+  if (Math.abs(ay - by) < 0.5) {
+    // Horizontal segment
+    return ay > ry && ay < ry + rh && maxX > rx && minX < rx + rw;
+  }
+  if (Math.abs(ax - bx) < 0.5) {
+    // Vertical segment
+    return ax > rx && ax < rx + rw && maxY > ry && minY < ry + rh;
+  }
+  return false;
+}
 
-    // 2. Deep 4-level variable expansion in Inference (Layers -> Layer 2 -> Attention -> qRope / kNorm & MLP)
-    const infExpandedSet = new Set([
-      'inf/layers',
-      'inf/layers/layer2',
-      'inf/layers/layer2/attention',
-      'inf/layers/layer2/attention/qRope',
-      'inf/layers/layer2/attention/kNorm',
-      'inf/layers/layer2/mlp',
-      'inf/markov',
-      'inf/markov/step3',
-    ]);
-    const infDeep = buildDsparkInferenceTensorModel({
-      requested: infExpandedSet,
-      activeLayer: 2,
-      activeStep: 3,
-    });
-    const infDeepProj = projectTensorModel(
-      infDeep,
-      infExpandedSet,
-      'inf/layers/layer2/attention/kCat'
-    );
-    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/attention/qRope/cos')).toBe(true);
-    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/attention/kNorm/rms')).toBe(true);
-    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/attention/kNext')).toBe(true);
-    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/mlp/mul')).toBe(true);
-    expect(infDeepProj.nodes.some((n) => n.id === 'inf/markov/step3/step_logits')).toBe(true);
+function assertSchematicInvariants(schematic: DsparkSchematicModel) {
+  const stageOvals = schematic.nodes.filter((n) => n.type === 'stageOval');
+  const loopFrames = schematic.nodes.filter((n) => n.type === 'loopFrame');
+  const cards = schematic.nodes.filter(
+    (n) => n.type === 'varCard' || n.type === 'formulaCard'
+  );
 
-    // 3. Unrolled 5-layer comparison inside RepeatGuide
-    const trnUnrolledSet = new Set(['trn/layers', 'trn/loss']);
-    const trnUnrolled = buildDsparkTrainingTensorModel({
-      requested: trnUnrolledSet,
-      unrollLayers: true,
-    });
-    const trnProj = projectTensorModel(trnUnrolled, trnUnrolledSet, 'trn/fusion');
-    for (let l = 1; l <= 5; l++) {
-      expect(trnProj.nodes.some((n) => n.id === `trn/layers/layer${l}`)).toBe(true);
+  expect(stageOvals.length).toBeGreaterThanOrEqual(10);
+  expect(loopFrames.length).toBeGreaterThanOrEqual(1);
+  expect(cards.length).toBeGreaterThan(25);
+
+  // Every node must define top-level width & height for ReactFlow v12 stable dimensions
+  for (const node of schematic.nodes) {
+    expect(typeof node.width).toBe('number');
+    expect(typeof node.height).toBe('number');
+    expect(node.width!).toBeGreaterThan(0);
+    expect(node.height!).toBeGreaterThan(0);
+    expect(JSON.stringify(node.data)).not.toContain('/Users/');
+  }
+
+  // Every formula box upper compartment must be pure elementary math (no black-box Python wrappers)
+  const forbiddenUpper = /RMSNorm|RoPE|SiLU|Sigmoid|Softmax|reshape|concat|prev_id/;
+  for (const node of schematic.nodes) {
+    if (node.type === 'formulaCard') {
+      const fData = node.data as FormulaCardData;
+      expect(fData.upperLatex).not.toMatch(forbiddenUpper);
     }
-    expect(trnProj.nodes.some((n) => n.id === 'trn/loss/alpha_detach')).toBe(true);
-    expect(trnProj.nodes.some((n) => n.id === 'trn/loss/total')).toBe(true);
+  }
 
-    // 4. Dependency trace & link integrity + zero personal path strings
-    const trace = traceTensor(trnUnrolled, 'trn/e_prev');
-    expect(trace.upstream.size).toBeGreaterThan(0);
-    expect(trace.downstream.size).toBeGreaterThan(0);
-    expect(descendants(trnUnrolled, 'trn/loss').has('trn/loss/cumprod')).toBe(true);
+  // Every edge must be strictly orthogonal and NEVER slice through any non-endpoint card
+  for (const edge of schematic.edges) {
+    const wps = edge.data?.waypoints ?? [];
+    expect(wps.length).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < wps.length - 1; i++) {
+      const a = wps[i];
+      const b = wps[i + 1];
+      const isOrthogonal = Math.abs(a.x - b.x) < 0.8 || Math.abs(a.y - b.y) < 0.8;
+      expect(isOrthogonal).toBe(true);
 
-    for (const m of [infRoot, infDeep, trnUnrolled]) {
-      for (const link of m.links) {
-        expect(m.items.has(link.source)).toBe(true);
-        expect(m.items.has(link.target)).toBe(true);
-      }
-      for (const item of m.items.values()) {
-        expect(JSON.stringify(item)).not.toContain('/Users/');
+      for (const card of cards) {
+        if (card.id === edge.source && i === 0) continue;
+        if (card.id === edge.target && i === wps.length - 2) continue;
+        const hit = segmentIntersectsRect(
+          a.x,
+          a.y,
+          b.x,
+          b.y,
+          card.position.x + 2,
+          card.position.y + 2,
+          card.width! - 4,
+          card.height! - 4
+        );
+        if (hit) {
+          throw new Error(
+            `Wire ${edge.id} segment ${i} (${a.x},${a.y})->(${b.x},${b.y}) crossed card ${card.id} [${card.position.x},${card.position.y},${card.width},${card.height}]`
+          );
+        }
       }
     }
+  }
+}
+
+describe('DSpark Left-to-Right pure-math schematic & orthogonal non-crossing bus router', () => {
+  it('compiles 17-column Inference schematic with pure elementary math, ×5/×7 loop frames, and zero wire-through-card collisions', () => {
+    const inf14 = buildDsparkInferenceSchematic('qwen3-14b');
+    const inf8 = buildDsparkInferenceSchematic('qwen3-8b');
+    assertSchematicInvariants(inf14);
+    assertSchematicInvariants(inf8);
+
+    // Check ×5 and ×7 loop frames exist in Inference
+    const badges = inf14.nodes
+      .filter((n) => n.type === 'loopFrame')
+      .map((n) => (n.data as { badge: string }).badge);
+    expect(badges).toEqual(['×5', '×7']);
+
+    // Check single-click trace highlights upstream & downstream nodes
+    const traced = highlightDsparkSchematic(inf14, 'inf/C_target');
+    const selected = traced.nodes.find((n) => n.id === 'inf/C_target');
+    expect((selected?.data as { trace: string }).trace).toBe('selected');
+    expect(inf14.upstreamOf.get('inf/C_target')?.has('inf/H_ctx')).toBe(true);
+    expect(inf14.downstreamOf.get('inf/C_target')?.has('inf/K_norm')).toBe(true);
+    expect(inf14.downstreamOf.get('inf/C_target')?.has('inf/V_full')).toBe(true);
+  });
+
+  it('compiles 14-column Training schematic with FlexAttention piecewise mask, stop-grad alpha*, and zero wire-through-card collisions', () => {
+    const trn14 = buildDsparkTrainingSchematic('qwen3-14b');
+    const trn8 = buildDsparkTrainingSchematic('qwen3-8b');
+    assertSchematicInvariants(trn14);
+    assertSchematicInvariants(trn8);
+
+    expect(trn14.details.get('trn/L_total')?.upstreamNames).toContain('alpha_star');
+    expect(trn14.details.get('trn/L_total')?.upstreamNames).toContain('w_loss');
   });
 });
