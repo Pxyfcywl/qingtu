@@ -3,7 +3,7 @@ import {Immer} from 'immer';
 import { call, libraryInfo } from './bridge';
 import { newDocument, validateDocument } from './domain/tree';
 import { isNetworkDocument, migrateLegacyNetworkDocument, newNetworkDocument } from './domain/network';
-import { uid, type Asset, type LibraryInfo, type LibraryWorkspace, type MindDocument, type NodeKind, type RichNode } from './domain/types';
+import { uid, type Asset, type LibraryInfo, type LibraryWorkspace, type MindDocument, type NodeKind, type RichNode, type SrsCardState } from './domain/types';
 import { commitDrafts,hasComposingDraft } from './editing';
 import {cancelOperations} from './operations';
 
@@ -237,4 +237,42 @@ export function redoCommand() {
   if(!snapshot.doc||!redo.length) return;
   undo.push(snapshot.doc);undoWeights.push(1024);historyBytes+=1024;const doc=redo.pop()!;lastGroup='';
   patchState({doc,editingId:doc.nodes[snapshot.editingId??'']?snapshot.editingId:null,titleEditing:null,saving:'dirty',canUndo:true,canRedo:redo.length>0});scheduleSave();
+}
+export async function saveReviewedNetworkNode(
+  docModel: MindDocument,
+  nodeId: string,
+  nextSrs: SrsCardState | undefined
+): Promise<MindDocument> {
+  if (snapshot.doc?.id === docModel.id && snapshot.doc.nodes[nodeId]) {
+    editDocument(
+      draft => {
+        if (nextSrs) draft.nodes[nodeId].srs = nextSrs;
+        else delete draft.nodes[nodeId].srs;
+      },
+      { history: false }
+    );
+    await flushSave();
+    return snapshot.doc!;
+  }
+  const targetNode = docModel.nodes[nodeId];
+  if (!targetNode) return docModel;
+  const updatedNode = structuredClone(targetNode);
+  if (nextSrs) updatedNode.srs = nextSrs;
+  else delete updatedNode.srs;
+  const updatedDoc: MindDocument = {
+    ...docModel,
+    updatedAt: Date.now(),
+    nodes: { ...docModel.nodes, [nodeId]: updatedNode },
+  };
+  const { nodes: _, ...metadata } = updatedDoc;
+  const result = await call<{ revision: number }>('save_document', {
+    patch: {
+      document: metadata,
+      upserts: [updatedNode],
+      removedIds: [],
+      baseRevision: docModel.revision,
+      commandId: uid(),
+    },
+  });
+  return { ...updatedDoc, revision: result.revision };
 }

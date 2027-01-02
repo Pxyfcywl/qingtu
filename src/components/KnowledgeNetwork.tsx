@@ -18,6 +18,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Star,
   Target,
   Trash2,
   X,
@@ -1424,9 +1425,16 @@ export default function KnowledgeNetwork({
 
                       {!state.isCenter && linkMode && (
                         <span
-                          className={`network-link-state-pill ${state.isConnectedToCenter ? 'is-connected' : ''}`}
+                          data-link-star={state.isConnectedToCenter ? 'lit' : 'dim'}
+                          className={`network-link-star ${state.isConnectedToCenter ? 'is-lit' : 'is-dim'}`}
+                          aria-label={state.isConnectedToCenter ? '已连线' : '未连线'}
+                          title={
+                            state.isConnectedToCenter
+                              ? '已与中心节点连线（点击卡片断开）'
+                              : '未连线（点击卡片建立连线）'
+                          }
                         >
-                          {state.isConnectedToCenter ? '✓ 已连 · 点此断开' : '+ 点击连接'}
+                          <Star size={14} strokeWidth={2.2} />
                         </span>
                       )}
 

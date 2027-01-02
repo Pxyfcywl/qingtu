@@ -381,6 +381,36 @@ fn validate_network_document(doc: &Value, untrusted_body_ids: Option<&HashSet<&s
                 return Err("掌握状态无效".into());
             }
         }
+        if let Some(created_at) = n.get("createdAt") {
+            if !created_at.is_null() && !created_at.as_f64().is_some_and(|v| v.is_finite() && v >= 0.0) {
+                return Err("节点创建时间无效".into());
+            }
+        }
+        if let Some(srs) = n.get("srs") {
+            if !srs.is_null() {
+                let obj = srs.as_object().ok_or("记忆卡片状态无效")?;
+                if !matches!(
+                    obj.get("state").and_then(|v| v.as_str()),
+                    Some("new" | "learning" | "review" | "relearning")
+                ) {
+                    return Err("记忆卡片阶段无效".into());
+                }
+                for key in ["stability", "difficulty", "dueAt", "scheduledDays"] {
+                    if !obj
+                        .get(key)
+                        .and_then(|v| v.as_f64())
+                        .is_some_and(|v| v.is_finite() && v >= 0.0)
+                    {
+                        return Err("记忆卡片数值参数无效".into());
+                    }
+                }
+                for key in ["reps", "lapses", "step"] {
+                    if obj.get(key).and_then(|v| v.as_u64()).is_none() {
+                        return Err("记忆卡片计数参数无效".into());
+                    }
+                }
+            }
+        }
         let check_body = untrusted_body_ids.is_none_or(|ids| ids.contains(id.as_str()));
         if check_body {
             validate_body(&n["body"], 0, false)?;

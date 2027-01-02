@@ -4,6 +4,20 @@ export type CardBodyVariant = 'brief' | 'full';
 export type NetworkNodeColor = 'green' | 'orange' | 'red' | 'purple';
 export type QuestionDifficulty = 'basic' | 'medium' | 'deep';
 export type QuestionMastery = 'todo' | 'learning' | 'mastered';
+export type SrsCardPhase = 'new' | 'learning' | 'review' | 'relearning';
+export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
+export interface SrsCardState {
+  state: SrsCardPhase;
+  stability: number;
+  difficulty: number;
+  dueAt: number;
+  lastReviewedAt?: number;
+  scheduledDays: number;
+  reps: number;
+  lapses: number;
+  step: number;
+  introducedOn?: string;
+}
 export type Side = 'left' | 'right';
 export interface RichNode {
   type: string;
@@ -29,6 +43,8 @@ export interface MindNode {
   briefBody?: RichNode;
   difficulty?: QuestionDifficulty;
   mastery?: QuestionMastery;
+  createdAt?: number;
+  srs?: SrsCardState;
   contentCollapsed: boolean;
   childrenCollapsed: boolean;
   side: Side;

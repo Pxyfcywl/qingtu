@@ -1,17 +1,32 @@
-import {useEffect,useRef,useState} from 'react';
-import {Clock,Cpu,Folder,FolderPlus,GitBranch,Plus,Search,ChevronRight,FilePlus2,Share2,Trash2,X} from 'lucide-react';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {BookOpenCheck,Clock,Cpu,Folder,FolderPlus,GitBranch,Plus,Search,ChevronRight,FilePlus2,Share2,Trash2,X} from 'lucide-react';
+import {call} from '../bridge';
+import {buildDailyReviewPlan} from '../domain/srs';
 import {createDocument,createNetworkDocument,deleteLibraryDocument,emptyWorkspace,openDocument,showError,updateWorkspace,useApp} from '../state';
-import {uid,type DocumentKind} from '../domain/types';
+import {uid,type DocumentKind,type MindDocument} from '../domain/types';
 import '../styles-library.css';
 
-export default function LibraryHome({onOpenDspark}:{onOpenDspark?:()=>void}){
-  const {library}=useApp();
+export default function LibraryHome({onOpenDspark,onOpenReview}:{onOpenDspark?:()=>void;onOpenReview?:()=>void}){
+  const {library,doc:activeDoc}=useApp();
   const workspace=library?.workspace??emptyWorkspace();
   const [folder,setFolder]=useState('all'),[search,setSearch]=useState(''),[newFolder,setNewFolder]=useState(false),[name,setName]=useState('');
   const [menu,setMenu]=useState<{id:string;title:string;docKind?:DocumentKind;x:number;y:number}|null>(null);
   const [pendingDelete,setPendingDelete]=useState<{id:string;title:string;docKind?:DocumentKind}|null>(null),[deleting,setDeleting]=useState(false);
   const [deleteError,setDeleteError]=useState('');
   const deleteDialog=useRef<HTMLDialogElement>(null),menuRef=useRef<HTMLDivElement>(null);
+  const [reviewSummary,setReviewSummary]=useState<{newToday:number;learningToday:number;reviewToday:number;totalDueToday:number;totalPoolCount:number;reviewedTodayCount:number}|null>(null);
+  const networkDocRefs=useMemo(()=>(library?.documents??[]).filter(d=>d.docKind==='network'),[library?.documents]);
+  useEffect(()=>{
+    let alive=true;
+    if(!networkDocRefs.length){setReviewSummary({newToday:0,learningToday:0,reviewToday:0,totalDueToday:0,totalPoolCount:0,reviewedTodayCount:0});return;}
+    void Promise.all(networkDocRefs.map(d=>activeDoc?.id===d.id?Promise.resolve(activeDoc):call<MindDocument>('load_document',{id:d.id}).catch(()=>null))).then(list=>{
+      if(!alive)return;
+      const valid=list.filter((d):d is MindDocument=>Boolean(d));
+      const plan=buildDailyReviewPlan(valid);
+      setReviewSummary({...plan.counts,totalPoolCount:plan.totalPoolCount,reviewedTodayCount:plan.reviewedTodayCount});
+    });
+    return()=>{alive=false;};
+  },[networkDocRefs,activeDoc]);
   const requestDelete=(doc:{id:string;title:string;docKind?:DocumentKind})=>{setMenu(null);setDeleteError('');setPendingDelete({id:doc.id,title:doc.title,docKind:doc.docKind});};
   useEffect(()=>{
     if(!menu)return;menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
@@ -46,7 +61,22 @@ export default function LibraryHome({onOpenDspark}:{onOpenDspark?:()=>void}){
       <div className="library-local"><span className="hint-dot"/>本地资料库 · 自动保存</div>
     </aside>
     <section className="library-main">
-      <div className="home-welcome"><h1>{new Date().getHours()<12?'上午好。':new Date().getHours()<18?'下午好。':'晚上好。'}<span>从一个想法开始。</span></h1><p>把想法连起来，让思路清晰展开。</p></div>
+      <div className="home-top-row">
+        <div className="home-welcome"><h1>{new Date().getHours()<12?'上午好。':new Date().getHours()<18?'下午好。':'晚上好。'}<span>从一个想法开始。</span></h1><p>把想法连起来，让思路清晰展开。</p></div>
+        {onOpenReview&&<button type="button" className={`home-review-widget ${reviewSummary&&reviewSummary.totalDueToday>0?'has-due':''}`} onClick={onOpenReview} aria-label="打开今日回顾">
+          <div className="home-review-head">
+            <span className="home-review-title"><BookOpenCheck size={17}/><strong>今日回顾</strong></span>
+            <span className={`home-review-badge ${reviewSummary&&reviewSummary.totalDueToday>0?'is-due':'is-clear'}`}>
+              {!reviewSummary?'加载中…':reviewSummary.totalDueToday>0?`待答 ${reviewSummary.totalDueToday} 题`:reviewSummary.reviewedTodayCount>0?'今日已完成 ✓':reviewSummary.totalPoolCount>0?'今日无到期':'每日 10 题'}
+            </span>
+          </div>
+          <div className="home-review-stats">
+            <span className="is-new">新题 <b>{reviewSummary?.newToday??0}</b></span>
+            <span className="is-learn">重练 <b>{reviewSummary?.learningToday??0}</b></span>
+            <span className="is-rev">复习 <b>{reviewSummary?.reviewToday??0}</b></span>
+          </div>
+        </button>}
+      </div>
       <div className="create-cards-row">
         <button className="create-map-card" onClick={()=>void createDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon"><GitBranch size={28}/><Plus size={15}/></span><strong>创建新的思维导图</strong><span>记录灵感，梳理思路</span><span className="create-map-arrow">↗</span></button>
         <button className="create-network-card" onClick={()=>void createNetworkDocument(workspace.folders.some(item=>item.id===folder)?folder:undefined).catch(showError)}><span className="create-map-icon create-network-icon"><Share2 size={28}/><Plus size={15}/></span><strong>创建新的知识网络</strong><span>从所做之事延展追问，讲透每一词</span><span className="create-map-arrow">↗</span></button>

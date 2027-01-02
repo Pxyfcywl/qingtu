@@ -11,9 +11,11 @@ test('知识网络：蜂窝探照灯 1/2 层清晰与 3/4/5+ 层渐隐、单击�
   await expect(page.locator('.create-map-card')).toHaveCount(1);
   await expect(page.locator('.create-network-card')).toHaveCount(1);
 
-  // 1. 新建知识网络并编辑核心事项标题
+  // 1. 新建知识网络并编辑核心事项标题（验证顶栏不显示冗余的「Markdown 编辑 / 网络演示」）
   await page.getByRole('button', { name: /创建新的知识网络/ }).click();
   await expect(page.locator('.network-workspace')).toBeVisible();
+  await expect(page.locator('header.topbar').getByRole('button', { name: /Markdown 编辑/ })).toHaveCount(0);
+  await expect(page.locator('header.topbar').getByRole('button', { name: /网络演示/ })).toHaveCount(0);
   await expect(page.locator('.network-tree-panel')).toBeVisible();
   await page.getByLabel('核心事项标题').fill('dspark 源码阅读');
 
@@ -66,10 +68,14 @@ test('知识网络：蜂窝探照灯 1/2 层清晰与 3/4/5+ 层渐隐、单击�
   // 原本不可见的第 5 层节点现在变为 4 跳微弱可见
   await expect(cardByTitle('第5层追问问题')).toHaveAttribute('data-net-tier', 'fade4');
 
-  // 6. 点击「连线」按钮：不弹出遮挡顶部的黄色提示横幅，全图所有节点全部 100% 可见，点击第 5 层节点直接建立跨层连接！
+  // 6. 点击「连线」按钮：无顶部横幅、不显示「已连·点此断开 / 点击连接」文字，改用金色亮星与暗淡星标直观区分！
   await page.locator('.network-top-right-hud').getByRole('button', { name: '连线', exact: true }).click();
   await expect(page.locator('.network-link-banner')).toHaveCount(0);
   await expect(cardByTitle('第5层追问问题')).toHaveAttribute('data-net-tier', 'link');
+  await expect(cardByTitle('dspark 源码阅读').locator('[data-link-star="lit"]')).toHaveCount(1);
+  await expect(cardByTitle('第5层追问问题').locator('[data-link-star="dim"]')).toHaveCount(1);
+  await expect(page.locator('.network-node-card')).not.toContainText(['点此断开']);
+  await expect(page.locator('.network-node-card')).not.toContainText(['点击连接']);
   // 即使第 5 层在屏幕较远处，也可在连线模式下自由拖动画布找到它并点击连线
   const q5BeforePan = await cardByTitle('第5层追问问题').boundingBox();
   if (q5BeforePan && (q5BeforePan.y < 80 || q5BeforePan.x < 310)) {

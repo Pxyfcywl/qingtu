@@ -16,3 +16,18 @@
 .create-dspark-icon svg+svg{background:#e7f0fd}
 .file-icon.is-network{color:#16857e;background:#e8f6f4}
 .doc-kind-tag{font-style:normal;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:#eaf6f4;color:#157f79;flex-shrink:0}
+.home-top-row{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.home-review-widget{min-width:248px;padding:13px 16px;border-radius:13px;background:linear-gradient(180deg,#ffffff 0%,#f7fbfa 100%);border:1px solid #d5e6e4;box-shadow:0 4px 16px rgba(24,84,79,0.06);display:flex;flex-direction:column;gap:9px;text-align:left;transition:border-color .15s,box-shadow .15s,transform .12s}
+.home-review-widget.has-due{border-color:#8fd0c9;background:linear-gradient(180deg,#f3fbfa 0%,#ffffff 72%)}
+.home-review-widget:hover{border-color:#178e87;box-shadow:0 8px 22px rgba(23,142,135,0.13);transform:translateY(-1px)}
+.home-review-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.home-review-title{display:inline-flex;align-items:center;gap:7px;color:#167f78;font-size:14.5px}
+.home-review-title strong{color:#1f3649;font-size:14.5px}
+.home-review-badge{padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.home-review-badge.is-due{background:#178e87;color:#ffffff}
+.home-review-badge.is-clear{background:#eef5f6;color:#5f7586}
+.home-review-stats{display:flex;align-items:center;gap:10px;font-size:12px;color:#667c8e;font-variant-numeric:tabular-nums}
+.home-review-stats span{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;background:#f3f7f9}
+.home-review-stats span.is-new b{color:#1d4ed8}
+.home-review-stats span.is-learn b{color:#c2410c}
+.home-review-stats span.is-rev b{color:#137871}

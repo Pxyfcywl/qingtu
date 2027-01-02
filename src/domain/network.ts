@@ -1,5 +1,6 @@
 import { validateBody } from './body';
 import { isHtmlWidgetLanguage } from './html-widget';
+import { validateSrsCardState } from './srs';
 import {
   blankBody,
   uid,
@@ -275,6 +276,13 @@ export function validateNetworkDocument(doc: MindDocument): void {
     if (node.mastery !== undefined && !VALID_MASTERY.has(node.mastery)) {
       throw new Error('掌握状态无效');
     }
+    if (
+      node.createdAt !== undefined &&
+      (!Number.isFinite(node.createdAt) || node.createdAt < 0)
+    ) {
+      throw new Error('节点创建时间无效');
+    }
+    validateSrsCardState(node.srs);
     validateBody(node.body);
     if (node.briefBody !== undefined) {
       validateBody(node.briefBody);
@@ -414,6 +422,7 @@ export function addQuestionNode(
     title: options.title?.trim() || '新问题：这里的具体含义与变化是什么？',
     body: blankBody(),
     mastery: 'todo',
+    createdAt: Date.now(),
     contentCollapsed: false,
     childrenCollapsed: false,
     side: 'right',

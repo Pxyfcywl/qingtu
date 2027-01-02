@@ -637,10 +637,18 @@
   z-index: 4;
 }
 
-/* Link Mode Connected Neighbor Highlight */
+/* Link Mode Connected Neighbor Highlight (Vivid Golden-Amber vs Muted Unconnected) */
+.network-node-card.tier-link:not(.is-linked-neighbor) {
+  background: rgba(255, 255, 255, 0.88);
+}
+
 .network-node-card.is-linked-neighbor {
-  border-color: #178e87;
-  box-shadow: 0 0 0 2.5px rgba(23, 142, 135, 0.18), 0 6px 18px rgba(23, 142, 135, 0.1);
+  background: #fffdf5;
+  border-color: #f59e0b;
+  box-shadow:
+    0 0 0 2.5px rgba(245, 158, 11, 0.28),
+    0 8px 22px rgba(217, 119, 6, 0.14);
+  z-index: 4;
 }
 
 .network-node-card.is-dragging {
@@ -706,21 +714,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.network-link-state-pill {
+.network-link-star {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  background: #f1f6f8;
-  color: #4f6578;
-  font-size: 10.5px;
-  font-weight: 600;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
-.network-link-state-pill.is-connected {
-  background: #e5f6f3;
-  color: #127971;
-  font-weight: 700;
+.network-link-star.is-lit {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  border: 1px solid #f59e0b;
+  color: #d97706;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.42);
+}
+
+.network-link-star.is-lit svg {
+  fill: #f59e0b;
+  stroke: #b45309;
+  filter: drop-shadow(0 1px 1.5px rgba(180, 83, 9, 0.28));
+}
+
+.network-link-star.is-dim {
+  background: #f3f6f8;
+  border: 1px dashed #d5dfe6;
+  color: #b8c6d1;
+}
+
+.network-link-star.is-dim svg {
+  fill: rgba(148, 163, 184, 0.14);
+  stroke: #b8c6d1;
 }
 
 .network-node-meta {
