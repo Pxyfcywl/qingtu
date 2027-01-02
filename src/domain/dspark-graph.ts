@@ -1011,8 +1011,8 @@ export function buildDsparkInferenceSchematic(
 
   // Top Stretched Mechanism Ovals (Image 1 style!)
   sb.addStage('s_in', '输入与历史缓存', 'blue', 0, 0);
-  sb.addStage('s_emb', '草稿块嵌入 & 母线降维', 'amber', 1, 1);
-  sb.addStage('s_fcnorm', 'RMSNorm', 'teal', 2, 2);
+  sb.addStage('s_prep', '草稿序列拼装 & 母线线性降维', 'amber', 1, 1);
+  sb.addStage('s_emb', '词嵌入查表 & 母线 RMSNorm', 'teal', 2, 2);
   sb.addStage('s_ln1', 'RMSNorm', 'teal', 3, 3);
   sb.addStage('s_qkv', '双源 Q / K / V 投影 & QK-Norm', 'purple', 4, 4);
   sb.addStage('s_rope', 'RoPE 旋转位置编码', 'purple', 5, 5);
@@ -1104,30 +1104,29 @@ export function buildDsparkInferenceSchematic(
     sourceSymbol: 'target_model.lm_head.weight',
   });
 
-  // Column 1: Draft Block Construction, Token Embedding & Context Linear Projection
-  const vXn = sb.addVar({
-    id: 'inf/X_noise',
+  // Column 1: Step 1 of Plan B — Draft 7-Slot Token Sequence Assembly ([1,1] -> [1,7]) & Context Linear Projection
+  const vIdraft = sb.addVar({
+    id: 'inf/I_draft',
     col: 1,
     row: 0,
-    name: 'X_noise',
-    aliasTo: 'h_in',
-    axes: [ax('b', B, '批大小'), ax('t', G, '草稿块 7 槽'), ax('i', D, '隐藏维 D')],
-    summary: '将锚点词 x_start 与 6 个 mask_token_id 拼成 7 槽输入序列后，查冻结词嵌入表 W_E 得到的初始草稿隐藏流；进入 ×5 循环时直接作为第 0 层输入 h_in。',
+    name: 'I_draft',
+    axes: [ax('b', B, '批大小'), ax('t', G, '锚点1 + 掩码6 = 7槽')],
+    summary: `本轮送入草稿主干的 7 槽 token 编号序列：第 0 槽放已知末尾锚点词 x_start，后 6 个待预测槽位统一填入模型固定掩码常数 c_mask = ${preset.maskTokenId}。`,
     sourceFile: 'deepspec/eval/dspark/evaluator.py',
-    sourceSymbol: 'noise_embedding',
+    sourceSymbol: 'draft_input_ids',
   });
   sb.addFormula({
-    id: 'inf/f_embed',
+    id: 'inf/f_idraft',
     col: 1,
     row: 0,
-    inputs: [vXstart, vWE],
-    outputVarId: vXn,
-    upperLatex: `W_E\\big[I_{\\mathrm{draft}}[b,\\,t],\\,:\\big]`,
-    lowerLatex: `I_{\\mathrm{draft}} = [x_{\\mathrm{start}},\\,c_{\\mathrm{mask}}\\times 6],\\quad t\\in[0,6]`,
-    widthHint: 310,
-    summary: '槽 0 放入锚点词 x_start，槽 1..6 填入掩码编号 c_mask，再从共享冻结词嵌入矩阵 W_E 按行取出 7 个 D 维向量。',
+    inputs: [vXstart],
+    outputVarId: vIdraft,
+    upperLatex: `\\big[x_{\\mathrm{start}},\\;c_{\\mathrm{mask}},\\;c_{\\mathrm{mask}},\\;c_{\\mathrm{mask}},\\;c_{\\mathrm{mask}},\\;c_{\\mathrm{mask}},\\;c_{\\mathrm{mask}}\\big]`,
+    lowerLatex: `c_{\\mathrm{mask}} = ${preset.maskTokenId}\\;(\\text{固定掩码词 ID})`,
+    widthHint: 386,
+    summary: `将 1 个锚点词编号 x_start 与 6 个固定掩码词编号 c_mask=${preset.maskTokenId} 沿序列维拼成长度为 7 的草稿输入编号序列 I_draft。`,
     sourceFile: 'deepspec/eval/dspark/evaluator.py',
-    sourceSymbol: 'model.embed_tokens(draft_input_ids)',
+    sourceSymbol: 'draft_input_ids = [x_start, mask_token_id * 6]',
   });
 
   const vCraw = sb.addVar({
@@ -1154,11 +1153,36 @@ export function buildDsparkInferenceSchematic(
     sourceSymbol: 'self.fc',
   });
 
-  // Column 2: Context Bus RMSNorm (Executed ONCE outside the x5 loop!)
+  // Column 2: Step 2 of Plan B — Frozen Token Embedding Lookup ([1,7] -> [1,7,5120]) & Context Bus RMSNorm
+  const vXn = sb.addVar({
+    id: 'inf/X_noise',
+    col: 2,
+    row: 0,
+    name: 'X_noise',
+    aliasTo: 'h_in',
+    axes: [ax('b', B, '批大小'), ax('t', G, '草稿块 7 槽'), ax('i', D, '隐藏维 D')],
+    summary: '用 7 槽草稿编号序列 I_draft 查共享冻结词嵌入表 W_E 得到的初始草稿隐藏流；进入 ×5 循环时直接作为第 0 层输入 h_in。',
+    sourceFile: 'deepspec/eval/dspark/evaluator.py',
+    sourceSymbol: 'noise_embedding',
+  });
+  sb.addFormula({
+    id: 'inf/f_embed',
+    col: 2,
+    row: 0,
+    inputs: [vIdraft, vWE],
+    outputVarId: vXn,
+    upperLatex: `W_E\\big[I_{\\mathrm{draft},t},\\,:\\big]`,
+    lowerLatex: `t\\in\\{0,1,2,3,4,5,6\\}`,
+    widthHint: 264,
+    summary: '按 I_draft 的 7 个词编号依次从冻结词嵌入矩阵 W_E 中取出对应的 7 行 D 维向量。',
+    sourceFile: 'deepspec/eval/dspark/evaluator.py',
+    sourceSymbol: 'model.embed_tokens(draft_input_ids)',
+  });
+
   const vCtarget = sb.addVar({
     id: 'inf/C_target',
     col: 2,
-    row: 0,
+    row: 1,
     name: 'C_target',
     axes: [ax('b', B, '批大小'), ax('s', Tc, '新增上下文词数 T_c'), ax('i', D, '隐藏维 D')],
     summary: '经 hidden_norm 归一化后的只读上下文融合母线。全轮只在层外算 1 次，随后原封不动共享喂给全部 5 层解码层的双源 K 与 V 投影。',
@@ -1168,7 +1192,7 @@ export function buildDsparkInferenceSchematic(
   sb.addFormula({
     id: 'inf/f_fcnorm',
     col: 2,
-    row: 0,
+    row: 1,
     inputs: [vCraw],
     outputVarId: vCtarget,
     upperLatex: `\\frac{C_{\\mathrm{raw}}}{\\sqrt{\\frac{1}{${D}}\\sum_{i=1}^{${D}} C_{\\mathrm{raw},i}^2 + \\varepsilon}}\\odot\\gamma_{\\mathrm{fc}}`,
@@ -1225,8 +1249,8 @@ export function buildDsparkInferenceSchematic(
     inputs: [vHnorm],
     outputVarId: vQnorm,
     upperLatex: `\\frac{q_{t,h}}{\\sqrt{\\frac{1}{${dh}}\\sum_{i=1}^{${dh}} q_{t,h,i}^2 + \\varepsilon}}\\odot\\gamma_q^{(l)}`,
-    lowerLatex: `q_{t,h} = h_{\\mathrm{norm},t}\\,W_{Q,h}^{(l)},\\; W_{Q,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; h\\in[0,${Hq - 1}]`,
-    widthHint: 404,
+    lowerLatex: `q_{t,h} = h_{\\mathrm{norm},t}\\,W_{Q,h}^{(l)},\\; W_{Q,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; \\gamma_q^{(l)}\\in\\mathbb{R}^{${dh}},\\; \\varepsilon=10^{-6}`,
+    widthHint: 432,
     heightHint: 138,
     summary: '线性投影分出 H_q 个查询头后，在每头 128 维上执行 Q-RMSNorm。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -1250,8 +1274,8 @@ export function buildDsparkInferenceSchematic(
     inputs: [vCtarget, vHnorm],
     outputVarId: vKnorm,
     upperLatex: `\\frac{k_{s,h}}{\\sqrt{\\frac{1}{${dh}}\\sum_{i=1}^{${dh}} k_{s,h,i}^2 + \\varepsilon}}\\odot\\gamma_k^{(l)}`,
-    lowerLatex: `k_h = \\big[C_{\\mathrm{target}} W_{K,h}^{(l)}\\,\\big\\|\\,h_{\\mathrm{norm}} W_{K,h}^{(l)}\\big],\\; W_{K,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; h\\in[0,${Hkv - 1}]`,
-    widthHint: 422,
+    lowerLatex: `k_h = [C_{\\mathrm{target}} W_{K,h}^{(l)}\\,\\|\\,h_{\\mathrm{norm}} W_{K,h}^{(l)}],\\; W_{K,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; \\gamma_k^{(l)}\\in\\mathbb{R}^{${dh}},\\; \\varepsilon=10^{-6}`,
+    widthHint: 454,
     heightHint: 138,
     summary: '双源 Key 投影、序列维拼接（4+7=11）与每头 128 维 K-RMSNorm。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -1274,7 +1298,7 @@ export function buildDsparkInferenceSchematic(
     row: 2,
     inputs: [vVpast, vCtarget, vHnorm],
     outputVarId: vVfull,
-    upperLatex: `\\Big[V_{\\mathrm{past},h}^{(l)}\\;\\Big\\|\\;C_{\\mathrm{target}} W_{V,h}^{(l)}\\;\\Big\\|\\;h_{\\mathrm{norm}} W_{V,h}^{(l)}\\Big]`,
+    upperLatex: `\\Big[V_{\\mathrm{past},h}\\;\\Big\\|\\;C_{\\mathrm{target}} W_{V,h}^{(l)}\\;\\Big\\|\\;h_{\\mathrm{norm}} W_{V,h}^{(l)}\\Big]`,
     lowerLatex: `W_{V,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; h\\in[0,${Hkv - 1}],\\; ${P}+${Tc}+${G}=${Sfull}`,
     widthHint: 398,
     heightHint: 124,
@@ -1290,7 +1314,7 @@ export function buildDsparkInferenceSchematic(
     row: 0,
     name: 'Q_rot',
     axes: [ax('b', B, '批大小'), ax('t', G, '仅草稿 7 槽'), ax('h', Hq, '查询头数 H_q'), ax('i', dh, '每头通道 d_h')],
-    summary: '完成尾部切片旋转位置编码的草稿查询张量：因 Q 只有 7 个草稿槽，故仅切取末尾 p_12..p_18 共 7 个绝对位置的 cos/sin 进行前后半通道成对旋转。',
+    summary: '完成尾部切片旋转位置编码的草稿查询张量：因 Q_norm 只有 7 个草稿槽，故仅切取 pos_ids 末尾 12..18 共 7 个绝对位置角度进行前后半通道成对旋转。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb (q_embed)',
   });
@@ -1300,11 +1324,11 @@ export function buildDsparkInferenceSchematic(
     row: 0,
     inputs: [vPos, vQnorm],
     outputVarId: vQrot,
-    upperLatex: `\\begin{aligned} Q'_{t,j} &= Q_{t,j}\\cos(p_{12+t}\\omega_j) - Q_{t,j+64}\\sin(p_{12+t}\\omega_j) \\\\ Q'_{t,j+64} &= Q_{t,j+64}\\cos(p_{12+t}\\omega_j) + Q_{t,j}\\sin(p_{12+t}\\omega_j) \\end{aligned}`,
-    lowerLatex: `t\\in[0,6]\\;(\\text{取末尾 }7\\text{ 位}),\\; j\\in[0,63],\\; \\omega_j = 1000000^{-2j/128}`,
-    widthHint: 428,
-    heightHint: 156,
-    summary: 'apply_dspark_rotary_pos_emb 核心细节：cos[..., -q_len:, :] 仅切末尾 7 位旋转 Query，确保草稿词与全长 Key 的绝对位置严格对齐。',
+    upperLatex: `\\begin{cases} Q_{\\mathrm{norm},t,h,i}\\cos\\theta_{t,i} - Q_{\\mathrm{norm},t,h,i+64}\\sin\\theta_{t,i}, & 0\\le i < 64 \\\\ Q_{\\mathrm{norm},t,h,i}\\cos\\theta_{t,i-64} + Q_{\\mathrm{norm},t,h,i-64}\\sin\\theta_{t,i-64}, & 64\\le i < 128 \\end{cases}`,
+    lowerLatex: `\\theta_{t,j} = \\mathrm{pos\\_ids}_{12+t}\\cdot 1000000^{-2j/128},\\quad t\\in[0,6]`,
+    widthHint: 472,
+    heightHint: 148,
+    summary: 'apply_dspark_rotary_pos_emb 核心细节：仅取 pos_ids 末尾 7 位旋转 Q_norm，确保草稿词与全长 Key 的绝对位置严格对齐。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb',
   });
@@ -1315,7 +1339,7 @@ export function buildDsparkInferenceSchematic(
     row: 1,
     name: 'K_full',
     axes: [ax('b', B, '批大小'), ax('s', Sfull, '历史8 + 上下文4 + 草稿7'), ax('h', Hkv, 'KV 头数 H_kv'), ax('i', dh, '每头通道 d_h')],
-    summary: '本轮新增 11 个位置（4 个上下文 + 7 个草稿）完成旋转位置编码后，与历史已旋转缓存 K_past（8 词）沿位置轴拼成的完整 19 词 Key 张量。',
+    summary: '本轮新增 11 个位置（4 个上下文 + 7 个草稿）的 K_norm 完成旋转位置编码后，与历史已旋转缓存 K_past（8 词）沿位置轴拼成的完整 19 词 Key 张量。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'past_key_values.update (key_states)',
   });
@@ -1325,11 +1349,11 @@ export function buildDsparkInferenceSchematic(
     row: 1,
     inputs: [vPos, vKpast, vKnorm],
     outputVarId: vKfull,
-    upperLatex: `\\big[K_{\\mathrm{past}}^{(l)}\\;\\big\\|\\;K'\\big]`,
-    lowerLatex: `K'_{s,j} = K_{s,j}\\cos(p_{8+s}\\omega_j)-K_{s,j+64}\\sin(p_{8+s}\\omega_j),\\; s\\in[0,10]`,
-    widthHint: 420,
-    heightHint: 122,
-    summary: '对新增 11 个位置的 K_norm 按绝对位置 p_8..p_18 成对旋转得 K′，再拼到历史 K_past 之后得到 19 个位置。',
+    upperLatex: `\\big[K_{\\mathrm{past}}\\;\\big\\|\\;K_{\\mathrm{rot}}\\big]`,
+    lowerLatex: `\\begin{aligned} K_{\\mathrm{rot},s,h,j} &= K_{\\mathrm{norm},s,h,j}\\cos\\phi_{s,j}-K_{\\mathrm{norm},s,h,j+64}\\sin\\phi_{s,j} \\\\ \\phi_{s,j} &= \\mathrm{pos\\_ids}_{8+s}\\cdot 1000000^{-2j/128},\\; s\\in[0,10],\\; j\\in[0,63] \\end{aligned}`,
+    widthHint: 432,
+    heightHint: 146,
+    summary: '对新增 11 个位置的 K_norm 按 pos_ids[8..18] 成对旋转得 K_rot（后半通道 j+64 同上），再拼到历史 K_past 之后得到 19 个位置。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb + cache.update',
   });
@@ -1569,7 +1593,7 @@ export function buildDsparkInferenceSchematic(
     inputs: [vXstart],
     outputVarId: vEk,
     upperLatex: `W_1\\big[\\tilde{x}_k,\\,:\\big]`,
-    lowerLatex: `\\tilde{x}_0 = x_{\\mathrm{start}},\\; \\tilde{x}_k = \\hat{x}_{k-1}\\;(k\\ge 1),\\; W_1\\in\\mathbb{R}^{${V}\\times ${r}}`,
+    lowerLatex: `\\tilde{x}_0 = x_{\\mathrm{start}},\\; \\tilde{x}_k = x_{k-1}\\;(k\\ge 1),\\; W_1\\in\\mathbb{R}^{${V}\\times ${r}}`,
     widthHint: 368,
     summary: 'O(1) 查表读取前驱词的 256 维低秩语法表示。',
     sourceFile: 'deepspec/modeling/dspark/markov_head.py',
@@ -1595,10 +1619,10 @@ export function buildDsparkInferenceSchematic(
     inputs: [vEk, vZbase],
     outputVarId: vQk,
     upperLatex: `\\frac{e^{z_{k,v}/T}}{\\sum_{v'=1}^{${V}} e^{z_{k,v'}/T}}`,
-    lowerLatex: `z_k = Z_{\\mathrm{base}}[:,k,:] + e_k W_2,\\quad W_2\\in\\mathbb{R}^{${r}\\times ${V}}`,
-    widthHint: 368,
+    lowerLatex: `z_k = Z_{\\mathrm{base}}[:,k,:] + e_k W_2,\\; W_2\\in\\mathbb{R}^{${r}\\times ${V}},\\; T=1.0`,
+    widthHint: 392,
     heightHint: 138,
-    summary: '把相邻词转移偏置 e_k·W_2 叠加到第 k 槽基底分数上，消除纯并行解码的词间语法断层。',
+    summary: '把相邻词转移偏置 e_k·W_2 叠加到第 k 槽基底分数上并按温度 T 归一化，消除纯并行解码的词间语法断层。',
     sourceFile: 'deepspec/modeling/dspark/markov_head.py',
     sourceSymbol: 'base_logits[:, step_idx] + markov_w2(prev_emb)',
   });
@@ -1621,9 +1645,9 @@ export function buildDsparkInferenceSchematic(
     row: 0,
     inputs: [vQk],
     outputVarId: vXk,
-    upperLatex: `\\begin{cases} \\arg\\max_v q_{k,v}, & T = 0 \\\\ \\hat{x}_k \\sim q_k, & T > 0 \\end{cases}`,
-    lowerLatex: `k = 0,\\dots,6 \\;\\longrightarrow\\; [\\hat{x}_0,\\dots,\\hat{x}_6]`,
-    widthHint: 312,
+    upperLatex: `\\begin{cases} \\arg\\max_v q_{k,v}, & T = 0 \\\\ v \\sim q_k, & T > 0 \\end{cases}`,
+    lowerLatex: `T:\\text{采样温度};\\; k\\in[0,6] \\longrightarrow x_{\\mathrm{draft}}=[x_0,\\dots,x_6]`,
+    widthHint: 332,
     heightHint: 136,
     summary: '贪心（T=0）或按分布随机采样（T>0）当前槽草稿词，7 步依次递推。',
     sourceFile: 'deepspec/utils/sampling.py',
@@ -1639,7 +1663,7 @@ export function buildDsparkInferenceSchematic(
     endCol: 13,
     fromVarId: vXk,
     toFormulaId: 'inf/f_w1',
-    loopLabelLatex: 'k = 0..5 \\;\\text{回传 } \\hat{x}_k \\to \\tilde{x}_{k+1}',
+    loopLabelLatex: 'k = 0..5 \\;\\text{回传 } x_k \\to \\tilde{x}_{k+1}',
   });
 
   // ==================== [COLUMN 14: AcceptRatePredictor & Truncation] ====================
@@ -1746,10 +1770,10 @@ export function buildDsparkInferenceSchematic(
     outputVarId: vPtarget,
     extraOutputVarIds: [vHver],
     upperLatex: `\\frac{e^{Z_{\\mathrm{tgt},v}/T}}{\\sum_{v'=1}^{${V}} e^{Z_{\\mathrm{tgt},v'}/T}}`,
-    lowerLatex: `Z_{\\mathrm{tgt}} = H_{\\mathrm{tgt}}^{(${preset.numTargetLayers})} W_{\\mathrm{lm}},\\; H_{\\mathrm{ver}} = \\big[${preset.targetLayerIds.map((lid) => `H_{\\mathrm{tgt}}^{(${lid})}`).join('\\,\\|\\,')}\\big]`,
+    lowerLatex: `\\begin{aligned} H_{\\mathrm{tgt}}^{(1..${preset.numTargetLayers})} &= \\mathrm{Target}(I_{\\mathrm{verify}}),\\; Z_{\\mathrm{tgt}} = H_{\\mathrm{tgt}}^{(${preset.numTargetLayers})} W_{\\mathrm{lm}},\\; T=1.0 \\\\ H_{\\mathrm{ver}} &= \\big[${preset.targetLayerIds.map((lid) => `H_{\\mathrm{tgt}}^{(${lid})}`).join('\\,\\|\\,')}\\big] \\end{aligned}`,
     widthHint: 416,
-    heightHint: 142,
-    summary: 'Target 单次并行前向同时产出真实核验概率分布 P_target 与 5 层拼接上下文特征 H_ver。',
+    heightHint: 162,
+    summary: 'Target 单次并行前向输入 I_verify，同时产出真实核验概率分布 P_target 与 5 层拼接上下文特征 H_ver。',
     sourceFile: 'deepspec/eval/base_evaluator.py',
     sourceSymbol: 'target_model(verify_input_ids, output_hidden_states=True)',
   });
@@ -1772,8 +1796,8 @@ export function buildDsparkInferenceSchematic(
     inputs: [vPtarget, vQk, vXk, vM],
     outputVarId: vAlen,
     upperLatex: `\\sum_{k=0}^{m-1}\\prod_{j=0}^{k}\\mathbb{I}\\big[u_j < \\alpha_j\\big]`,
-    lowerLatex: `\\alpha_j = \\min\\!\\Big(1,\\,\\frac{P_{\\mathrm{target},j,\\hat{x}_j}}{Q_{\\mathrm{draft},j,\\hat{x}_j}}\\Big),\\;\\; u_j\\sim\\mathcal{U}(0,1)`,
-    widthHint: 374,
+    lowerLatex: `\\alpha_j = \\min\\!\\Big(1,\\,\\frac{P_{\\mathrm{target},j,\\,x_{\\mathrm{draft},j}}}{Q_{\\mathrm{draft},j,\\,x_{\\mathrm{draft},j}}}\\Big),\\;\\; u_j\\sim\\mathcal{U}(0,1)`,
+    widthHint: 392,
     heightHint: 142,
     summary: '重要性比值拒绝采样前缀累乘求和，得出连续通过的草稿词长度 a。',
     sourceFile: 'deepspec/eval/base_evaluator.py',
@@ -1798,11 +1822,11 @@ export function buildDsparkInferenceSchematic(
     row: 0,
     inputs: [vPtarget, vQk, vAlen, vM],
     outputVarId: vXstar,
-    upperLatex: `\\begin{cases} \\displaystyle \\frac{\\Delta_{a,v}}{\\sum_{v'=1}^{${V}} \\Delta_{a,v'}}, & a < m \\\\[10pt] P_{\\mathrm{target},m,v}, & a = m \\end{cases}`,
-    lowerLatex: `\\Delta_{a,v} = \\max\\!\\big(0,\\,P_{\\mathrm{target},a,v} - Q_{\\mathrm{draft},a,v}\\big),\\; x^\\star \\sim p_{\\mathrm{next}}`,
+    upperLatex: `v \\sim \\begin{cases} \\displaystyle \\frac{\\Delta_{a,v}}{\\sum_{v'=1}^{${V}} \\Delta_{a,v'}}, & a < m \\\\[10pt] P_{\\mathrm{target},m,v}, & a = m \\end{cases}`,
+    lowerLatex: `\\Delta_{a,v} = \\max\\!\\big(0,\\,P_{\\mathrm{target},a,v} - Q_{\\mathrm{draft},a,v}\\big)`,
     widthHint: 396,
     heightHint: 162,
-    summary: '分段无损采样定理：补偿被拒绝处 Target 高于 Draft 的概率质量，严格保证最终输出分布与纯 Target 解码 100% 一致。',
+    summary: '分段无损采样定理：补偿被拒绝处 Target 高于 Draft 的概率质量并采出 x_star，严格保证最终输出分布与纯 Target 解码 100% 一致。',
     sourceFile: 'deepspec/utils/sampling.py',
     sourceSymbol: 'sample_residual',
   });
@@ -1823,9 +1847,9 @@ export function buildDsparkInferenceSchematic(
     row: 1,
     inputs: [vXstar, vXk, vAlen],
     outputVarId: vYcommit,
-    upperLatex: `\\big[x_{\\mathrm{draft}}[:,\\,0:a],\\; x^\\star\\big]`,
+    upperLatex: `\\big[x_{\\mathrm{draft}}[:,\\,0:a],\\; x_{\\mathrm{star}}\\big]`,
     lowerLatex: `\\tau = a + 1 = ${tauVal}`,
-    widthHint: 288,
+    widthHint: 296,
     summary: '拼接通过前缀与新采出的 x_star，完成本轮输出提交。',
     sourceFile: 'deepspec/eval/base_evaluator.py',
     sourceSymbol: 'output_ids[:, start+1 : start+1+tau]',
@@ -1888,8 +1912,8 @@ export function buildDsparkTrainingSchematic(
   const sb = new SchematicBuilder();
 
   sb.addStage('t_in', '离线样本与共享冻结权重', 'blue', 0, 0);
-  sb.addStage('t_prep', '多锚点草稿嵌入 & 块稀疏掩码', 'amber', 1, 1);
-  sb.addStage('t_bus', '母线降维 & RMSNorm', 'teal', 2, 2);
+  sb.addStage('t_prep', '锚点采样、草稿序列拼装 & 块稀疏掩码', 'amber', 1, 1);
+  sb.addStage('t_bus', '词嵌入查表 & 母线降维归一化', 'teal', 2, 2);
   sb.addStage('t_ln1', 'RMSNorm', 'teal', 3, 3);
   sb.addStage('t_qkv', '双源 Q / K / V 投影 & QK-Norm', 'purple', 4, 4);
   sb.addStage('t_rope', 'RoPE 旋转位置编码', 'purple', 5, 5);
@@ -1974,14 +1998,14 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'self.lm_head.weight',
   });
 
-  // Col 1: Anchor sampling, Noise embedding, FlexAttention mask
+  // Col 1: Anchor sampling, Plan B Draft Token Sequence Assembly ([2,16]->[2,28]), FlexAttention mask
   const vAnchors = sb.addVar({
     id: 'trn/anchors',
     col: 1,
     row: 0,
     name: 'anchors',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '采样锚点数 N')],
-    summary: '在每条样本的合法 Assistant 区间内无放回随机采样出的 N 个草稿块起点索引 a_{b,n}（生产默认单样本并行训练 N=512 个锚点块）。',
+    summary: '在每条样本的合法 Assistant 区间内无放回随机采样出的 N 个草稿块起点索引（生产默认单样本并行训练 N=512 个锚点块）。',
     sourceFile: 'deepspec/modeling/dspark/common.py',
     sourceSymbol: 'sample_anchor_positions',
   });
@@ -1991,37 +2015,37 @@ export function buildDsparkTrainingSchematic(
     row: 0,
     inputs: [vLossMask],
     outputVarId: vAnchors,
-    upperLatex: `\\mathcal{U}_{N}\\!\\Big(\\{s < ${S - 1} : m_{b,s}^{\\mathrm{loss}}\\,m_{b,s+1}^{\\mathrm{loss}} = 1\\}\\Big)`,
-    lowerLatex: `\\mathcal{U}_{N}:\\;\\text{无放回均匀采样 } N=${N}\\;(\\text{生产 } N=512)`,
-    widthHint: 382,
-    summary: '要求锚点自身与紧邻下一位均属于有效回复词，确保每个锚点块至少拥有 1 个有效监督目标。',
+    upperLatex: `\\mathcal{U}_{N}\\!\\Big(\\{s < ${S - 1} : \\mathrm{loss\\_mask}_{b,s}\\cdot\\mathrm{loss\\_mask}_{b,s+1} = 1\\}\\Big)`,
+    lowerLatex: `\\mathcal{U}_{N}:\\;\\text{无放回均匀采样 } N=${N}\\;(\\text{生产 } N=512),\\; b\\in[0,${B - 1}]`,
+    widthHint: 432,
+    summary: '要求锚点自身与紧邻下一位均属于有效回复词（loss_mask=1），确保每个锚点块至少拥有 1 个有效监督目标。',
     sourceFile: 'deepspec/modeling/dspark/common.py',
     sourceSymbol: 'build_anchor_candidate_mask',
   });
 
-  const vXnoise = sb.addVar({
-    id: 'trn/X_noise',
+  const vInoise = sb.addVar({
+    id: 'trn/I_noise',
     col: 1,
     row: 1,
-    name: 'X_noise',
-    aliasTo: 'h_in',
-    axes: [ax('b', B, '批大小 B'), ax('t', Q, '展平草稿槽 N×7'), ax('i', D, '隐藏维 D')],
-    summary: '将 N 个 [锚点真词, MASK×6] 草稿块展平为单条长度为 N×7 的查询流并查冻结词嵌入表，进入 ×5 循环作为初始 h_in。',
+    name: 'I_noise',
+    axes: [ax('b', B, '批大小 B'), ax('t', Q, '展平草稿槽 N×7')],
+    summary: `每个采样锚点构造 [锚点真词, c_mask×6] 共 7 个词编号，将 N=${N} 个草稿块展平拼成长度为 ${Q} 的输入词编号序列。`,
     sourceFile: 'deepspec/modeling/dspark/common.py',
-    sourceSymbol: 'create_noise_embed',
+    sourceSymbol: 'noise_input_ids',
   });
   sb.addFormula({
-    id: 'trn/f_noise',
+    id: 'trn/f_inoise',
     col: 1,
     row: 1,
-    inputs: [vIds, vAnchors, vWE],
-    outputVarId: vXnoise,
-    upperLatex: `W_E\\big[I_{\\mathrm{noise}}[b,\\,t],\\,:\\big]`,
-    lowerLatex: `I_{\\mathrm{noise},7n:7n+7} = [I_{b,a_{b,n}},\\,c_{\\mathrm{mask}}\\times 6],\\; N\\!\\times\\!7=${Q}`,
-    widthHint: 368,
-    summary: '多锚点并行草稿块构造与冻结嵌入查表。',
+    inputs: [vIds, vAnchors],
+    outputVarId: vInoise,
+    upperLatex: `\\begin{cases} \\mathrm{input\\_ids}_{b,\\,\\mathrm{anchors}_{b,n}}, & k = 0 \\\\ c_{\\mathrm{mask}}, & k \\in \\{1,2,3,4,5,6\\} \\end{cases}`,
+    lowerLatex: `t = 7n + k\\;(n\\in[0,${N - 1}],\\, ${N}\\times 7=${Q}),\\quad c_{\\mathrm{mask}} = ${preset.maskTokenId}`,
+    widthHint: 422,
+    heightHint: 138,
+    summary: `按锚点起点取出槽 0 真词编号，槽 1..6 填入固定掩码编号 c_mask=${preset.maskTokenId}，展平为 [B, N×7]。`,
     sourceFile: 'deepspec/modeling/dspark/common.py',
-    sourceSymbol: 'create_noise_embed',
+    sourceSymbol: 'create_noise_embed (ids)',
   });
 
   const vMflex = sb.addVar({
@@ -2030,7 +2054,7 @@ export function buildDsparkTrainingSchematic(
     row: 2,
     name: 'M_flex',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '草稿查询 N×7'), ax('s', KV, '前文S + 草稿N×7')],
-    summary: 'FlexAttention 二维块稀疏加性掩码：每个草稿块对前文严格因果可见（s < a_n，防止与块内槽 0 的锚点词重复），块内 7×7 全双向互看，不同锚点块间完全隔离。',
+    summary: 'FlexAttention 二维块稀疏加性掩码：每个草稿块对前文严格因果可见（s < anchors[b,n]，防止与块内槽 0 的锚点词重复），块内 7×7 全双向互看，不同锚点块间完全隔离。',
     sourceFile: 'deepspec/modeling/dspark/common.py',
     sourceSymbol: 'create_dspark_attention_mask',
   });
@@ -2040,20 +2064,45 @@ export function buildDsparkTrainingSchematic(
     row: 2,
     inputs: [vAnchors],
     outputVarId: vMflex,
-    upperLatex: `\\begin{cases} 0, & (s < a_{n(t)}) \\;\\vee\\; \\big(s\\ge ${S}\\wedge n(s-${S})=n(t)\\big) \\\\ -\\infty, & \\text{其余不可见位置} \\end{cases}`,
-    lowerLatex: `n(t)=\\lfloor t/7\\rfloor,\\quad t\\in[0,${Q - 1}],\\; s\\in[0,${KV - 1}]`,
-    widthHint: 416,
+    upperLatex: `\\begin{cases} 0, & (s < \\mathrm{anchors}_{b,n(t)}) \\;\\vee\\; \\big(s\\ge ${S}\\wedge n(s-${S})=n(t)\\big) \\\\ -\\infty, & \\text{其余不可见位置} \\end{cases}`,
+    lowerLatex: `n(t)=\\lfloor t/7\\rfloor,\\quad b\\in[0,${B - 1}],\\; t\\in[0,${Q - 1}],\\; s\\in[0,${KV - 1}]`,
+    widthHint: 462,
     heightHint: 142,
     summary: '编译为 Triton 块稀疏注意力内核，跳过全部 -∞ 空块并共享注入 5 层双流主干。',
     sourceFile: 'deepspec/modeling/dspark/common.py',
     sourceSymbol: 'create_block_mask(dspark_mask_mod)',
   });
 
-  // Col 2: Context Fusion Bus (fc + RMSNorm)
+  // Col 2: Step 2 of Plan B — Frozen Token Embedding Lookup ([2,28]->[2,28,5120]) & Context Fusion Bus
+  const vXnoise = sb.addVar({
+    id: 'trn/X_noise',
+    col: 2,
+    row: 0,
+    name: 'X_noise',
+    aliasTo: 'h_in',
+    axes: [ax('b', B, '批大小 B'), ax('t', Q, '展平草稿槽 N×7'), ax('i', D, '隐藏维 D')],
+    summary: '用展平草稿词编号序列 I_noise 查共享冻结词嵌入表 W_E 得到的初始草稿隐藏流，进入 ×5 循环作为初始 h_in。',
+    sourceFile: 'deepspec/modeling/dspark/common.py',
+    sourceSymbol: 'create_noise_embed',
+  });
+  sb.addFormula({
+    id: 'trn/f_noise',
+    col: 2,
+    row: 0,
+    inputs: [vInoise, vWE],
+    outputVarId: vXnoise,
+    upperLatex: `W_E\\big[I_{\\mathrm{noise},b,t},\\,:\\big]`,
+    lowerLatex: `b\\in[0,${B - 1}],\\quad t\\in[0,${Q - 1}]`,
+    widthHint: 280,
+    summary: '按 I_noise 中的词编号从冻结词嵌入表 W_E 查出 [B, N×7, D] 草稿嵌入张量。',
+    sourceFile: 'deepspec/modeling/dspark/common.py',
+    sourceSymbol: 'embed_tokens(I_noise)',
+  });
+
   const vCtarget = sb.addVar({
     id: 'trn/C_target',
     col: 2,
-    row: 0,
+    row: 1,
     name: 'C_target',
     axes: [ax('b', B, '批大小 B'), ax('s', S, '序列长度 S'), ax('i', D, '隐藏维 D')],
     summary: '5 层拼接特征经线性降维 W_fc 与 hidden_norm 归一化后的只读上下文母线（前向只算 1 次广播至 5 层 K/V，反向汇聚全部 5 层 K/V 梯度更新 W_fc）。',
@@ -2063,12 +2112,12 @@ export function buildDsparkTrainingSchematic(
   sb.addFormula({
     id: 'trn/f_bus',
     col: 2,
-    row: 0,
+    row: 1,
     inputs: [vHctx],
     outputVarId: vCtarget,
     upperLatex: `\\frac{C_{\\mathrm{raw}}}{\\sqrt{\\frac{1}{${D}}\\sum_{i=1}^{${D}} C_{\\mathrm{raw},i}^2 + \\varepsilon}}\\odot\\gamma_{\\mathrm{fc}}`,
-    lowerLatex: `C_{\\mathrm{raw}} = H_{\\mathrm{ctx}} W_{\\mathrm{fc}},\\; W_{\\mathrm{fc}}\\in\\mathbb{R}^{${K * D}\\times ${D}},\\; \\varepsilon=10^{-6}`,
-    widthHint: 374,
+    lowerLatex: `C_{\\mathrm{raw}} = H_{\\mathrm{ctx}} W_{\\mathrm{fc}},\\; W_{\\mathrm{fc}}\\in\\mathbb{R}^{${K * D}\\times ${D}},\\; \\gamma_{\\mathrm{fc}}\\in\\mathbb{R}^{${D}},\\; \\varepsilon=10^{-6}`,
+    widthHint: 432,
     heightHint: 136,
     summary: '五层拼接特征线性压缩与母线 RMSNorm 归一化。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -2118,8 +2167,8 @@ export function buildDsparkTrainingSchematic(
     inputs: [vHnorm],
     outputVarId: vQnorm,
     upperLatex: `\\frac{q_{t,h}}{\\sqrt{\\frac{1}{${dh}}\\sum_{i=1}^{${dh}} q_{t,h,i}^2 + \\varepsilon}}\\odot\\gamma_q^{(l)}`,
-    lowerLatex: `q_{t,h} = h_{\\mathrm{norm},t}\\,W_{Q,h}^{(l)},\\; W_{Q,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; h\\in[0,${Hq - 1}]`,
-    widthHint: 396,
+    lowerLatex: `q_{t,h} = h_{\\mathrm{norm},t}\\,W_{Q,h}^{(l)},\\; W_{Q,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; \\gamma_q^{(l)}\\in\\mathbb{R}^{${dh}},\\; \\varepsilon=10^{-6}`,
+    widthHint: 432,
     heightHint: 138,
     summary: '草稿流 Q 线性分头与头内 RMSNorm。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -2143,8 +2192,8 @@ export function buildDsparkTrainingSchematic(
     inputs: [vCtarget, vHnorm],
     outputVarId: vKnorm,
     upperLatex: `\\frac{k_{s,h}}{\\sqrt{\\frac{1}{${dh}}\\sum_{i=1}^{${dh}} k_{s,h,i}^2 + \\varepsilon}}\\odot\\gamma_k^{(l)}`,
-    lowerLatex: `k_h = \\big[C_{\\mathrm{target}} W_{K,h}^{(l)}\\,\\big\\|\\,h_{\\mathrm{norm}} W_{K,h}^{(l)}\\big],\\; ${S}+${Q}=${KV}`,
-    widthHint: 408,
+    lowerLatex: `k_h = [C_{\\mathrm{target}} W_{K,h}^{(l)}\\,\\|\\,h_{\\mathrm{norm}} W_{K,h}^{(l)}],\\; W_{K,h}^{(l)}\\in\\mathbb{R}^{${D}\\times ${dh}},\\; \\gamma_k^{(l)}\\in\\mathbb{R}^{${dh}},\\; \\varepsilon=10^{-6}`,
+    widthHint: 454,
     heightHint: 138,
     summary: '双源 Key 拼接与头内 K-RMSNorm。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -2182,7 +2231,7 @@ export function buildDsparkTrainingSchematic(
     row: 0,
     name: 'Q_rot',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '仅草稿槽 N×7'), ax('h', Hq, '查询头 H_q'), ax('i', dh, '每头通道 d_h')],
-    summary: '切取末尾 N×7=28 个草稿块绝对位置 cos/sin 完成旋转的 Query 张量。',
+    summary: '切取 pos_ids 末尾 N×7=28 个草稿块绝对位置角度对 Q_norm 完成旋转的 Query 张量。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb (q)',
   });
@@ -2192,10 +2241,10 @@ export function buildDsparkTrainingSchematic(
     row: 0,
     inputs: [vPos, vQnorm],
     outputVarId: vQrot,
-    upperLatex: `\\begin{aligned} Q'_{t,j} &= Q_{t,j}\\cos(p_{${S}+t}\\omega_j) - Q_{t,j+64}\\sin(p_{${S}+t}\\omega_j) \\\\ Q'_{t,j+64} &= Q_{t,j+64}\\cos(p_{${S}+t}\\omega_j) + Q_{t,j}\\sin(p_{${S}+t}\\omega_j) \\end{aligned}`,
-    lowerLatex: `t\\in[0,${Q - 1}]\\;(\\text{末尾 }${Q}\\text{ 位}),\\; \\omega_j = 1000000^{-2j/128}`,
-    widthHint: 422,
-    heightHint: 154,
+    upperLatex: `\\begin{cases} Q_{\\mathrm{norm},t,h,i}\\cos\\theta_{t,i} - Q_{\\mathrm{norm},t,h,i+64}\\sin\\theta_{t,i}, & 0\\le i < 64 \\\\ Q_{\\mathrm{norm},t,h,i}\\cos\\theta_{t,i-64} + Q_{\\mathrm{norm},t,h,i-64}\\sin\\theta_{t,i-64}, & 64\\le i < 128 \\end{cases}`,
+    lowerLatex: `\\theta_{t,j} = \\mathrm{pos\\_ids}_{b,${S}+t}\\cdot 1000000^{-2j/128},\\quad t\\in[0,${Q - 1}]`,
+    widthHint: 472,
+    heightHint: 148,
     summary: 'Query 尾部切片 RoPE 旋转编码。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb',
@@ -2207,7 +2256,7 @@ export function buildDsparkTrainingSchematic(
     row: 1,
     name: 'K_rot',
     axes: [ax('b', B, '批大小 B'), ax('s', KV, '上下文S + 草稿N×7'), ax('h', Hkv, 'KV 头 H_kv'), ax('i', dh, '每头通道 d_h')],
-    summary: '全部 S+N×7=44 个位置完成旋转编码后的双源 Key 张量。',
+    summary: '全部 S+N×7=44 个位置的 K_norm 按 pos_ids 完成旋转编码后的双源 Key 张量。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb (k)',
   });
@@ -2217,10 +2266,10 @@ export function buildDsparkTrainingSchematic(
     row: 1,
     inputs: [vPos, vKnorm],
     outputVarId: vKrot,
-    upperLatex: `\\begin{aligned} K'_{s,j} &= K_{s,j}\\cos(p_s\\omega_j) - K_{s,j+64}\\sin(p_s\\omega_j) \\\\ K'_{s,j+64} &= K_{s,j+64}\\cos(p_s\\omega_j) + K_{s,j}\\sin(p_s\\omega_j) \\end{aligned}`,
-    lowerLatex: `s\\in[0,${KV - 1}]\\;(\\text{全长 }${KV}\\text{ 位}),\\; \\omega_j = 1000000^{-2j/128}`,
-    widthHint: 416,
-    heightHint: 154,
+    upperLatex: `\\begin{cases} K_{\\mathrm{norm},s,h,i}\\cos\\phi_{s,i} - K_{\\mathrm{norm},s,h,i+64}\\sin\\phi_{s,i}, & 0\\le i < 64 \\\\ K_{\\mathrm{norm},s,h,i}\\cos\\phi_{s,i-64} + K_{\\mathrm{norm},s,h,i-64}\\sin\\phi_{s,i-64}, & 64\\le i < 128 \\end{cases}`,
+    lowerLatex: `\\phi_{s,j} = \\mathrm{pos\\_ids}_{b,s}\\cdot 1000000^{-2j/128},\\quad s\\in[0,${KV - 1}]`,
+    widthHint: 478,
+    heightHint: 148,
     summary: '全长双源 Key RoPE 旋转编码。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
     sourceSymbol: 'apply_dspark_rotary_pos_emb',
@@ -2384,8 +2433,8 @@ export function buildDsparkTrainingSchematic(
     inputs: [vHout],
     outputVarId: vHout4d,
     upperLatex: `\\frac{H_{5,\\,7n+k}}{\\sqrt{\\frac{1}{${D}}\\sum_{i=1}^{${D}} H_{5,\\,7n+k,i}^2+\\varepsilon}}\\odot\\gamma_{\\mathrm{final}}`,
-    lowerLatex: `n\\in[0,${N - 1}],\\; k\\in[0,6]\\;(${Q}\\to ${N}\\times 7),\\; \\gamma_{\\mathrm{final}}\\in\\mathbb{R}^{${D}}`,
-    widthHint: 392,
+    lowerLatex: `n\\in[0,${N - 1}],\\; k\\in[0,6]\\;(${Q}\\to ${N}\\times 7),\\; \\gamma_{\\mathrm{final}}\\in\\mathbb{R}^{${D}},\\; \\varepsilon=10^{-6}`,
+    widthHint: 432,
     heightHint: 138,
     summary: '最终 RMSNorm 归一化并按 t = 7n + k 重塑为四维锚点块张量。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -2408,9 +2457,9 @@ export function buildDsparkTrainingSchematic(
     row: 1,
     inputs: [vIds, vAnchors],
     outputVarId: vEprev,
-    upperLatex: `W_1\\big[I_{b,\\,a_{b,n}+k},\\,:\\big]`,
-    lowerLatex: `W_1\\in\\mathbb{R}^{${V}\\times ${r}},\\quad k\\in[0,6]`,
-    widthHint: 292,
+    upperLatex: `W_1\\big[\\mathrm{input\\_ids}_{b,\\,\\mathrm{anchors}_{b,n}+k},\\,:\\big]`,
+    lowerLatex: `W_1\\in\\mathbb{R}^{${V}\\times ${r}},\\quad b\\in[0,${B - 1}],\\; n\\in[0,${N - 1}],\\; k\\in[0,6]`,
+    widthHint: 368,
     summary: '并行查取全部锚点各槽真实前驱词的 256 维嵌入，同时喂给 Markov 偏置与置信度头。',
     sourceFile: 'deepspec/modeling/dspark/markov_head.py',
     sourceSymbol: 'markov_w1(prev_token_ids)',
@@ -2459,8 +2508,8 @@ export function buildDsparkTrainingSchematic(
     inputs: [vHlast, vAnchors, vWlm],
     outputVarId: vPtarget,
     upperLatex: `\\frac{e^{Z_{\\mathrm{tgt},v}}}{\\sum_{v'=1}^{${V}} e^{Z_{\\mathrm{tgt},v'}}}`,
-    lowerLatex: `Z_{\\mathrm{tgt},b,n,k} = H_{\\mathrm{last},b,a_{b,n}+k}\\,W_{\\mathrm{lm}}`,
-    widthHint: 344,
+    lowerLatex: `Z_{\\mathrm{tgt},b,n,k} = H_{\\mathrm{last},b,\\,\\mathrm{anchors}_{b,n}+k}\\,W_{\\mathrm{lm}}`,
+    widthHint: 368,
     heightHint: 136,
     summary: '按锚点槽位 gather 对齐末层特征并乘冻结输出头还原教师概率。',
     sourceFile: 'deepspec/modeling/dspark/qwen3/modeling.py',
@@ -2508,9 +2557,9 @@ export function buildDsparkTrainingSchematic(
     row: 0,
     inputs: [vLossMask, vAnchors],
     outputVarId: vWloss,
-    upperLatex: `e^{-k/4.0}\\prod_{j=0}^{k}\\mathbb{I}\\big[a_{b,n}+j+1 < ${S}\\wedge m_{b,a_{b,n}+j+1}^{\\mathrm{loss}}=1\\big]`,
-    lowerLatex: `k\\in[0,6],\\quad \\gamma_{\\mathrm{decay}} = 4.0`,
-    widthHint: 416,
+    upperLatex: `e^{-k/\\gamma_{\\mathrm{decay}}}\\prod_{j=0}^{k}\\mathbb{I}\\big[s_{n,j} < ${S}\\wedge \\mathrm{loss\\_mask}_{b,\\,s_{n,j}}=1\\big]`,
+    lowerLatex: `s_{n,j} = \\mathrm{anchors}_{b,n} + j + 1,\\quad \\gamma_{\\mathrm{decay}} = 4.0,\\quad k\\in[0,6]`,
+    widthHint: 424,
     heightHint: 128,
     summary: '构建与推理前缀拒绝机制一致的位置衰减损失权重掩码。',
     sourceFile: 'deepspec/modeling/dspark/loss.py',
@@ -2534,7 +2583,7 @@ export function buildDsparkTrainingSchematic(
     inputs: [vPdraft, vPtarget],
     outputVarId: vAlphaStar,
     upperLatex: `\\min\\!\\left(1,\\,\\max\\!\\left(0,\\,1 - \\frac{1}{2}\\sum_{v=1}^{${V}}\\big|P_{\\mathrm{draft},v}-P_{\\mathrm{target},v}\\big|\\right)\\right)`,
-    lowerLatex: `\\nabla_{\\theta}\\alpha^* = 0\\;(\\text{停止反向梯度})`,
+    lowerLatex: `\\nabla_{\\theta}\\mathrm{alpha\\_star} = 0\\;(\\text{停止反向梯度})`,
     widthHint: 416,
     heightHint: 138,
     summary: '解析计算自蒸馏接受率真值并截断梯度。',
@@ -2557,13 +2606,13 @@ export function buildDsparkTrainingSchematic(
     id: 'trn/f_ltotal',
     col: 14,
     row: 0,
-    inputs: [vWloss, vPdraft, vPtarget, vIds, vEta, vAlphaStar],
+    inputs: [vWloss, vPdraft, vPtarget, vIds, vAnchors, vEta, vAlphaStar],
     outputVarId: vLtotal,
-    upperLatex: `\\frac{\\sum w\\,\\big(0.9\\,\\ell_{\\mathrm{L1}} + 0.1\\,\\ell_{\\mathrm{CE}} + 1.0\\,\\ell_{\\mathrm{BCE}}\\big)}{\\sum w}`,
-    lowerLatex: `\\ell_{\\mathrm{L1}}=\\|P_d-P_t\\|_1,\\; \\ell_{\\mathrm{CE}}=-\\ln P_{d,y},\\; \\ell_{\\mathrm{BCE}}=\\ln(1+e^{\\hat{\\eta}})-\\alpha^*\\hat{\\eta}`,
-    widthHint: 428,
-    heightHint: 146,
-    summary: '按位置衰减掩码 w 加权汇总 L1 分布对齐项、交叉熵项与二元交叉熵置信度校准项（全部展开为初等对数/指数表达式）。',
+    upperLatex: `\\frac{\\sum w_{\\mathrm{loss}}\\big(0.9\\,\\ell_{\\mathrm{L1}} + 0.1\\,\\ell_{\\mathrm{CE}} + 1.0\\,\\ell_{\\mathrm{BCE}}\\big)}{\\sum w_{\\mathrm{loss}}}`,
+    lowerLatex: `\\begin{aligned} \\ell_{\\mathrm{L1}} &= \\|P_{\\mathrm{draft}}-P_{\\mathrm{target}}\\|_1,\\; \\ell_{\\mathrm{CE}} = -\\ln P_{\\mathrm{draft},y},\\; y=\\mathrm{input\\_ids}_{b,\\mathrm{anchors}_{b,n}+k+1} \\\\ \\ell_{\\mathrm{BCE}} &= \\ln(1+e^{\\mathrm{eta\\_conf}})-\\mathrm{alpha\\_star}\\cdot\\mathrm{eta\\_conf} \\end{aligned}`,
+    widthHint: 468,
+    heightHint: 170,
+    summary: '按位置衰减掩码 w_loss 加权汇总 L1 分布对齐项、交叉熵项与二元交叉熵置信度校准项。',
     sourceFile: 'deepspec/modeling/dspark/loss.py',
     sourceSymbol: '_build_loss',
   });

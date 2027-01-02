@@ -195,6 +195,11 @@ describe('DSpark Left-to-Right pure-math schematic & orthogonal non-crossing bus
     assertSchematicInvariants(inf14);
     assertSchematicInvariants(inf8);
 
+    // Check Plan B 2-step draft sequence assembly ([1,1] -> I_draft [1,7] -> X_noise [1,7,5120]) & explicit c_mask=151669
+    expect(inf14.details.get('inf/I_draft')?.upstreamNames).toEqual(['x_start']);
+    expect(inf14.details.get('inf/f_idraft')?.lowerParamLatex).toContain('151669');
+    expect(inf14.details.get('inf/X_noise')?.upstreamNames).toEqual(['I_draft', 'W_E']);
+
     // Check ×5 and ×7 loop frames exist in Inference
     const badges = inf14.nodes
       .filter((n) => n.type === 'loopFrame')
@@ -216,6 +221,8 @@ describe('DSpark Left-to-Right pure-math schematic & orthogonal non-crossing bus
     assertSchematicInvariants(trn14);
     assertSchematicInvariants(trn8);
 
+    expect(trn14.details.get('trn/I_noise')?.upstreamNames).toEqual(['input_ids', 'anchors']);
+    expect(trn14.details.get('trn/f_inoise')?.lowerParamLatex).toContain('151669');
     expect(trn14.details.get('trn/L_total')?.upstreamNames).toContain('alpha_star');
     expect(trn14.details.get('trn/L_total')?.upstreamNames).toContain('w_loss');
   });

@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.49](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.49) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.50](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.50) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.49 · DSpark 从左往右纯数学架构图重构（顶部机制椭圆 · 上下分格初等数学公式框 · 正交无穿卡总线 · 双击居中说明弹窗）（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.50 · DSpark 草稿序列两步拼装拆分与全图公式符号 100% 闭合性对齐（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.50：DSpark 草稿序列两步拼装拆分与全图公式符号 100% 闭合性对齐
+
+围绕从左往右数学原理图的自明性，将草稿输入构造拆分为清晰两步并对全图所有公式框完成符号与常数闭合对齐：
+
+- **草稿序列拼装与冻结嵌入查表两步拆分**：推理侧显式呈现 `x_start [1, 1]` → 拼接 6 个固定掩码常数（$c_{\mathrm{mask}} = 151669$）得 `I_draft [1, 7]` → 查 `W_E` 表得 `X_noise [1, 7, 5120] ┄▸ h_in`（训练侧同步拆出 `I_noise [2, 28]`），直连右侧 `×5` 循环入口，消除多余 `b` 下标与 `×6` 歧义写法。
+- **全图「零隐式缩写 / 零悬空常数」严格闭合**：逐框对齐推理与训练全部公式中的符号命名，确保横线上每个符号要么与左侧连入变量卡完全同名（如 `Q_norm`、`K_norm`、`pos_ids`、`x_draft`、`x_star`、`input_ids`、`loss_mask`、`anchors`、`P_draft`、`P_target`、`eta_conf`、`alpha_star`、`w_loss`），要么在横线下方明确列出定义式或具体数值。[查看 DSpark 架构图指南](docs/dspark-architecture.md) · [v0.1.50 安装与更新说明](docs/release/0.1.50-install.md)。
 
 ## v0.1.49：DSpark 从左往右纯数学架构图重构（顶部机制椭圆 · 上下分格初等数学公式框 · 双击居中说明弹窗）
 

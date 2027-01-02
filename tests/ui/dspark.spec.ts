@@ -18,6 +18,7 @@ test('DSpark 从左往右纯数学架构图：顶部拉伸椭圆、上下分格�
   await expect(page.locator('[data-loop-frame="×5"]')).toHaveCount(1);
   await expect(page.locator('[data-loop-frame="×7"]')).toHaveCount(1);
   await expect(page.locator('[data-var-node="inf/x_start"]')).toBeVisible();
+  await expect(page.locator('[data-var-node="inf/I_draft"]')).toBeVisible();
   await expect(page.locator('[data-var-node="inf/X_noise"]')).toContainText('h_in');
   await expect(page.locator('[data-formula-node="inf/f_fcnorm"] .dspark-formula-lower')).toBeVisible();
 

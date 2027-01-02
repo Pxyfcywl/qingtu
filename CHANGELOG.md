@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.50 · DSpark 草稿序列两步拼装拆分与全图公式符号 100% 闭合性对齐
+
+2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **草稿块编号拼装与词嵌入查表两步拆分**：升级 `src/domain/dspark-graph.ts`，推理侧拆出 `I_draft [1, 7]`（由 `x_start [1, 1]` 与 6 个固定掩码常数 $c_{\mathrm{mask}} = 151669$ 显式拼接，再经 $W_E[I_{\mathrm{draft},t},:]$ 查表产出 `X_noise [1, 7, 5120] ┄▸ h_in` 直连 `×5` 循环首列），训练侧同步拆出多锚点展平草稿编号序列 `I_noise [2, 28]`，去除多余 `b` 下标与易误解的 `c_mask × 6` 简写。
+- **全图公式符号与常数 100% 闭合清查**：统一推理（17 列）与训练（15 列）所有公式框内的变量符号与左侧连入变量卡严格同名（`Q_norm`、`K_norm`、`pos_ids`、`x_draft`、`x_star`、`input_ids`、`loss_mask`、`anchors`、`P_draft`、`P_target`、`eta_conf`、`alpha_star`、`w_loss`），将 `RoPE` 统一为无内部等号的纯分段通道表达式，并在横线下方补齐全部常数取值与权重规格（$c_{\mathrm{mask}}=151669$、$\varepsilon=10^{-6}$、$\gamma_q^{(l)}/\gamma_k^{(l)}$、$T=1.0$），通过全节点 DOM 零溢出核验。
+
+157 项前端单元测试（33 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.49 · DSpark 从左往右纯数学架构图重构（顶部机制椭圆 · 上下分格初等数学公式框 · 正交无穿卡总线 · 双击居中说明弹窗）
 
 2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
