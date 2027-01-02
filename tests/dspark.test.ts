@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DSPARK_MODEL_PRESETS,
   evaluateInferenceCase,
   evaluateTrainingCase,
 } from '../src/domain/dspark-cases';
 import {
-  buildDsparkInferenceModel,
-  buildDsparkTrainingModel,
-  getAncestorChain,
-  projectDsparkModel,
-  traceDsparkDependencies,
+  buildDsparkInferenceTensorModel,
+  buildDsparkTrainingTensorModel,
+  descendants,
+  projectTensorModel,
+  traceTensor,
 } from '../src/domain/dspark-graph';
 
 describe('DSpark real-time source operator case engine', () => {
@@ -102,52 +101,60 @@ describe('DSpark real-time source operator case engine', () => {
   });
 });
 
-describe('DSpark hierarchical tensor DAG, multi-level expansion, 5-layer unroll & privacy hygiene', () => {
-  it('projects collapsed root cards, deep nested expansion, 5-layer unrolled C_target bus, and focus scopes cleanly', () => {
-    const preset = DSPARK_MODEL_PRESETS['qwen3-14b'];
-    const infModel = buildDsparkInferenceModel(preset, { activeLayer: 2, unroll5Layers: false, markovStep: 1 });
-    const trnModel = buildDsparkTrainingModel(preset, { activeLayer: 0, unroll5Layers: false });
-
+describe('DSpark original Recipe variable-by-variable TensorModel & 4-level expansion', () => {
+  it('lazily expands every variable, weight, RMSNorm, tail-sliced RoPE, dual-source KV, cache crop, Markov step, and hybrid loss', () => {
     // 1. Collapsed root overview stays compact
-    const infCollapsed = projectDsparkModel(infModel, new Set(), null, null);
-    expect(infCollapsed.nodes).toHaveLength(infModel.roots.length);
-    expect(infCollapsed.edges.some((e) => e.data?.isCycleBack)).toBe(true);
+    const infRoot = buildDsparkInferenceTensorModel({ requested: new Set() });
+    const infRootProj = projectTensorModel(infRoot, new Set(), null);
+    expect(infRootProj.nodes).toHaveLength(infRoot.roots.length);
 
-    // 2. Multi-level in-place expansion (Backbone -> Attention & MLP -> circular + / ⊙ operators)
-    const deepExpanded = projectDsparkModel(
-      infModel,
-      new Set(['inf/backbone', 'inf/backbone/attn', 'inf/backbone/mlp', 'inf/markov_loop']),
-      'inf/backbone/attn/kv_concat',
-      null
-    );
-    expect(deepExpanded.nodes.some((n) => n.id === 'inf/backbone/attn/q_rope')).toBe(true);
-    expect(deepExpanded.nodes.some((n) => n.id === 'inf/backbone/mlp/mul')).toBe(true);
-    expect(deepExpanded.nodes.some((n) => n.id === 'inf/markov_loop/add')).toBe(true);
-
-    // 3. Unrolled 5-Layer structural comparison exposes all 5 layers L0..L4 receiving shared C_target bus
-    const trnUnrolled = buildDsparkTrainingModel(preset, { unroll5Layers: true });
-    const unrolledProj = projectDsparkModel(trnUnrolled, new Set(['trn/backbone']), null, null);
-    for (let l = 0; l < 5; l++) {
-      expect(unrolledProj.nodes.some((n) => n.id === `trn/backbone/layer_${l}`)).toBe(true);
-    }
-    const busEdges = unrolledProj.edges.filter((e) => e.data?.isBus);
-    expect(busEdges.length).toBeGreaterThanOrEqual(5);
-
-    // 4. Focus scope & ancestor breadcrumb chain
-    const focused = projectDsparkModel(trnModel, new Set(['trn/loss']), null, 'trn/loss');
-    expect(focused.nodes.some((n) => n.id === 'trn/loss/alpha_sg')).toBe(true);
-    expect(focused.nodes.some((n) => n.id === 'trn/offline_cache')).toBe(false);
-    expect(getAncestorChain(trnModel, 'trn/backbone/attn').map((i) => i.id)).toEqual([
-      'trn/backbone',
-      'trn/backbone/attn',
+    // 2. Deep 4-level variable expansion in Inference (Layers -> Layer 2 -> Attention -> qRope / kNorm & MLP)
+    const infExpandedSet = new Set([
+      'inf/layers',
+      'inf/layers/layer2',
+      'inf/layers/layer2/attention',
+      'inf/layers/layer2/attention/qRope',
+      'inf/layers/layer2/attention/kNorm',
+      'inf/layers/layer2/mlp',
+      'inf/markov',
+      'inf/markov/step3',
     ]);
+    const infDeep = buildDsparkInferenceTensorModel({
+      requested: infExpandedSet,
+      activeLayer: 2,
+      activeStep: 3,
+    });
+    const infDeepProj = projectTensorModel(
+      infDeep,
+      infExpandedSet,
+      'inf/layers/layer2/attention/kCat'
+    );
+    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/attention/qRope/cos')).toBe(true);
+    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/attention/kNorm/rms')).toBe(true);
+    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/attention/kNext')).toBe(true);
+    expect(infDeepProj.nodes.some((n) => n.id === 'inf/layers/layer2/mlp/mul')).toBe(true);
+    expect(infDeepProj.nodes.some((n) => n.id === 'inf/markov/step3/step_logits')).toBe(true);
 
-    // 5. Dependency trace & zero personal path leakage
-    const trace = traceDsparkDependencies(trnModel, 'trn/conf_head');
+    // 3. Unrolled 5-layer comparison inside RepeatGuide
+    const trnUnrolledSet = new Set(['trn/layers', 'trn/loss']);
+    const trnUnrolled = buildDsparkTrainingTensorModel({
+      requested: trnUnrolledSet,
+      unrollLayers: true,
+    });
+    const trnProj = projectTensorModel(trnUnrolled, trnUnrolledSet, 'trn/fusion');
+    for (let l = 1; l <= 5; l++) {
+      expect(trnProj.nodes.some((n) => n.id === `trn/layers/layer${l}`)).toBe(true);
+    }
+    expect(trnProj.nodes.some((n) => n.id === 'trn/loss/alpha_detach')).toBe(true);
+    expect(trnProj.nodes.some((n) => n.id === 'trn/loss/total')).toBe(true);
+
+    // 4. Dependency trace & link integrity + zero personal path strings
+    const trace = traceTensor(trnUnrolled, 'trn/e_prev');
     expect(trace.upstream.size).toBeGreaterThan(0);
     expect(trace.downstream.size).toBeGreaterThan(0);
+    expect(descendants(trnUnrolled, 'trn/loss').has('trn/loss/cumprod')).toBe(true);
 
-    for (const m of [infModel, trnModel, trnUnrolled]) {
+    for (const m of [infRoot, infDeep, trnUnrolled]) {
       for (const link of m.links) {
         expect(m.items.has(link.source)).toBe(true);
         expect(m.items.has(link.target)).toBe(true);

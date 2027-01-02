@@ -1,2803 +1,2864 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
-import { type DsparkMode, type DsparkModelPreset } from './dspark-cases';
-
-export type DsparkTone = 'blue' | 'green' | 'purple' | 'amber' | 'neutral';
-export type DsparkItemKind = 'module' | 'variable' | 'weight' | 'operator';
+import { DSPARK_MODEL_PRESETS, type DsparkMode, type DsparkModelPreset } from './dspark-cases';
 
 // ============================================================================
-// Semantic Axis Color Helpers (aligned with old branch math-rules.ts)
+// 1. Original ArchitectureExplorer Graph Types & Math Formatting Rules
 // ============================================================================
-export const axB = (v: string | number) => `{\\color{#2674b8}{${v}}}`; // Batch
-export const axH = (v: string | number) => `{\\color{#0a8478}{${v}}}`; // Heads
-export const axT = (v: string | number) => `{\\color{#bd6712}{${v}}}`; // Sequence / Slot length
-export const axD = (v: string | number) => `{\\color{#b84f73}{${v}}}`; // Hidden / Channel / Rank
-export const axV = (v: string | number) => `{\\color{#7b4bb7}{${v}}}`; // Vocab / Layer / Scalar
-export const sDims = (...dims: string[]) => `\\left[${dims.join(',\\,')}\\right]`;
 
-export interface DsparkSourceBinding {
+export type Axis = {
+  name: string;
   symbol: string;
-  shape: string;
-  meaning: string;
-}
+  size: number;
+};
 
-export interface DsparkSourceRef {
-  file: string;
-  symbol: string;
-  snippet: string;
-  bindings: DsparkSourceBinding[];
-}
+export type DsparkCardColor = 'blue' | 'green' | 'purple' | 'neutral';
 
-export interface DsparkRepeatSpec {
-  count: number;
-  unit: '层' | '步';
-  activeIndex: number;
-  summary: string;
-  /** Supports toggling between merged single-layer loop and unrolled 5-layer parallel-bus view */
+export type RepeatDefinition = {
+  start: number;
+  end: number;
+  iteration: number;
+  bodyId: string;
+  bodyIds?: string[];
+  unit?: 'step' | 'token';
+  label?: string;
+  bounded?: boolean;
+  step?: number;
+  selectionId?: string;
+  note?: string;
+  leftLoop?: boolean;
+  footnote?: string;
+  initial: string;
+  current: string;
+  next: string;
+  result: string;
   supportsUnroll?: boolean;
   unrolled?: boolean;
-}
+};
 
-export interface DsparkTensorItem {
+export type TensorItem = {
   id: string;
   parent?: string;
   children?: string[];
-  kind: DsparkItemKind;
-  operatorSymbol?: '+' | '⊙';
-  tone: DsparkTone;
-  /** Short badge like 输入 / 模块 / 权重 / 循环 ×5 / 归一化 / 序列拼接 */
-  role: string;
-  /** Crisp module or tensor transformation title */
   title: string;
-  /** Output tensor variable name displayed on the bottom output port pill */
-  tensorName: string;
-  /** Color-coded KaTeX tensor shape */
-  shapeLatex: string;
-  /** Mathematical formulas shown inside expanded variable cards & detail view */
-  mathLatex: string[];
-  /** Optional concise 1-line source design pitfall / insight (never repeats the formula!) */
-  insight?: string;
-  /** Wider card hint for multi-term concatenation / attention formulas */
-  wide?: boolean;
-  /** Frozen / stop-gradient indicator */
-  frozen?: boolean;
-  stopGrad?: boolean;
-  repeat?: DsparkRepeatSpec;
-  source: DsparkSourceRef;
-}
+  name: string;
+  formula: string;
+  math?: string[];
+  note?: string;
+  role?: string;
+  shape: string;
+  symbolicShape?: string;
+  axes: Axis[];
+  color: DsparkCardColor;
+  isAddOperator?: boolean;
+  repeat?: RepeatDefinition;
+  boundaryState?: boolean;
+  boundarySource?: string;
+  sideState?: boolean;
+  continuation?: '模型输出' | '下一步状态' | '后续层交接';
+  endpoint?: 'tokens' | 'logits';
+  phase?: 'initial' | 'iteration' | 'result';
+  inputs?: { id: string; name: string }[];
+  batchPreview?: { B: number; T: number };
+};
 
-export interface DsparkTensorLink {
+export type TensorLink = {
   id: string;
   source: string;
   target: string;
+  port: string;
   label?: string;
-  /** Shared read-only bus / side weight / cross-round state connection */
-  isBus?: boolean;
-  /** Back-edge closing an inference round loop (rendered as left return loop, excluded from DAG rank) */
-  isCycleBack?: boolean;
-}
+};
 
-export interface DsparkTensorModel {
+export type TensorModel = {
   id: string;
   mode: DsparkMode;
-  title: string;
-  subtitle: string;
-  items: Map<string, DsparkTensorItem>;
-  links: DsparkTensorLink[];
+  items: Map<string, TensorItem>;
+  links: TensorLink[];
   roots: string[];
-}
+};
 
-export interface DsparkPort {
+export type ExplorerPort = {
   id: string;
   name: string;
   tensorId: string;
   side?: boolean;
-}
+  shared?: boolean;
+};
 
-export type DsparkTraceState = 'selected' | 'upstream' | 'downstream' | 'muted' | 'none';
+export type ExplorerTrace = 'selected' | 'upstream' | 'downstream' | 'muted' | 'none';
 
-export interface DsparkFlowNodeData extends Record<string, unknown> {
-  item: DsparkTensorItem;
-  isRootLevel: boolean;
-  group: boolean;
+export interface ExplorerData extends Record<string, unknown> {
+  item: TensorItem;
   open: boolean;
   width: number;
   height: number;
-  inputs: DsparkPort[];
-  outputs: DsparkPort[];
-  trace: DsparkTraceState;
+  inputs: ExplorerPort[];
+  outputs: ExplorerPort[];
+  trace: ExplorerTrace;
+  group: boolean;
   loopPath?: string;
   loopFrame?: { x: number; y: number; width: number; height: number };
 }
 
-export interface DsparkFlowEdgeData extends Record<string, unknown> {
-  laneX?: number;
-  laneSide?: 'left' | 'right';
-  busLaneIdx?: number;
-  isCycleBack?: boolean;
-  isBus?: boolean;
-  isMaskBus?: boolean;
-  active: boolean;
+export interface ExplorerEdgeData extends Record<string, unknown> {
+  links: string[];
+  tensorId: string;
+  phase?: TensorItem['phase'];
+  lane?: number;
 }
 
-export type DsparkFlowNode = Node<DsparkFlowNodeData, 'dsparkNode'>;
-export type DsparkFlowEdge = Edge<DsparkFlowEdgeData, 'dsparkEdge'>;
+export type ExplorerFlowNode = Node<ExplorerData, 'tensorItem'>;
+export type ExplorerFlowEdge = Edge<ExplorerEdgeData, 'tensorLink'>;
 
-export interface BuildGraphOptions {
-  activeLayer?: number;
-  unroll5Layers?: boolean;
-  markovStep?: number;
+export const axisColors: Record<string, string> = {
+  b: '#2674b8',
+  h: '#0a8478',
+  t: '#bd6712',
+  s: '#a1732c',
+  n: '#a1732c',
+  k: '#bd6712',
+  j: '#8551b6',
+  i: '#b84f73',
+  v: '#7b4bb7',
+  c: '#617995',
+  neutral: '#60768c',
+};
+
+export function axisColor(symbol: string): string {
+  return axisColors[symbol] ?? axisColors.neutral;
 }
 
+export const tint = (symbol: string, latex: string): string =>
+  `{\\color{${axisColor(symbol)}}{${latex}}}`;
+
+const escapeTexText = (value: string) =>
+  value.replace(/[\\{}#$%&_~^]/g, (c) =>
+    ({
+      '\\': '\\textbackslash{}',
+      '{': '\\{',
+      '}': '\\}',
+      '#': '\\#',
+      $: '\\$',
+      '%': '\\%',
+      '&': '\\&',
+      _: '\\_',
+      '~': '\\textasciitilde{}',
+      '^': '\\textasciicircum{}',
+    })[c]!
+  );
+
+export function tensorSymbol(name: string): string {
+  const numbered = name.match(/^([A-Za-z]+)_(\d+)$/);
+  if (numbered) return `${numbered[1]}_{${numbered[2]}}`;
+  const special: Record<string, string> = {
+    'θ': '\\theta',
+    'ω': '\\omega',
+    'ε': '\\varepsilon',
+    'γ': '\\gamma',
+    'SiLU(gate)': '\\operatorname{SiLU}(g)',
+  };
+  if (special[name]) return special[name];
+  if (/^[A-Za-z]+_[A-Za-z0-9_]+$/.test(name)) {
+    const [first, ...rest] = name.split('_');
+    return `${first}_{\\mathrm{${rest.join('\\_')}}}`;
+  }
+  return /^[A-Za-z]$/.test(name) ? name : `\\mathrm{${escapeTexText(name)}}`;
+}
+
+export function shapeLatex(item: TensorItem): string {
+  if (item.symbolicShape) return item.symbolicShape;
+  if (item.axes.length > 0) {
+    return `\\left[${item.axes.map((a) => tint(a.symbol, String(a.size))).join(',\\,')}\\right]`;
+  }
+  return item.shape === '标量' ? '\\text{标量}' : '\\varnothing';
+}
+
+export const axis = (symbol: string, size: number, name: string): Axis => ({
+  symbol,
+  size,
+  name,
+});
+
 // ============================================================================
-// Internal Recipe Builder (clean declarative hierarchy construction)
+// 2. Original Recipe & Repeat Builders (Lazy On-Demand Variable Expansion)
 // ============================================================================
 
-class GraphBuilder {
-  readonly items = new Map<string, DsparkTensorItem>();
-  readonly links: DsparkTensorLink[] = [];
-  readonly roots: string[] = [];
+export type Terminal = { entry: string; exit: string };
 
-  add(item: DsparkTensorItem): string {
-    this.items.set(item.id, item);
-    if (!item.parent) {
-      this.roots.push(item.id);
+export type TensorSpec = {
+  title: string;
+  name: string;
+  axes: Axis[];
+  math: string[];
+  note?: string;
+  role?: string;
+  color?: DsparkCardColor;
+  endpoint?: 'tokens' | 'logits';
+  batchPreview?: { B: number; T: number };
+  continuation?: TensorItem['continuation'];
+  sideState?: boolean;
+};
+
+class Recipe {
+  constructor(
+    readonly model: TensorModel,
+    readonly requested: Set<string>
+  ) {}
+
+  wants(id: string): boolean {
+    return [...this.requested].some((key) => key === id || key.startsWith(id + '/'));
+  }
+
+  axes(id: string, axes: Axis[]) {
+    const item = this.model.items.get(id)!;
+    item.axes = axes;
+    item.shape = axes.length ? `[${axes.map((a) => a.size).join(', ')}]` : '标量';
+  }
+
+  link(source: string, target: string, port = 'in', label?: string) {
+    const id = `${source}>${target}:${port}`;
+    if (!this.model.links.some((l) => l.id === id)) {
+      this.model.links.push({ id, source, target, port, label });
+    }
+  }
+
+  tensor(id: string, parent: string | undefined, spec: TensorSpec): string {
+    const role = spec.role ?? (/^(?:W_|b_)/.test(spec.name) ? '权重' : undefined);
+    const item: TensorItem = {
+      id,
+      parent,
+      title: spec.title,
+      name: spec.name,
+      formula: spec.title,
+      math: spec.math,
+      note: spec.note,
+      role,
+      axes: spec.axes,
+      shape: spec.axes.length ? `[${spec.axes.map((a) => a.size).join(', ')}]` : '标量',
+      color: spec.color ?? (role === '权重' ? 'neutral' : 'blue'),
+      endpoint: spec.endpoint,
+      batchPreview: spec.batchPreview,
+      continuation: spec.continuation,
+      sideState: spec.sideState,
+    };
+    this.model.items.set(id, item);
+    if (parent) {
+      const p = this.model.items.get(parent)!;
+      if (!p.children) p.children = [];
+      p.children.push(id);
     } else {
-      const p = this.items.get(item.parent);
-      if (p) {
-        if (!p.children) p.children = [];
-        p.children.push(item.id);
+      this.model.roots.push(id);
+    }
+    return id;
+  }
+
+  group(
+    id: string,
+    parent: string | undefined,
+    title: string,
+    axes: Axis[],
+    summary: string,
+    body: (entry: string) => string,
+    dependencies: string[] = [],
+    options: { color?: DsparkCardColor; outName?: string; entryAxes?: Axis[]; role?: string } = {}
+  ): Terminal {
+    this.tensor(id, parent, {
+      title,
+      name: options.outName ?? title,
+      axes,
+      math: [],
+      note: summary,
+      role: options.role,
+      color: options.color ?? 'purple',
+    });
+    const group = this.model.items.get(id)!;
+    group.children = [];
+    group.formula = summary;
+
+    const inAxes = options.entryAxes ?? axes;
+    const input = this.tensor(id + '/x', id, {
+      title: '输入张量',
+      name: 'X',
+      axes: inAxes,
+      math: ['X=X_{\\mathrm{upstream}}'],
+      role: '输入引用',
+    });
+
+    const result = this.wants(id) ? body(input) : input;
+
+    const output = this.tensor(id + '/out', id, {
+      title: '输出张量',
+      name: options.outName ?? 'Y',
+      axes,
+      math: ['Y=X_{\\mathrm{result}}'],
+      role: this.wants(id) ? '输出' : '模块输出',
+      color: 'green',
+      note: this.wants(id)
+        ? '输出引用本模块最终计算结果。'
+        : '展开模块后查看内部每一步变量变化。',
+    });
+    this.link(result, output);
+
+    if (!this.wants(id)) {
+      for (const source of dependencies) {
+        this.link(source, output, 'dependency');
       }
     }
-    return item.id;
-  }
-
-  connect(
-    source: string,
-    target: string,
-    opts: { label?: string; isBus?: boolean; isCycleBack?: boolean } = {}
-  ) {
-    const id = `${source}->${target}${opts.label ? `:${opts.label}` : ''}`;
-    if (!this.links.some((l) => l.id === id)) {
-      this.links.push({
-        id,
-        source,
-        target,
-        label: opts.label,
-        isBus: opts.isBus,
-        isCycleBack: opts.isCycleBack,
-      });
-    }
+    this.model.items.get(output)!.math = undefined;
+    return { entry: input, exit: output };
   }
 }
 
+function finishRecipe(model: TensorModel): TensorModel {
+  for (const item of model.items.values()) item.inputs = [];
+  for (const edge of model.links) {
+    const tgt = model.items.get(edge.target);
+    const src = model.items.get(edge.source);
+    if (tgt && src) {
+      tgt.inputs!.push({ id: edge.source, name: src.name });
+    }
+  }
+  for (const item of model.items.values()) {
+    if (!['输入引用', '输出'].includes(item.role ?? '') || item.inputs?.length !== 1) continue;
+    const source = model.items.get(item.inputs[0].id)!;
+    item.math =
+      item.name === source.name
+        ? [tensorSymbol(item.name)]
+        : [`${tensorSymbol(item.name)}=${tensorSymbol(source.name)}`];
+    item.note = '直接引用上游张量，元素数值、形状与轴顺序保持一致。';
+  }
+  const outgoing = new Set(model.links.map((e) => e.source));
+  for (const item of model.items.values()) {
+    if (item.endpoint === 'logits') item.continuation = '模型输出';
+    if (item.children || outgoing.has(item.id)) continue;
+    if (item.role === '状态交接') item.continuation = '下一步状态';
+  }
+  return model;
+}
+
+function addVar(
+  r: Recipe,
+  id: string,
+  parent: string | undefined,
+  title: string,
+  name: string,
+  math: string[],
+  axes: Axis[],
+  sources: string[],
+  note?: string,
+  extra: Partial<TensorSpec> = {}
+): string {
+  const node = r.tensor(id, parent, {
+    title,
+    name,
+    math,
+    axes,
+    note,
+    ...extra,
+  });
+  sources.forEach((src) => r.link(src, node));
+  return node;
+}
+
+function dsparkLinear(
+  r: Recipe,
+  id: string,
+  parent: string,
+  title: string,
+  input: string,
+  rows: number,
+  columns: number,
+  axes: Axis[],
+  options: { bias?: boolean; sharedWeightId?: string; outName?: string; frozen?: boolean } = {}
+): string {
+  const weight =
+    options.sharedWeightId ??
+    r.tensor(id + '/weight', parent, {
+      title: (options.frozen ? '共享冻结' : '') + title + '权重',
+      name: 'W_' + id.split('/').at(-1),
+      axes: [axis('i', rows, '输入通道'), axis('j', columns, '输出通道')],
+      math: [`W\\in\\mathbb{R}^{${rows}\\times ${columns}}`],
+      role: '权重',
+      note: options.frozen ? '复用 Target 冻结参数，训练期不更新梯度。' : undefined,
+    });
+  const outName = options.outName ?? id.split('/').at(-1)!;
+  const out = r.tensor(id, parent, {
+    title,
+    name: outName,
+    axes,
+    math: [options.bias ? 'Y=XW+b' : 'Y=XW'],
+    note: `沿 ${rows} 个输入通道乘加，得到 ${columns} 个输出通道。`,
+  });
+  r.link(input, out);
+  r.link(weight, out);
+  if (options.bias) {
+    const b = r.tensor(id + '/bias', parent, {
+      title: title + '偏置',
+      name: 'b_' + id.split('/').at(-1),
+      axes: [axis('j', columns, '输出通道')],
+      math: [`b\\in\\mathbb{R}^{${columns}}`],
+      role: '权重',
+    });
+    r.link(b, out);
+  }
+  return out;
+}
+
+function dsparkNorm(
+  r: Recipe,
+  id: string,
+  parent: string | undefined,
+  title: string,
+  axes: Axis[],
+  outName = 'X_norm',
+  eps = '10^{-6}'
+): Terminal {
+  const width = axes.at(-1)!.size;
+  return r.group(
+    id,
+    parent,
+    title,
+    axes,
+    `沿最后 ${width} 个通道归一化 · ε=1e-6`,
+    (input) => {
+      const weight = addVar(
+        r,
+        id + '/weight',
+        id,
+        '归一化增益参数',
+        'W_gamma',
+        [`\\gamma\\in\\mathbb{R}^{${width}}`],
+        [axis('i', width, '通道')],
+        [],
+        '本层独立可学习通道缩放向量。',
+        { role: '权重' }
+      );
+      const rms = addVar(
+        r,
+        id + '/rms',
+        id,
+        '平方、通道均值与稳定开方',
+        'rms',
+        [`r=\\sqrt{\\frac{1}{${width}}\\sum_{i=0}^{${width - 1}} X_i^2 + ${eps}}`],
+        axes.slice(0, -1),
+        [input],
+        '仅沿最后一轴求均方根，其余批次与序列轴逐位置独立。'
+      );
+      return addVar(
+        r,
+        id + '/result',
+        id,
+        '除以 RMS 并乘通道增益',
+        outName,
+        [`Y_i = \\gamma_i \\frac{X_i}{r}`],
+        axes,
+        [input, rms, weight],
+        undefined,
+        { color: 'green' }
+      );
+    },
+    [],
+    { color: 'green', outName }
+  );
+}
+
+function dsparkRope(
+  r: Recipe,
+  id: string,
+  parent: string,
+  axes: Axis[],
+  headDim: number,
+  theta: number,
+  positions: string,
+  tailSliceLen?: number
+): Terminal {
+  const pairs = headDim / 2;
+  const tokenAxis = axes.find((a) => a.symbol === 't' || a.symbol === 's')!;
+  const isTail = tailSliceLen !== undefined;
+  return r.group(
+    id,
+    parent,
+    isTail
+      ? `RoPE · Query 尾部切片 [-${tailSliceLen}:] · ${headDim} 通道`
+      : `RoPE · Key 全长位置旋转 · ${headDim} 通道`,
+    axes,
+    isTail
+      ? `切取末尾 ${tailSliceLen} 个草稿绝对位置 cos/sin · θ=${theta}`
+      : `全部 ${tokenAxis.size} 个上下文+草稿位置旋转 · θ=${theta}`,
+    (input) => {
+      const freq = addVar(
+        r,
+        id + '/frequency',
+        id,
+        '通道对角频率',
+        'omega',
+        [`\\omega_j = \\frac{1}{${theta}^{2j/${headDim}}},\\quad 0\\le j<${pairs}`],
+        [axis('j', pairs, '通道对')],
+        [positions]
+      );
+      const cosNode = addVar(
+        r,
+        id + '/cos',
+        id,
+        isTail ? `尾部切片余弦 cos[..., -${tailSliceLen}:, :]` : '全长余弦系数 cos',
+        'C',
+        [
+          isTail
+            ? `C_{t,j}=\\cos(p_{\\mathrm{end}-${tailSliceLen}+t}\\,\\omega_j)`
+            : `C_{s,j}=\\cos(p_s\\,\\omega_j)`,
+        ],
+        [tokenAxis, axis('j', pairs, '通道对')],
+        [positions, freq],
+        isTail
+          ? 'apply_dspark_rotary_pos_emb 对 Query 仅取末尾 q_len 个位置对齐草稿槽绝对坐标。'
+          : undefined,
+        { color: 'purple' }
+      );
+      const sinNode = addVar(
+        r,
+        id + '/sin',
+        id,
+        isTail ? `尾部切片正弦 sin[..., -${tailSliceLen}:, :]` : '全长正弦系数 sin',
+        'S',
+        [
+          isTail
+            ? `S_{t,j}=\\sin(p_{\\mathrm{end}-${tailSliceLen}+t}\\,\\omega_j)`
+            : `S_{s,j}=\\sin(p_s\\,\\omega_j)`,
+        ],
+        [tokenAxis, axis('j', pairs, '通道对')],
+        [positions, freq],
+        undefined,
+        { color: 'purple' }
+      );
+      return addVar(
+        r,
+        id + '/rotate',
+        id,
+        '前后半通道成对旋转并放回',
+        isTail ? 'Q_rot' : 'K_rot',
+        [
+          `(u_j,v_j)=(Z_j,\\,Z_{j+${pairs}})`,
+          `u'_j = u_j C_{t,j} - v_j S_{t,j},\\quad v'_j = v_j C_{t,j} + u_j S_{t,j}`,
+        ],
+        axes,
+        [input, cosNode, sinNode],
+        '旋转系数沿批次与注意力头轴广播。',
+        { color: 'green' }
+      );
+    },
+    [positions],
+    { color: 'green', outName: isTail ? 'Q_rot' : 'K_rot' }
+  );
+}
+
+function dsparkSwiGLU(
+  r: Recipe,
+  id: string,
+  parent: string,
+  axes: Axis[],
+  hiddenSize: number,
+  intermediateSize: number
+): Terminal {
+  const interAxes = [...axes.slice(0, -1), axis('i', intermediateSize, '前馈中间通道')];
+  return r.group(
+    id,
+    parent,
+    'Qwen3MLP · 稠密 SwiGLU 前馈（仅草稿槽）',
+    axes,
+    `隐藏维 ${hiddenSize} → 中间维 ${intermediateSize} → ${hiddenSize}（上下文 C_target 不进入前馈）`,
+    (input) => {
+      const gate = dsparkLinear(
+        r,
+        id + '/gate',
+        id,
+        '门控分支线性升维 gate_proj',
+        input,
+        hiddenSize,
+        intermediateSize,
+        interAxes,
+        { outName: 'gate' }
+      );
+      const silu = addVar(
+        r,
+        id + '/silu',
+        id,
+        'SiLU 门控激活',
+        'SiLU(gate)',
+        [`\\operatorname{SiLU}(g)=\\frac{g}{1+e^{-g}}`],
+        interAxes,
+        [gate],
+        undefined,
+        { color: 'purple' }
+      );
+      const up = dsparkLinear(
+        r,
+        id + '/up',
+        id,
+        '内容分支线性升维 up_proj',
+        input,
+        hiddenSize,
+        intermediateSize,
+        interAxes,
+        { outName: 'up' }
+      );
+      const mul = addVar(
+        r,
+        id + '/mul',
+        id,
+        '门控逐元素相乘',
+        'gated',
+        [`h_{\\mathrm{mid}}=\\operatorname{SiLU}(g)\\odot u`],
+        interAxes,
+        [silu, up],
+        undefined,
+        { color: 'green' }
+      );
+      return dsparkLinear(
+        r,
+        id + '/down',
+        id,
+        '线性降维投影回隐藏维 down_proj',
+        mul,
+        intermediateSize,
+        hiddenSize,
+        axes,
+        { outName: 'Y_ffn' }
+      );
+    },
+    [],
+    { color: 'green', outName: 'Y_ffn' }
+  );
+}
+
+function composition(first: number, last: number): string {
+  if (first === last) return `F_{${first}}`;
+  if (last === first + 1) return `F_{${last}}\\circ F_{${first}}`;
+  return `F_{${last}}\\circ\\cdots\\circ F_{${first}}`;
+}
+
+function repeatStages(
+  r: Recipe,
+  id: string,
+  title: string,
+  axes: Axis[],
+  start: number,
+  end: number,
+  iteration: number,
+  buildBody: (bodyId: string, parent: string, index0: number) => Terminal,
+  options: {
+    parent?: string;
+    unit?: 'step';
+    symbolPrefix?: string;
+    dependencies?: string[];
+    footnote?: string;
+    note?: string;
+    supportsUnroll?: boolean;
+    unrolled?: boolean;
+  } = {}
+): Terminal {
+  const unitLabel = options.unit === 'step' ? '步' : '层';
+  const sym = options.symbolPrefix ?? 'H';
+  const unrolled = !!options.supportsUnroll && !!options.unrolled;
+  const bodyKey = options.unit === 'step' ? 'step' : 'layer';
+  const bodyId = `${id}/${bodyKey}${iteration}`;
+
+  const terminal = r.group(
+    id,
+    options.parent,
+    title,
+    axes,
+    unrolled
+      ? `展开全部 ${end - start + 1} ${unitLabel}串联 · 直观观察 C_target 只读并联进入每一${unitLabel}`
+      : `相同结构依次执行 ${end - start + 1} ${unitLabel} · ${options.footnote ?? `各${unitLabel}拥有独立权重`}`,
+    (input) => {
+      if (unrolled) {
+        let prev = input;
+        for (let idx = start; idx <= end; idx++) {
+          const lid = `${id}/${bodyKey}${idx}`;
+          const stage = buildBody(lid, id, idx - 1);
+          r.model.items.get(stage.entry)!.name = `${sym}_${idx - 1}`;
+          r.model.items.get(stage.exit)!.name = `${sym}_${idx}`;
+          r.link(prev, stage.entry);
+          prev = stage.exit;
+        }
+        return prev;
+      }
+      const stage = buildBody(bodyId, id, iteration - 1);
+      r.model.items.get(stage.entry)!.name = `${sym}_${iteration - 1}`;
+      r.model.items.get(stage.exit)!.name = `${sym}_${iteration}`;
+      r.model.items.get(stage.exit)!.phase = 'iteration';
+      r.link(input, stage.entry);
+      return stage.exit;
+    },
+    options.dependencies,
+    { outName: `${sym}_${end}` }
+  );
+
+  const group = r.model.items.get(id)!;
+  group.repeat = {
+    start,
+    end,
+    iteration,
+    bodyId,
+    bodyIds: unrolled
+      ? Array.from({ length: end - start + 1 }, (_, i) => `${id}/${bodyKey}${start + i}`)
+      : [bodyId],
+    unit: options.unit,
+    leftLoop: true,
+    footnote: options.footnote,
+    note: options.note,
+    initial: `${sym}_${start - 1}`,
+    current: `${sym}_${iteration - 1}`,
+    next: `${sym}_${iteration}`,
+    result: `${sym}_${end}`,
+    supportsUnroll: options.supportsUnroll,
+    unrolled,
+  };
+
+  const input = r.model.items.get(terminal.entry)!;
+  const output = r.model.items.get(terminal.exit)!;
+  input.name = `${sym}_${ unrolled ? start - 1 : iteration - 1 }`;
+  input.phase = unrolled || iteration === start ? 'initial' : 'iteration';
+  input.title = unrolled || iteration === start ? `首次进入本段` : `进入第 ${iteration} ${unitLabel}`;
+  input.role = '循环入口';
+  input.math = [`${sym}_{${start - 1}}`];
+  input.note = `上游张量作为第 ${start} ${unitLabel}的起始输入。`;
+  if (!unrolled && iteration > start) {
+    input.role = '循环输入';
+    input.math = [`${sym}_{${iteration - 1}}=(${composition(start, iteration - 1)})(${sym}_{${start - 1}})`];
+    input.note = `已依次通过前 ${iteration - start} ${unitLabel}，当前查看第 ${iteration} ${unitLabel}。`;
+  }
+
+  output.name = `${sym}_${end}`;
+  output.phase = 'result';
+  output.title = `全部 ${end - start + 1} ${unitLabel}执行完成`;
+  output.role = '循环结果';
+  output.math =
+    unrolled || iteration === end
+      ? [`${sym}_{${end}}=F_{${end}}(${sym}_{${end - 1}})`]
+      : [`${sym}_{${end}}=(${composition(iteration + 1, end)})(${sym}_{${iteration}})`];
+  output.note = unrolled
+    ? `草稿流逐${unitLabel}串行更新，右侧共享上下文母线只读并联进入各${unitLabel}。`
+    : `完整执行第 ${start}–${end} ${unitLabel}后交给下一模块。`;
+
+  return terminal;
+}
+
 // ============================================================================
-// Shared Sub-Mechanism Builders: Qwen3DSparkDecoderLayer (Single & 5-Layer)
+// 3. Shared DSpark Dual-Source Decoder Layer Recipe (qwen3/modeling.py)
 // ============================================================================
 
-function buildDecoderLayerInternals(
-  b: GraphBuilder,
-  scopeId: string,
-  layerIdx: number,
+function buildDsparkDecoderLayer(
+  r: Recipe,
+  id: string,
+  parent: string,
+  layerIndex0: number,
   preset: DsparkModelPreset,
-  mode: DsparkMode,
-  hInputSourceId: string,
-  cTargetSourceId: string,
-  flexMaskSourceId?: string
-): { exitId: string } {
+  options: {
+    B: number;
+    qLen: number;
+    ctxLen: number;
+    pastLen: number;
+    cTarget: string;
+    positions: string;
+    flexMask?: string;
+  }
+): Terminal {
+  const { B, qLen, ctxLen, pastLen, cTarget, positions, flexMask } = options;
   const D = preset.hiddenSize;
   const Hq = preset.numAttentionHeads;
   const Hkv = preset.numKeyValueHeads;
   const dh = preset.headDim;
   const I = preset.intermediateSize;
-  const kvDim = Hkv * dh;
+  const theta = 1000000;
+  const catLen = ctxLen + qLen;
+  const fullKvLen = pastLen + catLen;
+  const isInf = pastLen > 0 || !flexMask;
 
-  const isInf = mode === 'inference';
-  const qSym = isInf ? '7' : 'N\\!\\cdot\\!7';
-  const ctxSym = isInf ? 'T_c' : 'S';
-  const kvCatSym = isInf ? 'T_c\\!+\\!7' : 'S\\!+\\!N\\!\\cdot\\!7';
-  const kvFullSym = isInf ? 'P\\!+\\!T_c\\!+\\!7' : 'S\\!+\\!N\\!\\cdot\\!7';
+  const draftHidden = [axis('b', B, '批次'), axis('t', qLen, '草稿词位置'), axis('i', D, '隐藏通道')];
+  const qHeads = [axis('b', B, '批次'), axis('t', qLen, '草稿词位置'), axis('h', Hq, 'Query 头'), axis('i', dh, '每头通道')];
+  const kvCtxHeads = [axis('b', B, '批次'), axis('s', ctxLen, '上下文位置'), axis('h', Hkv, 'KV 头'), axis('i', dh, '每头通道')];
+  const kvDraftHeads = [axis('b', B, '批次'), axis('s', qLen, '草稿词位置'), axis('h', Hkv, 'KV 头'), axis('i', dh, '每头通道')];
+  const kvCatHeads = [axis('b', B, '批次'), axis('s', catLen, '双源拼接位置'), axis('h', Hkv, 'KV 头'), axis('i', dh, '每头通道')];
+  const kvFullHeads = [axis('b', B, '批次'), axis('s', fullKvLen, '全部键值位置'), axis('h', Hkv, 'KV 头'), axis('i', dh, '每头通道')];
+  const scoreAxes = [axis('b', B, '批次'), axis('h', Hq, 'Query 头'), axis('t', qLen, '草稿 Query 位置'), axis('s', fullKvLen, '全部 Key 位置')];
 
-  const hShape = sDims(axB('B'), axT(qSym), axD(D));
+  const deps = [cTarget, positions, ...(flexMask ? [flexMask] : [])];
 
-  // 1. Layer Draft Input Reference
-  const hIn = b.add({
-    id: `${scopeId}/h_in`,
-    parent: scopeId,
-    kind: 'variable',
-    tone: 'blue',
-    role: '草稿流入口',
-    title: `第 ${layerIdx} 层草稿隐藏态`,
-    tensorName: `h_${layerIdx}`,
-    shapeLatex: hShape,
-    mathLatex: [
-      layerIdx === 0
-        ? `h^{(0)} = X_{\\mathrm{noise}}`
-        : `h^{(${layerIdx})} = \\operatorname{Layer}_{${layerIdx - 1}}\\big(h^{(${layerIdx - 1})},\\,C_{\\mathrm{target}}\\big)`,
-    ],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'Qwen3DSparkDecoderLayer.forward',
-      snippet: `residual = hidden_states\nhidden_states = self.input_layernorm(hidden_states)`,
-      bindings: [
-        { symbol: `h_${layerIdx}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: '唯一层间串行更新的草稿隐藏流' },
-      ],
-    },
-  });
-  b.connect(hInputSourceId, hIn);
-
-  // 2. input_layernorm (Expandable RMSNorm sub-group!)
-  const inNorm = b.add({
-    id: `${scopeId}/in_norm`,
-    parent: scopeId,
-    kind: 'module',
-    tone: 'neutral',
-    role: '归一化',
-    title: 'input_layernorm (RMSNorm)',
-    tensorName: `h_norm_${layerIdx}`,
-    shapeLatex: hShape,
-    mathLatex: [`\\hat{h}^{(${layerIdx})} = \\frac{h^{(${layerIdx})}}{\\operatorname{RMS}(h^{(${layerIdx})})}\\odot \\gamma_{\\mathrm{in}}^{(${layerIdx})}`],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'Qwen3RMSNorm.forward',
-      snippet: `variance = hidden_states.pow(2).mean(-1, keepdim=True)\nhidden_states = hidden_states * torch.rsqrt(variance + self.variance_epsilon)\nreturn self.weight * hidden_states`,
-      bindings: [
-        { symbol: 'γ_in', shape: `[${D}]`, meaning: '本层独立通道缩放参数' },
-      ],
-    },
-  });
-  {
-    const rms = b.add({
-      id: `${inNorm}/rms`,
-      parent: inNorm,
-      kind: 'variable',
-      tone: 'neutral',
-      role: '均方根',
-      title: '通道均方根统计量',
-      tensorName: 'rms',
-      shapeLatex: sDims(axB('B'), axT(qSym), axD(1)),
-      mathLatex: [`r = \\sqrt{\\frac{1}{${D}}\\sum_{i=0}^{${D - 1}} (h_i^{(${layerIdx})})^2 + 10^{-6}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'Qwen3RMSNorm (rsqrt)',
-        snippet: `variance = hidden_states.pow(2).mean(-1, keepdim=True)`,
-        bindings: [{ symbol: 'rms', shape: `[B, ${isInf ? '7' : 'N·7'}, 1]`, meaning: '沿最后一维求均方根' }],
-      },
-    });
-    const gamma = b.add({
-      id: `${inNorm}/gamma`,
-      parent: inNorm,
-      kind: 'weight',
-      tone: 'neutral',
-      role: '参数',
-      title: '归一化增益权重',
-      tensorName: 'γ_in',
-      shapeLatex: sDims(axD(D)),
-      mathLatex: [`\\gamma_{\\mathrm{in}}^{(${layerIdx})} \\in \\mathbb{R}^{${D}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.input_layernorm.weight',
-        snippet: `self.weight = nn.Parameter(torch.ones(hidden_size))`,
-        bindings: [{ symbol: 'γ_in', shape: `[${D}]`, meaning: '可训练通道增益' }],
-      },
-    });
-    const normOut = b.add({
-      id: `${inNorm}/out`,
-      parent: inNorm,
-      kind: 'variable',
-      tone: 'blue',
-      role: '缩放输出',
-      title: '归一化草稿特征',
-      tensorName: `h_norm_${layerIdx}`,
-      shapeLatex: hShape,
-      mathLatex: [`\\hat{h}^{(${layerIdx})} = (h^{(${layerIdx})} / r) \\odot \\gamma_{\\mathrm{in}}^{(${layerIdx})}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'Qwen3RMSNorm.forward',
-        snippet: `return self.weight * hidden_states.to(input_dtype)`,
-        bindings: [{ symbol: `h_norm_${layerIdx}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: '同时送入本层 q_proj 与双源 k_proj/v_proj' }],
-      },
-    });
-    b.connect(hIn, rms);
-    b.connect(hIn, normOut);
-    b.connect(rms, normOut);
-    b.connect(gamma, normOut);
-  }
-
-  // 3. Qwen3DSparkAttention (Expandable Dual-Source Hybrid Attention!)
-  const attn = b.add({
-    id: `${scopeId}/attn`,
-    parent: scopeId,
-    kind: 'module',
-    tone: 'purple',
-    role: isInf ? '双源双向注意力' : '双源块稀疏注意力',
-    title: 'Qwen3DSparkAttention (仅草稿 Q + 双源拼接 KV)',
-    tensorName: `O_attn_${layerIdx}`,
-    shapeLatex: hShape,
-    mathLatex: [
-      `Q^{(${layerIdx})}_{[${qSym}]},\\;\\; K^{(${layerIdx})},V^{(${layerIdx})}_{[${kvFullSym}]} \\longrightarrow O_{\\mathrm{attn}}^{(${layerIdx})}_{[${qSym}]}`,
-    ],
-    insight: 'C_target 只投影进 K/V 充当上下文记忆，绝不产生 Query',
-    wide: true,
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'Qwen3DSparkAttention.forward',
-      snippet: `q = self.q_norm(self.q_proj(hidden_states).view(bsz, q_len, Hq, dh)).transpose(1, 2)
-k = torch.cat([self.k_proj(target_hidden_states), self.k_proj(hidden_states)], dim=1)
-v = torch.cat([self.v_proj(target_hidden_states), self.v_proj(hidden_states)], dim=1)
-k = self.k_norm(k.view(bsz, kv_len, Hkv, dh)).transpose(1, 2)
-q, k = apply_dspark_rotary_pos_emb(q, k, cos, sin)`,
-      bindings: [
-        { symbol: 'Q', shape: `[B, ${Hq}, ${isInf ? '7' : 'N·7'}, ${dh}]`, meaning: '仅草稿槽生成 Query' },
-        { symbol: 'K, V', shape: `[B, ${Hkv}, ${isInf ? 'P+T_c+7' : 'S+N·7'}, ${dh}]`, meaning: '上下文母线与草稿流沿序列轴拼接' },
-      ],
-    },
-  });
-  {
-    const normExit = `${inNorm}/out`;
-    // Q branch: q_proj -> q_norm + tail-sliced RoPE
-    const qProj = b.add({
-      id: `${attn}/q_proj`,
-      parent: attn,
-      kind: 'variable',
-      tone: 'purple',
-      role: '线性分头 + QNorm',
-      title: 'q_proj 投影分头与 QNorm',
-      tensorName: 'Q_norm',
-      shapeLatex: sDims(axB('B'), axH(Hq), axT(qSym), axD(dh)),
-      mathLatex: [
-        `\\tilde{Q} = \\operatorname{RMSNorm}_{d_h}\\!\\big(\\operatorname{view}(\\hat{h}^{(${layerIdx})} W_Q^{(${layerIdx})})\\big)`,
-        `[B,${axT(qSym)},${axD(D)}] \\xrightarrow{W_Q\\in\\mathbb{R}^{${D}\\times ${Hq * dh}}} [B,${axH(Hq)},${axT(qSym)},${axD(dh)}]`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.q_norm(self.q_proj(hidden_states))',
-        snippet: `q = self.q_proj(hidden_states).view(bsz, q_len, self.num_heads, self.head_dim)\nq = self.q_norm(q).transpose(1, 2)`,
-        bindings: [{ symbol: 'Q_norm', shape: `[B, ${Hq}, ${isInf ? '7' : 'N·7'}, ${dh}]`, meaning: `分 ${Hq} 个查询头并做头内归一化` }],
-      },
-    });
-
-    const qRope = b.add({
-      id: `${attn}/q_rope`,
-      parent: attn,
-      kind: 'variable',
-      tone: 'purple',
-      role: '尾部切片 RoPE',
-      title: 'apply_dspark_rotary_pos_emb (Query 尾部切片)',
-      tensorName: 'Q',
-      shapeLatex: sDims(axB('B'), axH(Hq), axT(qSym), axD(dh)),
-      mathLatex: [
-        `Q^{(${layerIdx})} = \\tilde{Q}\\odot\\cos_{[-${qSym}:]} + \\operatorname{rot}(\\tilde{Q})\\odot\\sin_{[-${qSym}:]}`,
-      ],
-      insight: 'cos/sin 全长含前文位置，故 Query 仅切末尾 -q_len 段对齐草稿绝对位置',
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'apply_dspark_rotary_pos_emb (q_embed)',
-        snippet: `q_len = q.shape[-2]\nq_embed = (q * cos[..., -q_len:, :]) + (rotate_half(q) * sin[..., -q_len:, :])`,
-        bindings: [{ symbol: 'Q', shape: `[B, ${Hq}, ${isInf ? '7' : 'N·7'}, ${dh}]`, meaning: '完成旋转位置编码的草稿查询张量' }],
-      },
-    });
-
-    // KV branch: dual-source projection & sequence concat -> KNorm + Full RoPE (+ Cache in Inf)
-    const kvConcat = b.add({
-      id: `${attn}/kv_concat`,
-      parent: attn,
-      kind: 'variable',
-      tone: 'green',
-      role: '双源序列拼接',
-      title: 'C_target 与草稿流 K/V 沿序列轴拼接',
-      tensorName: 'K_raw, V_raw',
-      shapeLatex: sDims(axB('B'), axH(Hkv), axT(kvCatSym), axD(dh)),
-      mathLatex: [
-        `K_{\\mathrm{raw}} = \\operatorname{concat}_{t}\\!\\big(C_{\\mathrm{target}} W_K^{(${layerIdx})},\\;\\hat{h}^{(${layerIdx})} W_K^{(${layerIdx})}\\big)`,
-        `[B,${axT(ctxSym)},${kvDim}]\\,\\|\\,[B,${axT(qSym)},${kvDim}] \\xrightarrow{\\text{分${Hkv}头}} [B,${axH(Hkv)},${axT(kvCatSym)},${axD(dh)}]`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'torch.cat([k_proj(target), k_proj(draft)], dim=1)',
-        snippet: `k = torch.cat([self.k_proj(target_hidden_states), self.k_proj(hidden_states)], dim=1)\nv = torch.cat([self.v_proj(target_hidden_states), self.v_proj(hidden_states)], dim=1)`,
-        bindings: [{ symbol: 'K_raw, V_raw', shape: `[B, ${Hkv}, ${isInf ? 'T_c+7' : 'S+N·7'}, ${dh}]`, meaning: '同一组 W_K, W_V 同时投影上下文母线与当前层草稿态' }],
-      },
-    });
-
-    const kvReady = b.add({
-      id: `${attn}/kv_ready`,
-      parent: attn,
-      kind: 'variable',
-      tone: 'green',
-      role: isInf ? 'KNorm+RoPE+缓存' : 'KNorm+全长RoPE',
-      title: isInf ? 'KNorm → 全长 RoPE → DraftCache.update' : 'KNorm → 全长位置 RoPE',
-      tensorName: 'K, V',
-      shapeLatex: sDims(axB('B'), axH(Hkv), axT(kvFullSym), axD(dh)),
-      mathLatex: isInf
-        ? [
-            `\\tilde{K} = \\operatorname{RoPE}(\\operatorname{KNorm}(K_{\\mathrm{raw}})),\\;\\; K = [\\mathcal{C}_{\\mathrm{draft},<s}^{(${layerIdx})}\\,\\|\\,\\tilde{K}]`,
-          ]
-        : [
-            `K^{(${layerIdx})} = \\operatorname{KNorm}(K_{\\mathrm{raw}})\\odot\\cos + \\operatorname{rot}(\\operatorname{KNorm}(K_{\\mathrm{raw}}))\\odot\\sin`,
-          ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: isInf ? 'past_key_values.update' : 'apply_dspark_rotary_pos_emb (k_embed)',
-        snippet: isInf
-          ? `k = (k * cos) + (rotate_half(k) * sin)\nk, v = past_key_values.update(k, v, self.layer_idx, cache_kwargs)`
-          : `k_embed = (k * cos) + (rotate_half(k) * sin)`,
-        bindings: [{ symbol: 'K, V', shape: `[B, ${Hkv}, ${isInf ? 'P+T_c+7' : 'S+N·7'}, ${dh}]`, meaning: '供 GQA 注意力检索的完整键值记忆' }],
-      },
-    });
-
-    const sdpa = b.add({
-      id: `${attn}/sdpa`,
-      parent: attn,
-      kind: 'variable',
-      tone: 'blue',
-      role: `GQA (${Hq}/${Hkv}=${Hq / Hkv})`,
-      title: isInf ? 'SDPA 全双向块注意力 (is_causal=False)' : 'FlexAttention 稀疏块掩码注意力',
-      tensorName: 'A_out',
-      shapeLatex: sDims(axB('B'), axH(Hq), axT(qSym), axD(dh)),
-      mathLatex: [
-        isInf
-          ? `A = \\operatorname{softmax}\\!\\Big(\\frac{Q (K_{\\uparrow ${Hq}})^\\top}{\\sqrt{${dh}}}\\Big),\\quad O_{\\mathrm{heads}} = A\\,V_{\\uparrow ${Hq}}`
-          : `A = \\operatorname{softmax}\\!\\Big(\\frac{Q (K_{\\uparrow ${Hq}})^\\top}{\\sqrt{${dh}}} + M_{\\mathrm{flex}}\\Big),\\quad O_{\\mathrm{heads}} = A\\,V_{\\uparrow ${Hq}}`,
-        `A:[B,${axH(Hq)},${axT(qSym)},${axT(kvFullSym)}] \\xrightarrow{\\times V} [B,${axH(Hq)},${axT(qSym)},${axD(dh)}]`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'attn_fn(self, q, k, v, attention_mask, is_causal=False)',
-        snippet: `attn_output, _ = attn_fn(\n    self, q, k, v, attention_mask, is_causal=False, scaling=self.scaling\n)`,
-        bindings: [{ symbol: 'O_heads', shape: `[B, ${Hq}, ${isInf ? '7' : 'N·7'}, ${dh}]`, meaning: '序列长度从全上下文+草稿折回纯草稿槽长度' }],
-      },
-    });
-
-    const oProj = b.add({
-      id: `${attn}/out`,
-      parent: attn,
-      kind: 'variable',
-      tone: 'blue',
-      role: '合头线性投影',
-      title: '合并查询头并乘 o_proj',
-      tensorName: `O_attn_${layerIdx}`,
-      shapeLatex: hShape,
-      mathLatex: [
-        `O_{\\mathrm{attn}}^{(${layerIdx})} = \\operatorname{reshape}(O_{\\mathrm{heads}})_{[B,${qSym},${D}]}\\,W_O^{(${layerIdx})}`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.o_proj',
-        snippet: `attn_output = attn_output.reshape(bsz, q_len, -1).contiguous()\nattn_output = self.o_proj(attn_output)`,
-        bindings: [{ symbol: `O_attn_${layerIdx}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: '注意力子层残差增量' }],
-      },
-    });
-
-    b.connect(normExit, qProj);
-    b.connect(qProj, qRope);
-    b.connect(cTargetSourceId, kvConcat, { isBus: true, label: 'C_target' });
-    b.connect(normExit, kvConcat);
-    b.connect(kvConcat, kvReady);
-    b.connect(qRope, sdpa);
-    b.connect(kvReady, sdpa);
-    if (flexMaskSourceId) {
-      b.connect(flexMaskSourceId, sdpa, { isBus: true, label: 'M_flex' });
-    }
-    b.connect(sdpa, oProj);
-  }
-
-  // 4. First Residual Add (+)
-  const add1 = b.add({
-    id: `${scopeId}/add_1`,
-    parent: scopeId,
-    kind: 'operator',
-    operatorSymbol: '+',
-    tone: 'blue',
-    role: '残差相加',
-    title: '注意力残差相加',
-    tensorName: `a_${layerIdx}`,
-    shapeLatex: hShape,
-    mathLatex: [`a^{(${layerIdx})} = h^{(${layerIdx})} + O_{\\mathrm{attn}}^{(${layerIdx})}`],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'residual + hidden_states',
-      snippet: `hidden_states = residual + hidden_states`,
-      bindings: [{ symbol: `a_${layerIdx}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: '注意力残差输出' }],
-    },
-  });
-  b.connect(hIn, add1, { label: '残差' });
-  b.connect(`${attn}/out`, add1);
-
-  // 5. post_attention_layernorm
-  const postNorm = b.add({
-    id: `${scopeId}/post_norm`,
-    parent: scopeId,
-    kind: 'variable',
-    tone: 'neutral',
-    role: '归一化',
-    title: 'post_attention_layernorm (RMSNorm)',
-    tensorName: `a_norm_${layerIdx}`,
-    shapeLatex: hShape,
-    mathLatex: [`\\tilde{a}^{(${layerIdx})} = \\operatorname{RMSNorm}\\big(a^{(${layerIdx})}\\big)`],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'self.post_attention_layernorm',
-      snippet: `residual = hidden_states\nhidden_states = self.post_attention_layernorm(hidden_states)`,
-      bindings: [{ symbol: `a_norm_${layerIdx}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: '前馈前通道归一化（仅草稿槽位）' }],
-    },
-  });
-  b.connect(add1, postNorm);
-
-  // 6. Qwen3MLP (Expandable SwiGLU sub-group — runs ONLY on draft slots!)
-  const mlp = b.add({
-    id: `${scopeId}/mlp`,
-    parent: scopeId,
-    kind: 'module',
-    tone: 'green',
-    role: 'SwiGLU 前馈',
-    title: `Qwen3MLP (仅算草稿槽 · 中间维 ${I})`,
-    tensorName: `mlp_${layerIdx}`,
-    shapeLatex: hShape,
-    mathLatex: [
-      `\\Delta_{\\mathrm{mlp}}^{(${layerIdx})} = \\big(\\operatorname{SiLU}(\\tilde{a} W_{\\mathrm{gate}})\\odot \\tilde{a} W_{\\mathrm{up}}\\big) W_{\\mathrm{down}}`,
-    ],
-    insight: '长上下文 C_target 完全不进 MLP，前馈计算量仅与草稿槽数成正比',
-    wide: true,
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'Qwen3MLP.forward',
-      snippet: `down_proj = self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))`,
-      bindings: [{ symbol: 'Δ_mlp', shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: `升维至 ${I} 门控相乘后再降回 ${D}` }],
-    },
-  });
-  {
-    const gate = b.add({
-      id: `${mlp}/gate`,
-      parent: mlp,
-      kind: 'variable',
-      tone: 'purple',
-      role: '门控分支',
-      title: 'gate_proj + SiLU 激活',
-      tensorName: 'SiLU(g)',
-      shapeLatex: sDims(axB('B'), axT(qSym), axD(I)),
-      mathLatex: [`g = \\operatorname{SiLU}\\big(\\tilde{a}^{(${layerIdx})} W_{\\mathrm{gate}}\\big),\\;\\; W_{\\mathrm{gate}}\\in\\mathbb{R}^{${D}\\times ${I}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.act_fn(self.gate_proj(x))',
-        snippet: `gate = self.act_fn(self.gate_proj(x))`,
-        bindings: [{ symbol: 'SiLU(g)', shape: `[B, ${isInf ? '7' : 'N·7'}, ${I}]`, meaning: 'SwiGLU 门控激活分支' }],
-      },
-    });
-    const up = b.add({
-      id: `${mlp}/up`,
-      parent: mlp,
-      kind: 'variable',
-      tone: 'blue',
-      role: '内容升维',
-      title: 'up_proj 线性升维',
-      tensorName: 'u',
-      shapeLatex: sDims(axB('B'), axT(qSym), axD(I)),
-      mathLatex: [`u = \\tilde{a}^{(${layerIdx})} W_{\\mathrm{up}},\\;\\; W_{\\mathrm{up}}\\in\\mathbb{R}^{${D}\\times ${I}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.up_proj(x)',
-        snippet: `up = self.up_proj(x)`,
-        bindings: [{ symbol: 'u', shape: `[B, ${isInf ? '7' : 'N·7'}, ${I}]`, meaning: '线性内容升维分支' }],
-      },
-    });
-    const mul = b.add({
-      id: `${mlp}/mul`,
-      parent: mlp,
-      kind: 'operator',
-      operatorSymbol: '⊙',
-      tone: 'green',
-      role: '逐元素乘',
-      title: '门控逐元素相乘',
-      tensorName: 'g⊙u',
-      shapeLatex: sDims(axB('B'), axT(qSym), axD(I)),
-      mathLatex: [`m = \\operatorname{SiLU}(g) \\odot u`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'gate * up',
-        snippet: `gated = self.act_fn(self.gate_proj(x)) * self.up_proj(x)`,
-        bindings: [{ symbol: 'g⊙u', shape: `[B, ${isInf ? '7' : 'N·7'}, ${I}]`, meaning: '门控调制中间态' }],
-      },
-    });
-    const down = b.add({
-      id: `${mlp}/out`,
-      parent: mlp,
-      kind: 'variable',
-      tone: 'green',
-      role: '线性降维',
-      title: 'down_proj 投影回隐藏维',
-      tensorName: `mlp_${layerIdx}`,
-      shapeLatex: hShape,
-      mathLatex: [`\\Delta_{\\mathrm{mlp}}^{(${layerIdx})} = m\\,W_{\\mathrm{down}},\\;\\; W_{\\mathrm{down}}\\in\\mathbb{R}^{${I}\\times ${D}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.down_proj',
-        snippet: `down_proj = self.down_proj(gated)`,
-        bindings: [{ symbol: `mlp_${layerIdx}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: 'SwiGLU 子层输出' }],
-      },
-    });
-    b.connect(postNorm, gate);
-    b.connect(postNorm, up);
-    b.connect(gate, mul);
-    b.connect(up, mul);
-    b.connect(mul, down);
-  }
-
-  // 7. Second Residual Add (+)
-  const add2 = b.add({
-    id: `${scopeId}/out`,
-    parent: scopeId,
-    kind: 'operator',
-    operatorSymbol: '+',
-    tone: 'green',
-    role: '残差相加',
-    title: `第 ${layerIdx} 层残差输出`,
-    tensorName: `h_${layerIdx + 1}`,
-    shapeLatex: hShape,
-    mathLatex: [`h^{(${layerIdx + 1})} = a^{(${layerIdx})} + \\Delta_{\\mathrm{mlp}}^{(${layerIdx})}`],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'Qwen3DSparkDecoderLayer.forward (return)',
-      snippet: `hidden_states = residual + hidden_states\nreturn hidden_states`,
-      bindings: [{ symbol: `h_${layerIdx + 1}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: `交接给第 ${layerIdx + 1} 层或末尾 RMSNorm` }],
-    },
-  });
-  b.connect(add1, add2, { label: '残差' });
-  b.connect(`${mlp}/out`, add2);
-
-  return { exitId: add2 };
-}
-
-function buildFiveLayerBackboneModule(
-  b: GraphBuilder,
-  moduleId: string,
-  preset: DsparkModelPreset,
-  mode: DsparkMode,
-  options: BuildGraphOptions,
-  xNoiseExitId: string,
-  cTargetExitId: string,
-  flexMaskExitId?: string
-): { exitId: string } {
-  const D = preset.hiddenSize;
-  const Hkv = preset.numKeyValueHeads;
-  const dh = preset.headDim;
-  const isInf = mode === 'inference';
-  const activeLayer = Math.max(0, Math.min(4, options.activeLayer ?? 0));
-  const unrolled = !!options.unroll5Layers;
-  const outShape = isInf
-    ? sDims(axB(1), axT(7), axD(D))
-    : sDims(axB('B'), axT('N'), axT(7), axD(D));
-
-  const backbone = b.add({
-    id: moduleId,
-    kind: 'module',
-    tone: 'green',
-    role: '循环 ×5',
-    title: isInf
-      ? '5× Qwen3DSparkDecoderLayer (含 crop)'
-      : '5× Qwen3DSparkDecoderLayer (双流主干)',
-    tensorName: isInf ? 'H_block' : 'H_out',
-    shapeLatex: outShape,
-    mathLatex: [
-      `h^{(l+1)} = \\operatorname{Layer}_l\\big(h^{(l)},\\,C_{\\mathrm{target}}\\big),\\quad l = 0,\\dots,4`,
-    ],
-    repeat: {
-      count: 5,
-      unit: '层',
-      activeIndex: activeLayer,
-      summary: 'C_target 只读并联广播 5 层 K/V · 草稿流 h 串行更新',
-      supportsUnroll: true,
-      unrolled,
-    },
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'Qwen3DSparkModel._forward_backbone',
-      snippet: `target_hidden_states = self.hidden_norm(self.fc(target_hidden_states))
-for decoder_layer in self.layers:  # 5 layers
-    hidden_states = decoder_layer(
-        target_hidden_states=target_hidden_states,  # read-only broadcast!
-        hidden_states=hidden_states,                # serial draft stream!
-        attention_mask=attention_mask,
-        past_key_values=past_key_values,
-    )
-return self.norm(hidden_states)`,
-      bindings: [
-        { symbol: 'C_target', shape: `[B, ${isInf ? 'T_c' : 'S'}, ${D}]`, meaning: '五层共用同一份投影后上下文，不在层间覆写' },
-        { symbol: isInf ? 'H_block' : 'H_out', shape: isInf ? `[1, 7, ${D}]` : `[B, N, 7, ${D}]`, meaning: '5 层双流交互后的最终草稿特征' },
-      ],
-    },
-  });
-
-  let lastExit: string;
-  if (!unrolled) {
-    // Merged single-layer loop view (inspect any chosen Layer 0..4 deeply!)
-    const built = buildDecoderLayerInternals(
-      b,
-      backbone,
-      activeLayer,
-      preset,
-      mode,
-      xNoiseExitId,
-      cTargetExitId,
-      flexMaskExitId
-    );
-    lastExit = built.exitId;
-  } else {
-    // Unrolled 5-layer structural comparison view: Layer 0 -> Layer 1 -> Layer 2 -> Layer 3 -> Layer 4
-    // with C_target visibly tapping in parallel into EVERY layer's K/V!
-    let prev = xNoiseExitId;
-    for (let l = 0; l < 5; l++) {
-      const layerMod = b.add({
-        id: `${backbone}/layer_${l}`,
-        parent: backbone,
-        kind: 'module',
-        tone: l % 2 === 0 ? 'blue' : 'green',
-        role: `Layer ${l}`,
-        title: `Qwen3DSparkDecoderLayer #${l}`,
-        tensorName: `h_${l + 1}`,
-        shapeLatex: sDims(axB(isInf ? 1 : 'B'), axT(isInf ? 7 : 'N\\!\\cdot\\!7'), axD(D)),
-        mathLatex: [`h^{(${l + 1})} = \\operatorname{Layer}_${l}\\big(h^{(${l})},\\,C_{\\mathrm{target}}\\big)`],
-        source: {
-          file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-          symbol: `self.layers[${l}]`,
-          snippet: `hidden_states = self.layers[${l}](target_hidden_states=C_target, hidden_states=hidden_states)`,
-          bindings: [{ symbol: `h_${l + 1}`, shape: `[B, ${isInf ? '7' : 'N·7'}, ${D}]`, meaning: `第 ${l} 层独立权重输出，同时接收同一根 C_target 母线` }],
-        },
-      });
-      const inner = buildDecoderLayerInternals(
-        b,
-        layerMod,
-        l,
-        preset,
-        mode,
-        prev,
-        cTargetExitId,
-        flexMaskExitId
+  return r.group(
+    id,
+    parent,
+    `第 ${layerIndex0 + 1} 层 · Qwen3DSparkDecoderLayer`,
+    draftHidden,
+    `仅草稿 ${qLen} 槽算 Q 与 SwiGLU · C_target 只读拼入 K/V`,
+    (input) => {
+      const norm1 = dsparkNorm(
+        r,
+        id + '/norm1',
+        id,
+        'input_layernorm · RMSNorm',
+        draftHidden,
+        'X_norm1'
       );
-      prev = inner.exitId;
-    }
-    lastExit = prev;
-  }
+      r.link(input, norm1.entry);
 
-  // Final RMSNorm (+ reshape to 4D in training, + DraftCache.crop(start) in inference)
-  const finalNorm = b.add({
-    id: `${backbone}/final_norm`,
-    parent: backbone,
-    kind: 'variable',
-    tone: 'green',
-    role: isInf ? '末尾归一化' : '归一化+4D重塑',
-    title: isInf ? 'self.norm (末尾 RMSNorm)' : 'self.norm + reshape 为四维锚点块',
-    tensorName: isInf ? 'H_block' : 'H_out',
-    shapeLatex: outShape,
-    mathLatex: isInf
-      ? [`H_{\\mathrm{block}} = \\operatorname{RMSNorm}(h^{(5)})`]
-      : [
-          `H_{\\mathrm{out}} = \\operatorname{reshape}\\!\\big(\\operatorname{RMSNorm}(h^{(5)})\\big)`,
-          `[B,${axT('N\\!\\cdot\\!7')},${axD(D)}] \\longrightarrow [B,${axT('N')},${axT(7)},${axD(D)}]`,
-        ],
-    wide: !isInf,
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'self.norm(hidden_states)',
-      snippet: isInf
-        ? `hidden_states = self.norm(hidden_states)`
-        : `output_hidden = self.norm(hidden_states)\noutput_hidden_4d = output_hidden.reshape(bsz, num_blocks, self.block_size, -1)`,
-      bindings: [{ symbol: isInf ? 'H_block' : 'H_out', shape: isInf ? `[1, 7, ${D}]` : `[B, N, 7, ${D}]`, meaning: '送往词表头与置信度头的最终主干特征' }],
+      const attn = r.group(
+        id + '/attention',
+        id,
+        `Qwen3DSparkAttention · 双源 GQA (${Hq}Q / ${Hkv}KV)`,
+        draftHidden,
+        `Query 仅 ${qLen} 槽尾部切片旋转 · K/V 拼接上下文 ${ctxLen} + 草稿 ${qLen} 槽`,
+        (xDraft) => {
+          // 1. Query branch (draft stream ONLY)
+          const qRaw = dsparkLinear(
+            r,
+            id + '/attention/q',
+            id + '/attention',
+            '草稿 Q 投影与分头 q_proj',
+            xDraft,
+            D,
+            Hq * dh,
+            qHeads,
+            { outName: 'Q_raw' }
+          );
+          const qNorm = dsparkNorm(
+            r,
+            id + '/attention/qNorm',
+            id + '/attention',
+            'q_norm · 头内 RMSNorm',
+            qHeads,
+            'Q_norm'
+          );
+          r.link(qRaw, qNorm.entry);
+          const qRope = dsparkRope(
+            r,
+            id + '/attention/qRope',
+            id + '/attention',
+            qHeads,
+            dh,
+            theta,
+            positions,
+            qLen
+          );
+          r.link(qNorm.exit, qRope.entry);
+
+          // 2. Dual-Source Key branch (C_target and X_draft share W_k!)
+          const wK = r.tensor(id + '/attention/w_k', id + '/attention', {
+            title: '双源共享 Key 投影权重 W_k',
+            name: 'W_k',
+            axes: [axis('i', D, '输入通道'), axis('j', Hkv * dh, 'KV 投影通道')],
+            math: [`W_K\\in\\mathbb{R}^{${D}\\times ${Hkv * dh}}`],
+            role: '权重',
+          });
+          const kCtx = dsparkLinear(
+            r,
+            id + '/attention/kCtx',
+            id + '/attention',
+            '上下文母线 K 投影与分头',
+            cTarget,
+            D,
+            Hkv * dh,
+            kvCtxHeads,
+            { sharedWeightId: wK, outName: 'K_ctx' }
+          );
+          const kDraft = dsparkLinear(
+            r,
+            id + '/attention/kDraft',
+            id + '/attention',
+            '草稿隐藏流 K 投影与分头',
+            xDraft,
+            D,
+            Hkv * dh,
+            kvDraftHeads,
+            { sharedWeightId: wK, outName: 'K_draft' }
+          );
+          const kCat = addVar(
+            r,
+            id + '/attention/kCat',
+            id + '/attention',
+            '双源 K 沿序列轴拼接 torch.cat',
+            'K_cat',
+            [`K_{\\mathrm{cat}}=\\operatorname{concat}_{s}(K_{\\mathrm{ctx}},\\,K_{\\mathrm{draft}})`],
+            kvCatHeads,
+            [kCtx, kDraft],
+            `上下文 ${ctxLen} 词在前、当前草稿 ${qLen} 槽在后，合为 ${catLen} 个键值位置。`
+          );
+          const kNorm = dsparkNorm(
+            r,
+            id + '/attention/kNorm',
+            id + '/attention',
+            'k_norm · 头内 RMSNorm',
+            kvCatHeads,
+            'K_norm'
+          );
+          r.link(kCat, kNorm.entry);
+          const kRope = dsparkRope(
+            r,
+            id + '/attention/kRope',
+            id + '/attention',
+            kvCatHeads,
+            dh,
+            theta,
+            positions
+          );
+          r.link(kNorm.exit, kRope.entry);
+
+          // 3. Dual-Source Value branch (C_target and X_draft share W_v!)
+          const wV = r.tensor(id + '/attention/w_v', id + '/attention', {
+            title: '双源共享 Value 投影权重 W_v',
+            name: 'W_v',
+            axes: [axis('i', D, '输入通道'), axis('j', Hkv * dh, 'KV 投影通道')],
+            math: [`W_V\\in\\mathbb{R}^{${D}\\times ${Hkv * dh}}`],
+            role: '权重',
+          });
+          const vCtx = dsparkLinear(
+            r,
+            id + '/attention/vCtx',
+            id + '/attention',
+            '上下文母线 V 投影与分头',
+            cTarget,
+            D,
+            Hkv * dh,
+            kvCtxHeads,
+            { sharedWeightId: wV, outName: 'V_ctx' }
+          );
+          const vDraft = dsparkLinear(
+            r,
+            id + '/attention/vDraft',
+            id + '/attention',
+            '草稿隐藏流 V 投影与分头',
+            xDraft,
+            D,
+            Hkv * dh,
+            kvDraftHeads,
+            { sharedWeightId: wV, outName: 'V_draft' }
+          );
+          const vCat = addVar(
+            r,
+            id + '/attention/vCat',
+            id + '/attention',
+            '双源 V 沿序列轴拼接 torch.cat',
+            'V_cat',
+            [`V_{\\mathrm{cat}}=\\operatorname{concat}_{s}(V_{\\mathrm{ctx}},\\,V_{\\mathrm{draft}})`],
+            kvCatHeads,
+            [vCtx, vDraft]
+          );
+
+          let activeK = kRope.exit;
+          let activeV = vCat;
+
+          if (isInf) {
+            const pastAxes = [axis('b', B, '批次'), axis('s', pastLen, '历史已确认位置'), axis('h', Hkv, 'KV 头'), axis('i', dh, '每头通道')];
+            const cropAxes = [axis('b', B, '批次'), axis('s', pastLen + ctxLen, '裁剪后已确认位置'), axis('h', Hkv, 'KV 头'), axis('i', dh, '每头通道')];
+
+            const kPast = addVar(
+              r,
+              id + '/attention/kPast',
+              id + '/attention',
+              '本层历史已确认 K 缓存',
+              'k_past',
+              [`C_{K,\\mathrm{past}}^{(${layerIndex0 + 1})}`],
+              pastAxes,
+              [],
+              '来自上一轮已通过验证并 crop 后的草稿端 DynamicCache。',
+              { role: '历史输入', color: 'purple' }
+            );
+            activeK = addVar(
+              r,
+              id + '/attention/kFull',
+              id + '/attention',
+              '拼接历史缓存与本轮双源 K',
+              'K_full',
+              [`K_{\\mathrm{full}}=\\operatorname{concat}_{s}(k_{\\mathrm{past}},\\,K_{\\mathrm{rot}})`],
+              kvFullHeads,
+              [kPast, kRope.exit]
+            );
+            addVar(
+              r,
+              id + '/attention/kNext',
+              id + '/attention',
+              '5 层跑完即 crop(start) 裁除 7 个草稿噪声槽',
+              'k_next',
+              [`k_{\\mathrm{next}}=K_{\\mathrm{full}}[:,\\,:${pastLen + ctxLen},\\,:,\\,:]`],
+              cropAxes,
+              [activeK],
+              '草稿噪声 K 仅在本轮 5 层前向内临时可见，跑完立即裁掉末尾 7 槽。',
+              { role: '状态交接', color: 'green' }
+            );
+
+            const vPast = addVar(
+              r,
+              id + '/attention/vPast',
+              id + '/attention',
+              '本层历史已确认 V 缓存',
+              'v_past',
+              [`C_{V,\\mathrm{past}}^{(${layerIndex0 + 1})}`],
+              pastAxes,
+              [],
+              undefined,
+              { role: '历史输入', color: 'purple' }
+            );
+            activeV = addVar(
+              r,
+              id + '/attention/vFull',
+              id + '/attention',
+              '拼接历史缓存与本轮双源 V',
+              'V_full',
+              [`V_{\\mathrm{full}}=\\operatorname{concat}_{s}(v_{\\mathrm{past}},\\,V_{\\mathrm{cat}})`],
+              kvFullHeads,
+              [vPast, vCat]
+            );
+            addVar(
+              r,
+              id + '/attention/vNext',
+              id + '/attention',
+              '5 层跑完即 crop(start) 保留已确认 V',
+              'v_next',
+              [`v_{\\mathrm{next}}=V_{\\mathrm{full}}[:,\\,:${pastLen + ctxLen},\\,:,\\,:]`],
+              cropAxes,
+              [activeV],
+              undefined,
+              { role: '状态交接', color: 'green' }
+            );
+          }
+
+          // 4. GQA Attention Scores, Mask, Softmax, Value Aggregation, Output Projection
+          const groupSize = Hq / Hkv;
+          const scores = addVar(
+            r,
+            id + '/attention/scores',
+            id + '/attention',
+            flexMask ? 'GQA 头映射、缩放点积与块稀疏掩码' : 'GQA 头映射与块内全双向缩放点积',
+            'scores',
+            flexMask
+              ? [
+                  `g(h)=\\lfloor h/${groupSize}\\rfloor`,
+                  `A_{b,h,t,s}=\\frac{\\sum_i Q_{b,t,h,i}K_{b,s,g(h),i}}{\\sqrt{${dh}}}+M^{\\mathrm{flex}}_{b,t,s}`,
+                ]
+              : [
+                  `g(h)=\\lfloor h/${groupSize}\\rfloor,\\quad \\mathrm{is\\_causal}=\\mathrm{False}`,
+                  `A_{b,h,t,s}=\\frac{\\sum_i Q_{b,t,h,i}K_{b,s,g(h),i}}{\\sqrt{${dh}}}`,
+                ],
+            scoreAxes,
+            [qRope.exit, activeK, ...(flexMask ? [flexMask] : [])],
+            `每 ${groupSize} 个 Query 头共享 1 个 KV 头。`
+          );
+
+          const probs = addVar(
+            r,
+            id + '/attention/softmax',
+            id + '/attention',
+            '沿 Key 位置轴 Softmax 归一化',
+            'probs',
+            [`p_{b,h,t,s}=\\frac{e^{A_{b,h,t,s}}}{\\sum_{s'} e^{A_{b,h,t,s'}}}`],
+            scoreAxes,
+            [scores]
+          );
+
+          const weighted = addVar(
+            r,
+            id + '/attention/weighted',
+            id + '/attention',
+            '按注意力权重汇聚双源 Value',
+            'O_heads',
+            [`O_{b,t,h,i}=\\sum_{s=0}^{${fullKvLen - 1}} p_{b,h,t,s}\\,V_{b,s,g(h),i}`],
+            qHeads,
+            [probs, activeV],
+            undefined,
+            { color: 'green' }
+          );
+
+          return dsparkLinear(
+            r,
+            id + '/attention/o_proj',
+            id + '/attention',
+            '合并查询头并线性投影回隐藏维 o_proj',
+            weighted,
+            Hq * dh,
+            D,
+            draftHidden,
+            { outName: 'O_attn' }
+          );
+        },
+        deps,
+        { color: 'purple', outName: 'O_attn' }
+      );
+      r.link(norm1.exit, attn.entry);
+
+      const res1 = addVar(
+        r,
+        id + '/residual1',
+        id,
+        '注意力残差相加',
+        'H_attn',
+        [`H_{\\mathrm{attn}} = X + O_{\\mathrm{attn}}`],
+        draftHidden,
+        [input, attn.exit],
+        undefined,
+        { color: 'green' }
+      );
+
+      const norm2 = dsparkNorm(
+        r,
+        id + '/norm2',
+        id,
+        'post_attention_layernorm · RMSNorm',
+        draftHidden,
+        'X_norm2'
+      );
+      r.link(res1, norm2.entry);
+
+      const ffn = dsparkSwiGLU(r, id + '/mlp', id, draftHidden, D, I);
+      r.link(norm2.exit, ffn.entry);
+
+      return addVar(
+        r,
+        id + '/residual2',
+        id,
+        '前馈残差相加',
+        'H_next',
+        [`H_{\\mathrm{next}} = H_{\\mathrm{attn}} + Y_{\\mathrm{ffn}}`],
+        draftHidden,
+        [res1, ffn.exit],
+        undefined,
+        { color: 'green' }
+      );
     },
-  });
-  b.connect(lastExit, finalNorm);
-
-  if (isInf) {
-    const cropNode = b.add({
-      id: `${backbone}/draft_crop`,
-      parent: backbone,
-      kind: 'variable',
-      tone: 'amber',
-      role: '缓存即时裁剪',
-      title: 'past_key_values_draft.crop(start)',
-      tensorName: 'C_draft',
-      shapeLatex: sDims(axB(1), axH(Hkv), axT('s\\!+\\!7\\to s'), axD(dh)),
-      mathLatex: [`\\mathcal{C}_{\\mathrm{draft}}.\\operatorname{crop}(s) \\;\\;\\big([1,${Hkv},s\\!+\\!7,${dh}]\\to[1,${Hkv},s,${dh}]\\big)`],
-      insight: '5 层刚结束立即丢弃末尾 7 个未验证草稿噪声 KV，仅留已确认上文 KV',
-      wide: true,
-      source: {
-        file: 'deepspec/eval/dspark/draft_ops.py',
-        symbol: 'past_key_values_draft.crop(start)',
-        snippet: `block_hidden = model._forward_backbone(...)\npast_key_values_draft.crop(start)`,
-        bindings: [{ symbol: 'C_draft', shape: `[1, ${Hkv}, s, ${dh}]`, meaning: '保持草稿端 KV 缓存永远只含已确认真实上下文' }],
-      },
-    });
-    b.connect(lastExit, cropNode);
-  }
-
-  return { exitId: finalNorm };
+    deps,
+    { color: 'purple', outName: `H_${layerIndex0 + 1}` }
+  );
 }
 
 // ============================================================================
-// 1. BUILD COMPLETE TRAINING HIERARCHICAL MODEL
+// 4. Build DSpark Inference & Training Complete Variable-Flow Models
 // ============================================================================
 
-export function buildDsparkTrainingModel(
-  preset: DsparkModelPreset,
-  options: BuildGraphOptions = {}
-): DsparkTensorModel {
-  const b = new GraphBuilder();
+export interface BuildDsparkOptions {
+  presetId?: 'qwen3-8b' | 'qwen3-14b';
+  requested?: Set<string>;
+  activeLayer?: number; // 1..5
+  activeStep?: number;  // 1..7
+  unrollLayers?: boolean;
+}
+
+export function buildDsparkInferenceTensorModel(opts: BuildDsparkOptions = {}): TensorModel {
+  const preset = DSPARK_MODEL_PRESETS[opts.presetId ?? 'qwen3-14b'];
   const D = preset.hiddenSize;
   const V = preset.vocabSize;
-  const r = preset.markovRank;
+  const rRank = preset.markovRank;
   const K = preset.targetLayerIds.length;
-  const layerIdsStr = preset.targetLayerIds.join(',');
+  const layerIdsText = preset.targetLayerIds.join(', ');
 
-  // 1. Offline Target Feature Cache (prepare_target_cache.py + parser.py)
-  const offline = b.add({
-    id: 'trn/offline_cache',
-    kind: 'module',
-    tone: 'blue',
-    role: '离线数据管线',
-    title: `Target 5 层 Hook 特征与 mmap 缓存`,
-    tensorName: 'H_ctx',
-    shapeLatex: sDims(axB('B'), axT('S'), axD(K * D)),
-    mathLatex: [`\\mathcal{D}_{\\mathrm{mmap}} = \\big(I,\\,m^{\\mathrm{loss}},\\,H^{\\mathrm{ctx}}_{[B,S,${K * D}]},\\,H^{\\mathrm{last}}_{[B,S,${D}]}\\big)`],
-    frozen: true,
-    source: {
-      file: 'scripts/data/prepare_target_cache.py',
-      symbol: 'run_target_forward_with_hooks',
-      snippet: `with torch.no_grad():
-    target_output = target_model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
-    target_last_hidden_states = target_output.last_hidden_state.detach()
-    target_hidden_states = torch.cat([captured_hidden_states[i] for i in target_layer_ids], dim=-1)`,
-      bindings: [
-        { symbol: 'H_ctx', shape: `[B, S, ${K * D}]`, meaning: `抽取 [${layerIdsStr}] 共 5 层原始特征拼接` },
-        { symbol: 'H_last', shape: `[B, S, ${D}]`, meaning: '末层隐藏态，免存 [B, S, V] 巨型词表分数（省 30× 磁盘）' },
-      ],
-    },
-  });
-  let seqIdsExit = '';
-  let hCtxExit = '';
-  let hLastExit = '';
-  {
-    const regen = b.add({
-      id: `${offline}/regen_parse`,
-      parent: offline,
-      kind: 'variable',
-      tone: 'neutral',
-      role: 'On-Policy + 解析',
-      title: 'Target 自生成回答与 Assistant loss_mask',
-      tensorName: 'I, m_loss',
-      shapeLatex: sDims(axB('B'), axT('S')),
-      mathLatex: [`y\\sim p_{\\mathrm{target}}(\\cdot\\mid x,\\,\\text{thinking=0}),\\;\\; m^{\\mathrm{loss}}_t = \\mathbf{1}[t\\in\\mathrm{Assistant}]`],
-      wide: true,
-      frozen: true,
-      source: {
-        file: 'deepspec/data/parser.py',
-        symbol: 'GeneralParser.parse',
-        snippet: `loss_mask[start_token_idx:end_token_idx] = 1`,
-        bindings: [{ symbol: 'm_loss', shape: '[B, S]', meaning: '仅对 Assistant 回复区间置 1' }],
-      },
-    });
-    const taps = b.add({
-      id: `${offline}/hook_5d`,
-      parent: offline,
-      kind: 'variable',
-      tone: 'blue',
-      role: '❄️ 5层Hook拼接',
-      title: `抽取 [${layerIdsStr}] 层拼接 H_ctx`,
-      tensorName: 'H_ctx',
-      shapeLatex: sDims(axB('B'), axT('S'), axD(K * D)),
-      mathLatex: [
-        `H^{\\mathrm{ctx}} = \\operatorname{concat}_{-1}\\!\\big(H^{(l)}\\;\\big|\\;l\\in\\{${layerIdsStr}\\}\\big)`,
-      ],
-      insight: 'assert_no_final_target_layer 禁用末层，避免最终 RMSNorm 抹平跨深度尺度',
-      wide: true,
-      frozen: true,
-      source: {
-        file: 'scripts/data/prepare_target_cache.py',
-        symbol: 'register_forward_hook',
-        snippet: `target_hidden_states = torch.cat([captured_hidden_states[i] for i in target_layer_ids], dim=-1)`,
-        bindings: [{ symbol: 'H_ctx', shape: `[B, S, ${K * D}]`, meaning: '浅中深 5 层语义特征拼接' }],
-      },
-    });
-    const lastH = b.add({
-      id: `${offline}/last_h`,
-      parent: offline,
-      kind: 'variable',
-      tone: 'neutral',
-      role: '❄️ 末层隐藏态',
-      title: '保存末层归一化特征 H_last',
-      tensorName: 'H_last',
-      shapeLatex: sDims(axB('B'), axT('S'), axD(D)),
-      mathLatex: [`H^{\\mathrm{last}} = \\operatorname{RMSNorm}_{\\mathrm{final}}\\big(H^{(${preset.numTargetLayers - 1})}\\big)`],
-      frozen: true,
-      source: {
-        file: 'scripts/data/prepare_target_cache.py',
-        symbol: 'target_output.last_hidden_state',
-        snippet: `target_last_hidden_states = target_output.last_hidden_state.detach()`,
-        bindings: [{ symbol: 'H_last', shape: `[B, S, ${D}]`, meaning: '供训练期还原对齐目标词表分布' }],
-      },
-    });
-    b.connect(regen, taps);
-    b.connect(regen, lastH);
-    seqIdsExit = regen;
-    hCtxExit = taps;
-    hLastExit = lastH;
-  }
+  // Concrete runtime sizes (matching qwen.ts style so every shape is a clear integer tuple!)
+  const B = 1;
+  const P = 8;      // Past verified KV tokens in draft cache
+  const Tc = 4;     // Newly verified Target context tokens fed this round
+  const G = 7;      // Single draft block size: [x_start, MASK x 6]
+  const Sfull = P + Tc + G; // 19 total positions
+  const Mkeep = 5;  // Kept draft tokens after confidence threshold
+  const Mver = Mkeep + 1; // 6 tokens sent to Target verification
+  const Tau = 4;    // 3 accepted draft tokens + 1 residual resampled token
 
-  // 2. Multi-Anchor Sampling & Noise Embedding (common.py)
-  const anchorMod = b.add({
-    id: 'trn/anchor_noise',
-    kind: 'module',
-    tone: 'neutral',
-    role: '锚点与噪声块',
-    title: `多锚点采样与草稿嵌入 (N=${preset.numAnchors})`,
-    tensorName: 'X_noise',
-    shapeLatex: sDims(axB('B'), axT('N\\!\\cdot\\!7'), axD(D)),
-    mathLatex: [`X_{\\mathrm{noise}} = W_E^{\\mathrm{frozen}}\\big[[I_{a_n},\\,\\langle\\mathrm{M}\\rangle\\times 6]_{n=0..N-1}\\big]`],
-    frozen: true,
-    source: {
-      file: 'deepspec/modeling/dspark/common.py',
-      symbol: 'sample_anchor_positions + create_noise_embed',
-      snippet: `anchors, keep_mask = sample_anchor_positions(loss_mask, num_anchors=${preset.numAnchors})\nnoise_embedding = create_noise_embed(input_ids, anchors, embed_tokens, block_size=7, mask_token_id=mask_id)`,
-      bindings: [
-        { symbol: 'anchors', shape: `[B, ${preset.numAnchors}]`, meaning: '单条样本一次并行训练 512 个随机草稿起点' },
-        { symbol: 'X_noise', shape: `[B, ${preset.numAnchors * 7}, ${D}]`, meaning: '512×7 个草稿槽展平为单条查询流' },
-      ],
-    },
-  });
-  let anchorsExit = '';
-  let xNoiseExit = '';
-  {
-    const sampleA = b.add({
-      id: `${anchorMod}/anchors`,
-      parent: anchorMod,
-      kind: 'variable',
-      tone: 'blue',
-      role: '合法锚点采样',
-      title: 'sample_anchor_positions',
-      tensorName: 'anchors',
-      shapeLatex: sDims(axB('B'), axT('N')),
-      mathLatex: [`a_n \\sim \\big\\{t < S-1 : m^{\\mathrm{loss}}_t\\!=\\!1 \\wedge m^{\\mathrm{loss}}_{t+1}\\!=\\!1\\big\\}`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/common.py',
-        symbol: 'build_anchor_candidate_mask',
-        snippet: `anchor_valid = loss_mask[:, :num_candidates] > 0.5\nfirst_target_valid = loss_mask[:, 1 : num_candidates + 1] > 0.5`,
-        bindings: [{ symbol: 'anchors', shape: `[B, N]`, meaning: '确保每个锚点后至少有 1 个有效 Assistant 目标词' }],
-      },
-    });
-    const wEmbed = b.add({
-      id: `${anchorMod}/w_embed`,
-      parent: anchorMod,
-      kind: 'weight',
-      tone: 'neutral',
-      role: '❄️ 共享权重',
-      title: '冻结词嵌入表 embed_tokens',
-      tensorName: 'W_E',
-      shapeLatex: sDims(axV(V), axD(D)),
-      mathLatex: [`W_E^{\\mathrm{frozen}} \\in \\mathbb{R}^{${V}\\times ${D}}`],
-      frozen: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.embed_tokens (requires_grad=False)',
-        snippet: `self.embed_tokens.weight.requires_grad_(False)`,
-        bindings: [{ symbol: 'W_E', shape: `[${V}, ${D}]`, meaning: '直接复用 Target 冻结词嵌入矩阵' }],
-      },
-    });
-    const noiseOut = b.add({
-      id: `${anchorMod}/out`,
-      parent: anchorMod,
-      kind: 'variable',
-      tone: 'blue',
-      role: '展平查表',
-      title: 'create_noise_embed 构造 [Anchor, MASK×6]',
-      tensorName: 'X_noise',
-      shapeLatex: sDims(axB('B'), axT('N\\!\\cdot\\!7'), axD(D)),
-      mathLatex: [
-        `I_{\\mathrm{noise},n} = [I_{a_n},\\,\\langle\\mathrm{M}\\rangle\\times 6],\\;\\; X_{\\mathrm{noise}} = W_E^{\\mathrm{frozen}}[I_{\\mathrm{noise}}]`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/common.py',
-        symbol: 'create_noise_embed',
-        snippet: `noise_ids = torch.full((bsz, num_blocks * block_size), mask_token_id)\nnoise_ids[flat_batch_idx, block_starts] = anchor_tokens\nreturn embed_tokens(noise_ids)`,
-        bindings: [{ symbol: 'X_noise', shape: `[B, N·7, ${D}]`, meaning: '草稿流初始隐藏态 h^(0)' }],
-      },
-    });
-    b.connect(seqIdsExit, sampleA);
-    b.connect(seqIdsExit, noiseOut);
-    b.connect(sampleA, noiseOut);
-    b.connect(wEmbed, noiseOut);
-    anchorsExit = sampleA;
-    xNoiseExit = noiseOut;
-  }
+  const model: TensorModel = {
+    id: `dspark-inf-${preset.id}-l${opts.activeLayer ?? 1}-s${opts.activeStep ?? 1}-u${opts.unrollLayers ? 1 : 0}`,
+    mode: 'inference',
+    items: new Map(),
+    links: [],
+    roots: [],
+  };
+  const r = new Recipe(model, opts.requested ?? new Set());
 
-  // 3. FlexAttention BlockMask (common.py)
-  const maskMod = b.add({
-    id: 'trn/flex_mask',
-    kind: 'module',
-    tone: 'purple',
-    role: '块稀疏掩码',
-    title: 'FlexAttention 二维可见性块掩码',
-    tensorName: 'M_flex',
-    shapeLatex: sDims(axT('N\\!\\cdot\\!7'), axT('S\\!+\\!N\\!\\cdot\\!7')),
-    mathLatex: [`M(q,kv) = (kv < S \\wedge kv < a_{b(q)}) \\;\\vee\\; (kv \\ge S \\wedge b_q = b_{kv})`],
-    frozen: true,
-    source: {
-      file: 'deepspec/modeling/dspark/common.py',
-      symbol: 'create_dspark_attention_mask',
-      snippet: `mask_context = (kv_idx < seq_len) & (kv_idx < anchor_pos)\nmask_draft = (kv_idx >= seq_len) & (q_block_id == kv_block_id)\nreturn (mask_context | mask_draft) & block_keep_mask[b, q_block_id]`,
-      bindings: [
-        { symbol: 'M_flex', shape: `[N·7, S + N·7]`, meaning: '编译为 Triton 块稀疏内核，跳过全零不可见块' },
-      ],
-    },
-  });
-  let flexMaskExit = '';
-  {
-    const ctxRule = b.add({
-      id: `${maskMod}/ctx_rule`,
-      parent: maskMod,
-      kind: 'variable',
-      tone: 'blue',
-      role: '前文因果条件',
-      title: '严格小于锚点位置 (防锚点重复)',
-      tensorName: 'M_ctx',
-      shapeLatex: sDims(axT('N\\!\\cdot\\!7'), axT('S')),
-      mathLatex: [`M_{\\mathrm{ctx}}(q,kv) = (kv < S) \\;\\wedge\\; (kv < a_{b(q)})`],
-      insight: '必须严格 < a_b 而非 <=：因锚点词本身已放在当前草稿块槽 0',
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/common.py',
-        symbol: 'mask_context',
-        snippet: `mask_context = (kv_idx < seq_len) & (kv_idx < anchor_pos)`,
-        bindings: [{ symbol: 'M_ctx', shape: '[N·7, S]', meaning: '屏蔽锚点及未来位置，杜绝信息泄漏与重复注意力' }],
-      },
-    });
-    const blkRule = b.add({
-      id: `${maskMod}/blk_rule`,
-      parent: maskMod,
-      kind: 'variable',
-      tone: 'purple',
-      role: '块内双向条件',
-      title: '同锚点块 7×7 全双向可见',
-      tensorName: 'M_blk',
-      shapeLatex: sDims(axT('N\\!\\cdot\\!7'), axT('N\\!\\cdot\\!7')),
-      mathLatex: [`M_{\\mathrm{draft}}(q,kv) = (kv \\ge S) \\;\\wedge\\; (b_q = b_{kv})`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/common.py',
-        symbol: 'mask_draft',
-        snippet: `mask_draft = (kv_idx >= seq_len) & (q_block_id == kv_block_id)`,
-        bindings: [{ symbol: 'M_blk', shape: '[N·7, N·7]', meaning: '对角线 7×7 方块全 1，跨块全 0' }],
-      },
-    });
-    const mOut = b.add({
-      id: `${maskMod}/out`,
-      parent: maskMod,
-      kind: 'variable',
-      tone: 'purple',
-      role: '掩码合成',
-      title: 'create_block_mask 稀疏矩阵',
-      tensorName: 'M_flex',
-      shapeLatex: sDims(axT('N\\!\\cdot\\!7'), axT('S\\!+\\!N\\!\\cdot\\!7')),
-      mathLatex: [`M_{\\mathrm{flex}} = \\big(M_{\\mathrm{ctx}} \\;\\vee\\; M_{\\mathrm{draft}}\\big) \\wedge \\mathrm{keep}_b`],
-      source: {
-        file: 'deepspec/modeling/dspark/common.py',
-        symbol: 'create_block_mask(dspark_mask_mod)',
-        snippet: `return create_block_mask(dspark_mask_mod, B=bsz, H=None, Q_LEN=q_len, KV_LEN=kv_len)`,
-        bindings: [{ symbol: 'M_flex', shape: '[N·7, S+N·7]', meaning: '共享注入全部 5 层注意力' }],
-      },
-    });
-    b.connect(anchorsExit, ctxRule);
-    b.connect(anchorsExit, blkRule);
-    b.connect(ctxRule, mOut);
-    b.connect(blkRule, mOut);
-    flexMaskExit = mOut;
-  }
+  const btDraft = [axis('b', B, '批次'), axis('t', G, '草稿块槽位')];
+  const draftHidden = [...btDraft, axis('i', D, '隐藏通道')];
+  const ctxRawAxes = [axis('b', B, '批次'), axis('s', Tc, '新增上下文词'), axis('i', K * D, '5层拼接通道')];
+  const ctxAxes = [axis('b', B, '批次'), axis('s', Tc, '新增上下文词'), axis('i', D, '隐藏通道')];
 
-  // 4. Context Fusion Bus (fc + hidden_norm)
-  const ctxBus = b.add({
-    id: 'trn/context_bus',
-    kind: 'module',
-    tone: 'amber',
-    role: '只读融合母线',
-    title: '上下文降维母线 (fc + hidden_norm)',
-    tensorName: 'C_target',
-    shapeLatex: sDims(axB('B'), axT('S'), axD(D)),
-    mathLatex: [`C_{\\mathrm{target}} = \\operatorname{RMSNorm}\\big(H^{\\mathrm{ctx}}\\,W_{\\mathrm{fc}}\\big)`],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'self.hidden_norm(self.fc(target_hidden_states))',
-      snippet: `self.fc = nn.Linear(len(self.target_layer_ids) * config.hidden_size, config.hidden_size, bias=False)\nself.hidden_norm = Qwen3RMSNorm(config.hidden_size)\ntarget_hidden_states = self.hidden_norm(self.fc(target_hidden_states))`,
-      bindings: [
-        { symbol: 'W_fc', shape: `[${K * D}, ${D}]`, meaning: '将 5 层拼接特征一次性压回单层隐藏维 D' },
-        { symbol: 'C_target', shape: `[B, S, ${D}]`, meaning: '层外只算 1 次，只读并联广播至全部 5 层 K/V' },
-      ],
-    },
-  });
-  let cTargetExit = '';
-  {
-    const wFc = b.add({
-      id: `${ctxBus}/w_fc`,
-      parent: ctxBus,
-      kind: 'weight',
-      tone: 'neutral',
-      role: '可训练权重',
-      title: '5D → D 融合投影矩阵',
-      tensorName: 'W_fc',
-      shapeLatex: sDims(axD(K * D), axD(D)),
-      mathLatex: [`W_{\\mathrm{fc}} \\in \\mathbb{R}^{${K * D}\\times ${D}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.fc.weight',
-        snippet: `self.fc = nn.Linear(${K * D}, ${D}, bias=False)`,
-        bindings: [{ symbol: 'W_fc', shape: `[${K * D}, ${D}]`, meaning: '汇聚 5 层全部 K/V 回传梯度更新' }],
-      },
-    });
-    const fcProj = b.add({
-      id: `${ctxBus}/fc_proj`,
-      parent: ctxBus,
-      kind: 'variable',
-      tone: 'amber',
-      role: '通道压缩',
-      title: '五层特征线性融合',
-      tensorName: 'C_raw',
-      shapeLatex: sDims(axB('B'), axT('S'), axD(D)),
-      mathLatex: [
-        `C_{\\mathrm{raw}} = H^{\\mathrm{ctx}}\\,W_{\\mathrm{fc}},\\quad [B,S,${axD(K * D)}]\\to[B,S,${axD(D)}]`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.fc(target_hidden_states)',
-        snippet: `c_raw = self.fc(target_hidden_states)`,
-        bindings: [{ symbol: 'C_raw', shape: `[B, S, ${D}]`, meaning: '降维后上下文态' }],
-      },
-    });
-    const cNorm = b.add({
-      id: `${ctxBus}/out`,
-      parent: ctxBus,
-      kind: 'variable',
-      tone: 'amber',
-      role: 'RMSNorm',
-      title: 'hidden_norm 稳定母线分布',
-      tensorName: 'C_target',
-      shapeLatex: sDims(axB('B'), axT('S'), axD(D)),
-      mathLatex: [`C_{\\mathrm{target}} = \\operatorname{RMSNorm}(C_{\\mathrm{raw}})`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.hidden_norm',
-        snippet: `target_hidden_states = self.hidden_norm(c_raw)`,
-        bindings: [{ symbol: 'C_target', shape: `[B, S, ${D}]`, meaning: '广播注入 Layer 0..4 的只读上下文母线' }],
-      },
-    });
-    b.connect(hCtxExit, fcProj);
-    b.connect(wFc, fcProj);
-    b.connect(fcProj, cNorm);
-    cTargetExit = cNorm;
-  }
-
-  // 5. 5x Qwen3DSparkDecoderLayer Backbone (supports Single-Layer Loop & 5-Layer Unrolled Bus!)
-  const { exitId: hOutExit } = buildFiveLayerBackboneModule(
-    b,
-    'trn/backbone',
-    preset,
-    'training',
-    options,
-    xNoiseExit,
-    cTargetExit,
-    flexMaskExit
+  // Root Inputs & Shared Frozen Weights
+  const positions = addVar(
+    r,
+    'inf/positions',
+    undefined,
+    '绝对词位置编码索引',
+    'position_ids',
+    [`p_s = s,\\quad 0\\le s < ${P}+${Tc}+${G}=${Sfull}`],
+    [axis('a', 1, '位置轴'), axis('b', B, '批次'), axis('s', Sfull, '全部位置')],
+    [],
+    `历史已确认缓存 P=${P} + 本轮新增上下文 T_c=${Tc} + 当前草稿块 G=${G}。`
   );
 
-  // 6. Aligned Teacher Distribution (Frozen LM Head)
-  const tgtHead = b.add({
-    id: 'trn/target_head',
-    kind: 'module',
-    tone: 'neutral',
-    role: '❄️ 教师分布还原',
-    title: '对齐目标分布 (gather + 冻结 W_lm)',
-    tensorName: 'P_target',
-    shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-    mathLatex: [`P_{\\mathrm{target}} = \\operatorname{softmax}\\!\\big(H^{\\mathrm{last}}_{a_n+k}\\,(W_{\\mathrm{lm}}^{\\mathrm{frozen}})^\\top\\big)`],
-    frozen: true,
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'aligned_target_logits',
-      snippet: `aligned_target_hidden = torch.gather(target_last_hidden_states.unsqueeze(1).expand(...), 2, idx)\naligned_target_logits = self.compute_logits(aligned_target_hidden)`,
-      bindings: [{ symbol: 'P_target', shape: `[B, N, 7, ${V}]`, meaning: '现场重建自蒸馏教师分布，全程无梯度' }],
-    },
-  });
-  let pTargetExit = '';
-  {
-    const gatherH = b.add({
-      id: `${tgtHead}/gather`,
-      parent: tgtHead,
-      kind: 'variable',
-      tone: 'neutral',
-      role: '位置对齐 Gather',
-      title: '按锚点槽位索引截取 H_last',
-      tensorName: 'H_aligned',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axD(D)),
-      mathLatex: [`H^{\\mathrm{aligned}}_{b,n,k} = H^{\\mathrm{last}}_{b,\\,a_{b,n}+k}`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'torch.gather(target_last_hidden_states)',
-        snippet: `target_pred_indices = (safe_label_indices - 1).clamp(min=0)`,
-        bindings: [{ symbol: 'H_aligned', shape: `[B, N, 7, ${D}]`, meaning: `位置 a_n+k 的 Target 末层特征预测位置 a_n+k+1 的词` }],
-      },
-    });
-    const pTgt = b.add({
-      id: `${tgtHead}/out`,
-      parent: tgtHead,
-      kind: 'variable',
-      tone: 'blue',
-      role: '❄️ 冻结投影',
-      title: '乘冻结 W_lm 并归一化概率',
-      tensorName: 'P_target',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-      mathLatex: [`P_{\\mathrm{target}} = \\operatorname{softmax}\\!\\big(H^{\\mathrm{aligned}}(W_{\\mathrm{lm}}^{\\mathrm{frozen}})^\\top\\big)`],
-      wide: true,
-      frozen: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.compute_logits(aligned_target_hidden)',
-        snippet: `target_probs = F.softmax(aligned_target_logits.float(), dim=-1)`,
-        bindings: [{ symbol: 'P_target', shape: `[B, N, 7, ${V}]`, meaning: 'L1 分布对齐的目标真值概率' }],
-      },
-    });
-    b.connect(hLastExit, gatherH);
-    b.connect(anchorsExit, gatherH);
-    b.connect(gatherH, pTgt);
-    pTargetExit = pTgt;
-  }
+  const draftTokens = addVar(
+    r,
+    'inf/draft_tokens',
+    undefined,
+    '单块草稿输入 token 编号 [x_start, MASK×6]',
+    'draft_input_ids',
+    [`I_{\\mathrm{draft}}=[x_{\\mathrm{start}},\\,\\langle\\mathrm{MASK}\\rangle\\times 6]`],
+    btDraft,
+    [],
+    '槽 0 放当前已确认序列末尾锚点词 x_start，其余 6 槽填 mask_token_id。',
+    { endpoint: 'tokens', batchPreview: { B, T: G } }
+  );
 
-  // 7. Frozen LM Head + Teacher-Forced VanillaMarkov (markov_head.py)
-  const markovTrn = b.add({
-    id: 'trn/markov_head',
-    kind: 'module',
-    tone: 'purple',
-    role: 'Teacher-Forcing 头',
-    title: `冻结 LM Head + VanillaMarkov 偏置 (r=${r})`,
-    tensorName: 'P_draft',
-    shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-    mathLatex: [`Z_{\\mathrm{draft}} = H_{\\mathrm{out}}(W_{\\mathrm{lm}}^{\\mathrm{frozen}})^\\top + W_1[I_{\\mathrm{prev}}]\\,W_2`],
-    source: {
-      file: 'deepspec/modeling/dspark/markov_head.py',
-      symbol: 'VanillaMarkov.apply_block_logits',
-      snippet: `prev_token_ids = torch.cat([anchor_token_ids.unsqueeze(-1), target_ids[:, :, :-1]], dim=-1)
-draft_logits = self.compute_logits(output_hidden).reshape(bsz, num_blocks, 7, -1)
-draft_logits = draft_logits + self.markov_w2(self.markov_w1(prev_token_ids))`,
-      bindings: [
-        { symbol: 'E_prev', shape: `[B, N, 7, ${r}]`, meaning: '真实前驱词低秩嵌入，同时共享给置信度头' },
-        { symbol: 'P_draft', shape: `[B, N, 7, ${V}]`, meaning: '训练期 7 个槽位一次性并行叠加偏置后的预测分布' },
-      ],
-    },
-  });
-  let ePrevTrnExit = '';
-  let pDraftExit = '';
-  {
-    const zBase = b.add({
-      id: `${markovTrn}/z_base`,
-      parent: markovTrn,
-      kind: 'variable',
-      tone: 'neutral',
-      role: '❄️ 冻结 LM Head',
-      title: '并行基底词表分数',
-      tensorName: 'Z_base',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-      mathLatex: [`Z_{\\mathrm{base}} = H_{\\mathrm{out}}\\,\\big(W_{\\mathrm{lm}}^{\\mathrm{frozen}}\\big)^\\top`],
-      frozen: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.compute_logits(output_hidden)',
-        snippet: `base_logits = self.lm_head(output_hidden_4d)`,
-        bindings: [{ symbol: 'Z_base', shape: `[B, N, 7, ${V}]`, meaning: '无相邻词条件依赖的独立基底 Logits' }],
-      },
-    });
-    const w1 = b.add({
-      id: `${markovTrn}/w1`,
-      parent: markovTrn,
-      kind: 'variable',
-      tone: 'purple',
-      role: `低秩查表 r=${r}`,
-      title: 'markov_w1(I_prev) 真实前驱查表',
-      tensorName: 'E_prev',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axD(r)),
-      mathLatex: [`I_{\\mathrm{prev}} = [I_{a_n},\\,y_{0..5}],\\quad E_{\\mathrm{prev}} = W_1[I_{\\mathrm{prev}}]`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'self.markov_w1(prev_token_ids)',
-        snippet: `prev_emb = self.markov_w1(prev_token_ids.long())`,
-        bindings: [{ symbol: 'E_prev', shape: `[B, N, 7, ${r}]`, meaning: 'Teacher-Forcing 下直接并行读取全部 7 槽前驱嵌入' }],
-      },
-    });
-    const w2 = b.add({
-      id: `${markovTrn}/w2`,
-      parent: markovTrn,
-      kind: 'variable',
-      tone: 'purple',
-      role: '转移偏置投影',
-      title: 'markov_w2 词表偏置',
-      tensorName: 'ΔZ',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-      mathLatex: [`\\Delta Z = E_{\\mathrm{prev}}\\,W_2,\\quad W_2\\in\\mathbb{R}^{${r}\\times ${V}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'self.markov_w2(prev_emb)',
-        snippet: `bias = self.markov_w2(prev_emb)`,
-        bindings: [{ symbol: 'ΔZ', shape: `[B, N, 7, ${V}]`, meaning: '低秩 Bigram 局部语法转移修正量' }],
-      },
-    });
-    const addZ = b.add({
-      id: `${markovTrn}/add`,
-      parent: markovTrn,
-      kind: 'operator',
-      operatorSymbol: '+',
-      tone: 'purple',
-      role: '偏置叠加',
-      title: '叠加基底与 Markov 偏置',
-      tensorName: 'Z_draft',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-      mathLatex: [`Z_{\\mathrm{draft}} = Z_{\\mathrm{base}} + \\Delta Z`],
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'logits + bias',
-        snippet: `draft_logits = base_logits + bias`,
-        bindings: [{ symbol: 'Z_draft', shape: `[B, N, 7, ${V}]`, meaning: '草稿完整词表 Logits' }],
-      },
-    });
-    const pDraft = b.add({
-      id: `${markovTrn}/out`,
-      parent: markovTrn,
-      kind: 'variable',
-      tone: 'green',
-      role: 'Softmax',
-      title: '归一化草稿预测分布',
-      tensorName: 'P_draft',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axV(V)),
-      mathLatex: [`P_{\\mathrm{draft}} = \\operatorname{softmax}(Z_{\\mathrm{draft}})`],
-      source: {
-        file: 'deepspec/modeling/dspark/loss.py',
-        symbol: 'F.softmax(draft_logits)',
-        snippet: `draft_probs = F.softmax(draft_logits.float(), dim=-1)`,
-        bindings: [{ symbol: 'P_draft', shape: `[B, N, 7, ${V}]`, meaning: '送入 L1、CE 与自蒸馏接受率计算' }],
-      },
-    });
-    b.connect(hOutExit, zBase);
-    b.connect(seqIdsExit, w1);
-    b.connect(anchorsExit, w1);
-    b.connect(w1, w2);
-    b.connect(zBase, addZ);
-    b.connect(w2, addZ);
-    b.connect(addZ, pDraft);
-    ePrevTrnExit = w1;
-    pDraftExit = pDraft;
-  }
+  const wEmbed = addVar(
+    r,
+    'inf/w_embed',
+    undefined,
+    '共享冻结 Token Embedding 权重',
+    'W_embed',
+    [`W_E\\in\\mathbb{R}^{${V}\\times ${D}}`],
+    [axis('v', V, '词表'), axis('i', D, '隐藏通道')],
+    [],
+    '直接共享 Target 冻结词嵌入表，推理与训练全程不占额外副本。',
+    { role: '权重' }
+  );
 
-  // 8. AcceptRatePredictor Head (common.py)
-  const confTrn = b.add({
-    id: 'trn/conf_head',
-    kind: 'module',
-    tone: 'green',
-    role: '置信度预测头',
-    title: `AcceptRatePredictor (${D}+${r} → 1)`,
-    tensorName: 'η_conf',
-    shapeLatex: sDims(axB('B'), axT('N'), axT(7)),
-    mathLatex: [`\\hat{\\eta}_{n,k} = \\big[H_{\\mathrm{out}}\\,\\|\\,E_{\\mathrm{prev}}\\big] w_{\\mathrm{conf}} + b_{\\mathrm{conf}}`],
-    source: {
-      file: 'deepspec/modeling/dspark/common.py',
-      symbol: 'AcceptRatePredictor.forward',
-      snippet: `confidence_features = torch.cat([output_hidden_4d, prev_embeddings], dim=-1)\nconfidence_pred = self.confidence_head(confidence_features).squeeze(-1)`,
-      bindings: [{ symbol: 'η_conf', shape: '[B, N, 7]', meaning: '单步接受率预测 Logits' }],
-    },
-  });
-  let etaExit = '';
-  {
-    const catF = b.add({
-      id: `${confTrn}/cat`,
-      parent: confTrn,
-      kind: 'variable',
-      tone: 'purple',
-      role: '通道拼接',
-      title: '拼接主干特征与前驱低秩嵌入',
-      tensorName: 'F_conf',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7), axD(D + r)),
-      mathLatex: [
-        `F_{\\mathrm{conf}} = \\operatorname{concat}_{-1}(H_{\\mathrm{out}},\\,E_{\\mathrm{prev}}),\\;\\; ${axD(D)}\\!+\\!${axD(r)}=${axD(D + r)}`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'torch.cat([output_hidden_4d, prev_embeddings], dim=-1)',
-        snippet: `confidence_features = torch.cat([output_hidden_4d, prev_embeddings], dim=-1)`,
-        bindings: [{ symbol: 'F_conf', shape: `[B, N, 7, ${D + r}]`, meaning: '联合语义隐藏态与前一位词嵌入' }],
-      },
-    });
-    const projC = b.add({
-      id: `${confTrn}/out`,
-      parent: confTrn,
-      kind: 'variable',
-      tone: 'green',
-      role: '线性打分',
-      title: 'Linear(D+r → 1) 存活分数',
-      tensorName: 'η_conf',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7)),
-      mathLatex: [`\\hat{\\eta} = F_{\\mathrm{conf}}\\,w_{\\mathrm{conf}} + b_{\\mathrm{conf}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/common.py',
-        symbol: 'self.proj(features)',
-        snippet: `return self.proj(features).squeeze(-1)`,
-        bindings: [{ symbol: 'η_conf', shape: '[B, N, 7]', meaning: '经 Sigmoid 后预测单步草稿通过率' }],
-      },
-    });
-    b.connect(hOutExit, catF);
-    b.connect(ePrevTrnExit, catF);
-    b.connect(catF, projC);
-    etaExit = projC;
-  }
+  const targetRaw = addVar(
+    r,
+    'inf/target_raw',
+    undefined,
+    `Target 增量 5 层特征拼接 (${layerIdsText})`,
+    'H_ctx_5L',
+    [`H_{\\mathrm{ctx}}=\\operatorname{concat}_{i}\\!\\big(H^{(${preset.targetLayerIds[0]})},\\dots,H^{(${preset.targetLayerIds[4]})}\\big)`],
+    ctxRawAxes,
+    [],
+    `首轮为 Prompt 全长，后续每轮仅传入上一轮刚通过验证的 τ=${Tc} 个新词特征。`
+  );
 
-  // 9. Position-Decayed Hybrid Loss (loss.py)
-  const lossMod = b.add({
-    id: 'trn/loss',
-    kind: 'module',
-    tone: 'green',
-    role: '混合损失终点',
-    title: '位置衰减混合损失 (0.9·L1 + 0.1·CE + BCE)',
-    tensorName: 'L_total',
-    shapeLatex: axV('\\text{标量}'),
-    mathLatex: [`\\mathcal{L} = 0.9\\mathcal{L}_{\\mathrm{L1}} + 0.1\\mathcal{L}_{\\mathrm{CE}} + 1.0\\operatorname{BCE}\\big(\\sigma(\\hat{\\eta}),\\,\\operatorname{sg}[\\alpha^*]\\big)`],
-    source: {
-      file: 'deepspec/modeling/dspark/loss.py',
-      symbol: 'compute_dspark_loss',
-      snippet: `eval_mask = eval_mask.to(torch.int32).cumprod(dim=-1).bool()
-decay_weights = torch.exp(-positions.float() / 4.0)
-accept_rate_3d = (1.0 - 0.5 * (draft_probs - target_probs).abs().sum(-1)).clamp_(0.0, 1.0)
-confidence_targets = accept_rate_3d.detach()
-loss = 0.1 * ce_loss + 0.9 * l1_loss + 1.0 * confidence_loss`,
-      bindings: [
-        { symbol: 'w_{n,k}', shape: '[B, N, 7]', meaning: '连续有效前缀掩码 × exp(-k/4) 位置衰减权重' },
-        { symbol: 'L_total', shape: '标量', meaning: '反向传播更新 fc、hidden_norm、5 层主干、W1/W2 与置信度头' },
-      ],
-    },
-  });
-  {
-    const wMask = b.add({
-      id: `${lossMod}/w_mask`,
-      parent: lossMod,
-      kind: 'variable',
-      tone: 'amber',
-      role: 'cumprod×衰减',
-      title: '连续有效前缀掩码与指数位置衰减',
-      tensorName: 'w_mask',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7)),
-      mathLatex: [`w_{n,k} = e^{-k/4.0}\\prod_{j=0}^k \\mathbf{1}\\big[a_n\\!+\\!j\\!+\\!1 < S \\;\\wedge\\; m^{\\mathrm{loss}}_{a_n+j+1}=1\\big]`],
-      insight: '一旦某槽越界或进入 <|user|> 区，cumprod 将其后所有槽权重永久清零',
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/loss.py',
-        symbol: 'build_eval_mask + _build_loss_weight_mask',
-        snippet: `eval_mask = eval_mask.to(torch.int32).cumprod(dim=-1).bool()\nloss_weight_mask = eval_mask.float() * torch.exp(-pos / 4.0)`,
-        bindings: [{ symbol: 'w_mask', shape: '[B, N, 7]', meaning: '模拟推理期前缀一旦拒绝后续全作废的真实有效区间' }],
-      },
-    });
-    const l1Term = b.add({
-      id: `${lossMod}/l1_ce`,
-      parent: lossMod,
-      kind: 'variable',
-      tone: 'green',
-      role: '0.9·L1 + 0.1·CE',
-      title: '总变差 L1 分布对齐与交叉熵',
-      tensorName: 'L_dist',
-      shapeLatex: axV('\\text{标量}'),
-      mathLatex: [
-        `\\mathcal{L}_{\\mathrm{dist}} = 0.9\\,\\big\\langle w,\\,\\|P_{\\mathrm{draft}}-P_{\\mathrm{target}}\\|_1\\big\\rangle + 0.1\\,\\big\\langle w,\\,\\operatorname{CE}\\big\\rangle`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/loss.py',
-        symbol: '_compute_local_l1_term',
-        snippet: `l1_dist = (draft_probs - target_probs).abs().sum(dim=-1)`,
-        bindings: [{ symbol: 'L_dist', shape: '标量', meaning: '最小化 L1 等价于直接最大化理论拒绝采样通过率 1 - 0.5·L1' }],
-      },
-    });
-    const alphaDet = b.add({
-      id: `${lossMod}/alpha_sg`,
-      parent: lossMod,
-      kind: 'variable',
-      tone: 'neutral',
-      role: '⛔ .detach()',
-      title: '自蒸馏理论接受率真值 (停止梯度)',
-      tensorName: 'α_star',
-      shapeLatex: sDims(axB('B'), axT('N'), axT(7)),
-      mathLatex: [`\\alpha^*_{n,k} = \\operatorname{sg}\\!\\Big[\\operatorname{clamp}\\!\\big(1 - \\tfrac{1}{2}\\|P_{\\mathrm{draft}}-P_{\\mathrm{target}}\\|_1,\\,0,\\,1\\big)\\Big]`],
-      insight: '必须 .detach() 截断梯度，否则置信度误差会反向把草稿词表分布故意拉差',
-      wide: true,
-      stopGrad: true,
-      source: {
-        file: 'deepspec/modeling/dspark/loss.py',
-        symbol: 'accept_rate_3d.detach()',
-        snippet: `accept_rate_3d = (1.0 - 0.5 * (draft_probs - target_probs).abs().sum(dim=-1)).clamp_(0.0, 1.0)\nconfidence_targets = accept_rate_3d.detach()`,
-        bindings: [{ symbol: 'α_star', shape: '[B, N, 7]', meaning: '精确解析真值，无需在线跑采样即可监督置信度头' }],
-      },
-    });
-    const bceTerm = b.add({
-      id: `${lossMod}/bce`,
-      parent: lossMod,
-      kind: 'variable',
-      tone: 'purple',
-      role: '1.0·BCE',
-      title: '置信度二元交叉熵损失',
-      tensorName: 'L_conf',
-      shapeLatex: axV('\\text{标量}'),
-      mathLatex: [`\\mathcal{L}_{\\mathrm{conf}} = 1.0\\,\\big\\langle w,\\,\\operatorname{BCEWithLogits}(\\hat{\\eta},\\,\\alpha^*)\\big\\rangle`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/loss.py',
-        symbol: 'F.binary_cross_entropy_with_logits',
-        snippet: `bce = F.binary_cross_entropy_with_logits(confidence_logits, confidence_targets, reduction="none")`,
-        bindings: [{ symbol: 'L_conf', shape: '标量', meaning: '训练 AcceptRatePredictor 准确预判各槽位存活概率' }],
-      },
-    });
-    const sumL = b.add({
-      id: `${lossMod}/out`,
-      parent: lossMod,
-      kind: 'operator',
-      operatorSymbol: '+',
-      tone: 'blue',
-      role: '总损失汇总',
-      title: '加权总损失 backward()',
-      tensorName: 'L_total',
-      shapeLatex: axV('\\text{标量}'),
-      mathLatex: [`\\mathcal{L}_{\\mathrm{total}} = \\mathcal{L}_{\\mathrm{dist}} + \\mathcal{L}_{\\mathrm{conf}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/loss.py',
-        symbol: '_build_loss',
-        snippet: `return (0.1 * ce_loss + 0.9 * l1_loss + 1.0 * confidence_loss) * world_size`,
-        bindings: [{ symbol: 'L_total', shape: '标量', meaning: '反向传播起点' }],
-      },
-    });
-    b.connect(seqIdsExit, wMask);
-    b.connect(anchorsExit, wMask);
-    b.connect(wMask, l1Term);
-    b.connect(pDraftExit, l1Term);
-    b.connect(pTargetExit, l1Term);
-    b.connect(pDraftExit, alphaDet);
-    b.connect(pTargetExit, alphaDet);
-    b.connect(wMask, bceTerm);
-    b.connect(alphaDet, bceTerm);
-    b.connect(etaExit, bceTerm);
-    b.connect(l1Term, sumL);
-    b.connect(bceTerm, sumL);
-  }
+  // 1. Draft Token Embedding
+  const embedding = r.group(
+    'inf/embedding',
+    undefined,
+    'Token Embedding · 草稿块嵌入查表',
+    draftHidden,
+    `词表 ${V} → 隐藏宽度 ${D}`,
+    (input) =>
+      addVar(
+        r,
+        'inf/embedding/lookup',
+        'inf/embedding',
+        '按草稿 token 编号读取嵌入行',
+        'X_noise',
+        [`X_{b,t,i} = W_E[I_{b,t},\\,i]`],
+        draftHidden,
+        [input, wEmbed]
+      ),
+    [wEmbed],
+    { entryAxes: btDraft, outName: 'X_noise' }
+  );
+  r.link(draftTokens, embedding.entry);
 
-  return {
-    id: `training_${preset.id}_l${options.activeLayer ?? 0}_u${options.unroll5Layers ? 1 : 0}`,
-    mode: 'training',
-    title: 'DSpark 训练全链路架构',
-    subtitle: `${preset.label} · 点击模块右侧 › 原地逐层展开算子与变量维度`,
-    items: b.items,
-    links: b.links,
-    roots: b.roots,
-  };
+  // 2. Context Fusion Bus (fc + hidden_norm)
+  const fusion = r.group(
+    'inf/fusion',
+    undefined,
+    '上下文融合降维母线 · fc + hidden_norm',
+    ctxAxes,
+    `${K * D} 通道 → ${D} 通道（只算 1 次，只读共享给 5 层 K/V）`,
+    (input) => {
+      const cRaw = dsparkLinear(
+        r,
+        'inf/fusion/fc',
+        'inf/fusion',
+        '五层特征线性压缩 self.fc',
+        input,
+        K * D,
+        D,
+        ctxAxes,
+        { outName: 'C_raw' }
+      );
+      const cNorm = dsparkNorm(
+        r,
+        'inf/fusion/hidden_norm',
+        'inf/fusion',
+        'hidden_norm · 母线 RMSNorm',
+        ctxAxes,
+        'C_target'
+      );
+      r.link(cRaw, cNorm.entry);
+      return cNorm.exit;
+    },
+    [],
+    { entryAxes: ctxRawAxes, outName: 'C_target', color: 'green' }
+  );
+  r.link(targetRaw, fusion.entry);
+
+  // 3. 5x Qwen3DSparkDecoderLayer Loop
+  const activeLayer = Math.max(1, Math.min(5, opts.activeLayer ?? 1));
+  const backbone = repeatStages(
+    r,
+    'inf/layers',
+    '第 1–5 层 · Qwen3DSparkDecoderLayer 循环',
+    draftHidden,
+    1,
+    5,
+    activeLayer,
+    (layerId, parentId, idx0) =>
+      buildDsparkDecoderLayer(r, layerId, parentId, idx0, preset, {
+        B,
+        qLen: G,
+        ctxLen: Tc,
+        pastLen: P,
+        cTarget: fusion.exit,
+        positions,
+      }),
+    {
+      dependencies: [fusion.exit, positions],
+      footnote: 'C_target 只读并联进入 5 层 K/V · 跑完即 crop(start) 裁除 7 个草稿槽',
+      supportsUnroll: true,
+      unrolled: opts.unrollLayers,
+    }
+  );
+  r.link(embedding.exit, backbone.entry);
+
+  // 4. Final RMSNorm (self.norm)
+  const finalNorm = dsparkNorm(
+    r,
+    'inf/final_norm',
+    undefined,
+    '最终 RMSNorm · self.norm',
+    draftHidden,
+    'H_block'
+  );
+  r.link(backbone.exit, finalNorm.entry);
+
+  // 5. Shared Frozen LM Head (Base Draft Logits)
+  const logitsAxes = [...btDraft, axis('v', V, '词表')];
+  const wLm = addVar(
+    r,
+    'inf/w_lm',
+    undefined,
+    '共享冻结 LM Head 输出权重',
+    'W_lm',
+    [`W_{\\mathrm{lm}}\\in\\mathbb{R}^{${D}\\times ${V}}`],
+    [axis('i', D, '隐藏通道'), axis('v', V, '词表')],
+    [],
+    '复用 Target 冻结 lm_head，7 个草稿槽一次性并行投影。',
+    { role: '权重' }
+  );
+
+  const baseHead = r.group(
+    'inf/base_head',
+    undefined,
+    '冻结 LM Head · 并行基底词表分数',
+    logitsAxes,
+    `7 个草稿槽一次矩阵乘得到无条件基底分数 Z_base`,
+    (input) =>
+      dsparkLinear(
+        r,
+        'inf/base_head/logits',
+        'inf/base_head',
+        '7 槽并行投影至词表分数 compute_logits',
+        input,
+        D,
+        V,
+        logitsAxes,
+        { sharedWeightId: wLm, outName: 'Z_base', frozen: true }
+      ),
+    [wLm],
+    { entryAxes: draftHidden, outName: 'Z_base' }
+  );
+  r.link(finalNorm.exit, baseHead.entry);
+
+  // 6. 7-Step VanillaMarkov Sequential Low-Rank Sampling Loop
+  const activeStep = Math.max(1, Math.min(7, opts.activeStep ?? 1));
+  const stepTokenAxes = [axis('b', B, '批次'), axis('t', 1, '当前采样槽')];
+  const stepRankAxes = [axis('b', B, '批次'), axis('t', 1, '当前采样槽'), axis('i', rRank, '低秩通道')];
+  const stepVocabAxes = [axis('b', B, '批次'), axis('t', 1, '当前采样槽'), axis('v', V, '词表')];
+
+  const markovLoop = repeatStages(
+    r,
+    'inf/markov',
+    `第 1–7 步 · VanillaMarkov 低秩递推采样 (r=${rRank})`,
+    btDraft,
+    1,
+    7,
+    activeStep,
+    (stepId, parentId, stepIdx0) =>
+      r.group(
+        stepId,
+        parentId,
+        `第 ${stepIdx0 + 1} 步 · 低秩转移偏置与草稿词采样`,
+        btDraft,
+        `不重跑 Transformer 主干，仅做 ${rRank} 维查表与词表偏置叠加`,
+        (prevState) => {
+          const w1 = r.tensor(stepId + '/w1', stepId, {
+            title: 'Markov 前驱嵌入表权重 markov_w1',
+            name: 'W_markov1',
+            axes: [axis('v', V, '词表'), axis('i', rRank, '低秩通道')],
+            math: [`W_1\\in\\mathbb{R}^{${V}\\times ${rRank}}`],
+            role: '权重',
+          });
+          const prevEmb = addVar(
+            r,
+            stepId + '/prev_emb',
+            stepId,
+            stepIdx0 === 0 ? '读取锚点词 x_start 低秩嵌入' : `读取上一步采样词 x_${stepIdx0 - 1} 低秩嵌入`,
+            'e_prev',
+            [
+              stepIdx0 === 0
+                ? `e_0 = W_1[x_{\\mathrm{start}}]`
+                : `e_{${stepIdx0}} = W_1[\\hat{x}_{${stepIdx0 - 1}}]`,
+            ],
+            stepRankAxes,
+            [prevState, draftTokens, w1]
+          );
+          const w2 = r.tensor(stepId + '/w2', stepId, {
+            title: 'Markov 词表偏置投影权重 markov_w2',
+            name: 'W_markov2',
+            axes: [axis('i', rRank, '低秩通道'), axis('v', V, '词表')],
+            math: [`W_2\\in\\mathbb{R}^{${rRank}\\times ${V}}`],
+            role: '权重',
+          });
+          const bias = addVar(
+            r,
+            stepId + '/bias',
+            stepId,
+            '低秩投影生成相邻词转移偏置',
+            'markov_bias',
+            [`\\Delta z_{${stepIdx0}} = e_{${stepIdx0}}\\,W_2`],
+            stepVocabAxes,
+            [prevEmb, w2]
+          );
+          const baseSlice = addVar(
+            r,
+            stepId + '/base_slice',
+            stepId,
+            `切片第 ${stepIdx0} 槽基底词表分数`,
+            'z_base_k',
+            [`z^{\mathrm{base}}_{${stepIdx0}} = Z_{\\mathrm{base}}[:,\\,${stepIdx0}: ${stepIdx0 + 1},\\,:]`],
+            stepVocabAxes,
+            [baseHead.exit]
+          );
+          const stepLogits = addVar(
+            r,
+            stepId + '/step_logits',
+            stepId,
+            '叠加基底分数与 Markov 语法偏置',
+            'z_step',
+            [`z_{${stepIdx0}} = z^{\\mathrm{base}}_{${stepIdx0}} + \\Delta z_{${stepIdx0}}`],
+            stepVocabAxes,
+            [baseSlice, bias],
+            undefined,
+            { color: 'purple' }
+          );
+          const qProb = addVar(
+            r,
+            stepId + '/q_prob',
+            stepId,
+            '温度缩放与 Softmax 草稿概率',
+            'q_step',
+            [`q_{${stepIdx0}} = \\operatorname{softmax}(z_{${stepIdx0}} / T)`],
+            stepVocabAxes,
+            [stepLogits]
+          );
+          const nextTok = addVar(
+            r,
+            stepId + '/sample',
+            stepId,
+            `采样第 ${stepIdx0} 槽草稿 token 并写入序列`,
+            `x_step_${stepIdx0 + 1}`,
+            [`\\hat{x}_{${stepIdx0}} \\sim q_{${stepIdx0}}`],
+            btDraft,
+            [qProb],
+            undefined,
+            { color: 'green' }
+          );
+          void stepTokenAxes;
+          return nextTok;
+        },
+        [baseHead.exit, draftTokens],
+        { outName: `x_draft_${stepIdx0 + 1}` }
+      ),
+    {
+      unit: 'step',
+      symbolPrefix: 'x_draft',
+      dependencies: [baseHead.exit],
+      footnote: '每步以前一位刚采样出的 token 修正下一位词表分布',
+    }
+  );
+  r.link(draftTokens, markovLoop.entry);
+
+  // Auxiliary stacked prev_embeddings & draft_probs summarized from the 7-step Markov head
+  const ePrevAll = addVar(
+    r,
+    'inf/prev_embeddings',
+    undefined,
+    '7 步前驱词低秩嵌入栈',
+    'E_prev',
+    [`E_{\\mathrm{prev}}=[e_0,\\dots,e_6]`],
+    [...btDraft, axis('i', rRank, '低秩通道')],
+    [markovLoop.exit],
+    '直接复用 Markov 采样过程中查表得到的 7 个前驱低秩向量。'
+  );
+
+  // 7. AcceptRatePredictor & Dynamic Prefix Truncation
+  const verifyIdAxes = [axis('b', B, '批次'), axis('t', Mver, '截断后送检位置')];
+  const confGroup = r.group(
+    'inf/confidence',
+    undefined,
+    'AcceptRatePredictor · 置信度打分与前缀截断',
+    verifyIdAxes,
+    `拼接 ${D}+${rRank} 维预测单步通过率 · 遇低置信槽提前截断保留前 ${Mkeep} 词`,
+    (xDraftIds) => {
+      const confFeatAxes = [...btDraft, axis('i', D + rRank, '拼接特征通道')];
+      const feat = addVar(
+        r,
+        'inf/confidence/concat',
+        'inf/confidence',
+        '沿通道维拼接主干隐藏态与前驱低秩嵌入',
+        'F_conf',
+        [`F_{\\mathrm{conf}}=\\operatorname{concat}_{i}(H_{\\mathrm{block}},\\,E_{\\mathrm{prev}})`],
+        confFeatAxes,
+        [finalNorm.exit, ePrevAll],
+        `${D} 维语义特征 + ${rRank} 维前驱词特征 = ${D + rRank} 维。`
+      );
+      const rawLogit = dsparkLinear(
+        r,
+        'inf/confidence/proj',
+        'inf/confidence',
+        '置信度线性投影 Linear(D+r → 1)',
+        feat,
+        D + rRank,
+        1,
+        [...btDraft, axis('j', 1, '打分输出')],
+        { bias: true, outName: 'eta_conf' }
+      );
+      const probs = addVar(
+        r,
+        'inf/confidence/sigmoid',
+        'inf/confidence',
+        'Sigmoid 单步预期通过概率',
+        'c_probs',
+        [`\\hat{c}_k = \\sigma(\\hat{\\eta}_k),\\quad 0\\le k < 7`],
+        btDraft,
+        [rawLogit],
+        undefined,
+        { color: 'green' }
+      );
+      return addVar(
+        r,
+        'inf/confidence/truncate',
+        'inf/confidence',
+        '_confident_prefix_length 截断并拼回锚点词',
+        'I_verify',
+        [
+          `m = \\min\\big(\\{k : \\hat{c}_k < \\tau_{\\mathrm{thr}}\\}\\cup\\{7\\}\\big)`,
+          `I_{\\mathrm{verify}} = [x_{\\mathrm{start}},\\,\\hat{x}_{0:m}]`,
+        ],
+        verifyIdAxes,
+        [xDraftIds, draftTokens, probs],
+        `本例保留前 m=${Mkeep} 个高置信草稿词，连同锚点共 ${Mver} 个位置送入 Target 并行核验。`,
+        { color: 'green' }
+      );
+    },
+    [finalNorm.exit, ePrevAll, draftTokens],
+    { entryAxes: btDraft, outName: 'I_verify', color: 'green' }
+  );
+  r.link(markovLoop.exit, confGroup.entry);
+
+  // 8. Target Single-Pass Parallel Verification, Residual Resampling & TargetCache Crop
+  const commitAxes = [axis('b', B, '批次'), axis('t', Tau, '本轮确认推进词')];
+  const verifyLogitsAxes = [axis('b', B, '批次'), axis('t', Mver, '送检位置'), axis('v', V, '词表')];
+  const checkAxes = [axis('b', B, '批次'), axis('t', Mkeep, '候选草稿槽')];
+
+  const verifyGroup = r.group(
+    'inf/verify',
+    undefined,
+    'Target 单次并行核验、残差重采样与 Cache crop',
+    commitAxes,
+    `一次 Target 前向核验 ${Mver} 位 · 无损确认推进 τ=${Tau} 个真实 token`,
+    (verifyIds) => {
+      const pTgt = addVar(
+        r,
+        'inf/verify/target_probs',
+        'inf/verify',
+        'Target 单次并行前向求各位置真实词表概率',
+        'P_target',
+        [`P_{\\mathrm{tgt}}=\\operatorname{softmax}\\!\\big(\\operatorname{Target}(I_{\\mathrm{verify}},\\,\\mathcal{C}_{\\mathrm{target}})\\big)`],
+        verifyLogitsAxes,
+        [verifyIds, wLm]
+      );
+      const hVer = addVar(
+        r,
+        'inf/verify/target_hidden',
+        'inf/verify',
+        `同步抽取核验段 5 层隐藏态 (${layerIdsText})`,
+        'H_verified',
+        [`H_{\\mathrm{ver}}=\\operatorname{concat}_{i}\\!\\big(H_{\\mathrm{tgt}}^{(l)}\\big)`],
+        [axis('b', B, '批次'), axis('t', Mver, '送检位置'), axis('i', K * D, '5层拼接通道')],
+        [verifyIds]
+      );
+      const acceptProb = addVar(
+        r,
+        'inf/verify/accept_prob',
+        'inf/verify',
+        '逐槽无损拒绝采样接受率 min(1, p/q)',
+        'alpha_accept',
+        [`\\alpha_k = \\min\\!\\Big(1,\\,\\frac{P_{\\mathrm{tgt},k}(\\hat{x}_k)}{q_k(\\hat{x}_k)}\\Big)`],
+        checkAxes,
+        [pTgt, markovLoop.exit],
+        undefined,
+        { color: 'purple' }
+      );
+      const prefixMask = addVar(
+        r,
+        'inf/verify/cumprod',
+        'inf/verify',
+        'cumprod 连续通过前缀掩码与通过数 a',
+        'accept_mask',
+        [`a = \\sum_{k=0}^{m-1}\\prod_{j=0}^{k}\\mathbb{I}[u_j < \\alpha_j]`],
+        checkAxes,
+        [acceptProb]
+      );
+      const residualTok = addVar(
+        r,
+        'inf/verify/residual_sample',
+        'inf/verify',
+        '拒绝位残差重采样 sample_residual(p−q) 或末位 Bonus 词',
+        'x_bonus',
+        [`p_{\\mathrm{res}}(v)=\\frac{\\max(0,\\,P_{\\mathrm{tgt},a}(v)-q_a(v))}{\\sum_{v'}\\max(0,\\,P_{\\mathrm{tgt},a}(v')-q_a(v'))}`],
+        [axis('b', B, '批次'), axis('t', 1, '纠偏/Bonus词')],
+        [pTgt, markovLoop.exit, prefixMask],
+        '严格保证最终输出分布与纯 Target 自回归解码 100% 数学一致。',
+        { color: 'purple' }
+      );
+      addVar(
+        r,
+        'inf/verify/cache_crop',
+        'inf/verify',
+        'TargetCache.crop(s+τ) 并切片下轮增量 5 层特征',
+        'H_ctx_next',
+        [`\\mathcal{C}_{\\mathrm{target}}.\\operatorname{crop}(s+\\tau),\\quad H_{\\mathrm{next}}=H_{\\mathrm{ver}}[:,\\,:\\tau,\\,:]`],
+        [axis('b', B, '批次'), axis('t', Tau, '新增确认词'), axis('i', K * D, '5层拼接通道')],
+        [hVer, prefixMask],
+        `裁除被拒绝草稿留在 Target 缓存尾部的无效 KV，并将前 τ=${Tau} 位特征交给下一轮。`,
+        { role: '状态交接', color: 'green' }
+      );
+      return addVar(
+        r,
+        'inf/verify/committed',
+        'inf/verify',
+        '拼接通过前缀与纠偏词得本轮正式输出',
+        'y_committed',
+        [`y_{0:\\tau}=[\\hat{x}_{0:a},\\,x^\\star],\\quad \\tau = a + 1`],
+        commitAxes,
+        [verifyIds, prefixMask, residualTok],
+        undefined,
+        { color: 'green' }
+      );
+    },
+    [wLm, markovLoop.exit],
+    { entryAxes: verifyIdAxes, outName: 'y_committed', color: 'green' }
+  );
+  r.link(confGroup.exit, verifyGroup.entry);
+
+  return finishRecipe(model);
 }
 
-// ============================================================================
-// 2. BUILD COMPLETE INFERENCE HIERARCHICAL MODEL
-// ============================================================================
-
-export function buildDsparkInferenceModel(
-  preset: DsparkModelPreset,
-  options: BuildGraphOptions = {}
-): DsparkTensorModel {
-  const b = new GraphBuilder();
+export function buildDsparkTrainingTensorModel(opts: BuildDsparkOptions = {}): TensorModel {
+  const preset = DSPARK_MODEL_PRESETS[opts.presetId ?? 'qwen3-14b'];
   const D = preset.hiddenSize;
   const V = preset.vocabSize;
-  const r = preset.markovRank;
-  const Hkv = preset.numKeyValueHeads;
-  const dh = preset.headDim;
+  const rRank = preset.markovRank;
   const K = preset.targetLayerIds.length;
-  const layerIdsStr = preset.targetLayerIds.join(',');
-  const markovStep = Math.max(0, Math.min(6, options.markovStep ?? 0));
+  const layerIdsText = preset.targetLayerIds.join(', ');
 
-  // 1. Target Prefill / Incremental Feature Handover (evaluator.py)
-  const tgtCtx = b.add({
-    id: 'inf/target_ctx',
-    kind: 'module',
-    tone: 'blue',
-    role: '❄️ Target 特征源',
-    title: 'Target 预填充与增量 5 层特征',
-    tensorName: 'H_ctx',
-    shapeLatex: sDims(axB(1), axT('T_c'), axD(K * D)),
-    mathLatex: [`H_{\\mathrm{ctx}} = \\operatorname{concat}_{-1}\\!\\big(H_{\\mathrm{tgt}}^{(${layerIdsStr})}\\big)`],
-    frozen: true,
-    source: {
-      file: 'deepspec/eval/dspark/evaluator.py',
-      symbol: 'Qwen3DSparkEvaluator._init_context / _update',
-      snippet: `return SimpleNamespace(
-    past_key_values_draft=DynamicCache(),
-    target_hidden_states=extract_context_feature(
-        initial_output.hidden_states, self.draft_model.target_layer_ids
-    ),
-)`,
-      bindings: [
-        { symbol: 'H_ctx', shape: `[1, T_c, ${K * D}]`, meaning: '首轮 T_c 为 Prompt 全长，后续每轮仅为刚确认的 τ 个新增词' },
-        { symbol: 'x_start', shape: '[1]', meaning: '当前已确认序列末尾锚点词 output_ids[:, start]' },
-      ],
-    },
-  });
-  let xStartExit = '';
-  let hCtxInfExit = '';
-  {
-    const anchorIn = b.add({
-      id: `${tgtCtx}/x_start`,
-      parent: tgtCtx,
-      kind: 'variable',
-      tone: 'blue',
-      role: '当前锚点',
-      title: 'output_ids[:, start] 起点词',
-      tensorName: 'x_start',
-      shapeLatex: sDims(axB(1), axT(1)),
-      mathLatex: [`x_{\\mathrm{start}} = \\mathrm{output\\_ids}[0,\\,s]`],
-      source: {
-        file: 'deepspec/eval/dspark/evaluator.py',
-        symbol: 'output_ids[:, start]',
-        snippet: `draft_input_ids[:, 0] = output_ids[:, start]`,
-        bindings: [{ symbol: 'x_start', shape: '[1]', meaning: '已知真实锚点词，同时作为草稿槽 0 与 Markov 初始前驱词' }],
-      },
-    });
-    const tap5 = b.add({
-      id: `${tgtCtx}/h_ctx`,
-      parent: tgtCtx,
-      kind: 'variable',
-      tone: 'blue',
-      role: '❄️ 5层特征拼接',
-      title: `extract_context_feature ([${layerIdsStr}])`,
-      tensorName: 'H_ctx',
-      shapeLatex: sDims(axB(1), axT('T_c'), axD(K * D)),
-      mathLatex: [`H_{\\mathrm{ctx}} = \\operatorname{concat}_{-1}\\!\\big(H_{\\mathrm{tgt}}^{(l)}\\;\\big|\\;l\\in\\{${layerIdsStr}\\}\\big)`],
-      wide: true,
-      frozen: true,
-      source: {
-        file: 'deepspec/eval/dspark/draft_ops.py',
-        symbol: 'extract_context_feature',
-        snippet: `selected = [hidden_states[idx + 1] for idx in target_layer_ids]\nreturn torch.cat(selected, dim=-1)`,
-        bindings: [{ symbol: 'H_ctx', shape: `[1, T_c, ${K * D}]`, meaning: '增量上下文跨深度特征' }],
-      },
-    });
-    xStartExit = anchorIn;
-    hCtxInfExit = tap5;
-  }
+  // Concrete representative dimensions (exact integer shapes at every step!)
+  const B = 2;
+  const S = 16;          // Context sequence length
+  const N = 4;           // Sampled anchors per sequence in dimension display (production N=512)
+  const G = 7;           // Block size
+  const Q = N * G;       // 28 flattened draft query slots
+  const KV = S + Q;      // 44 concatenated context + draft KV positions
 
-  // 2. Single-Block Noise Input & Frozen Embedding
-  const noiseInf = b.add({
-    id: 'inf/noise_embed',
-    kind: 'module',
-    tone: 'neutral',
-    role: '❄️ 冻结嵌入',
-    title: '单块草稿输入 [x_start, MASK×6]',
-    tensorName: 'X_noise',
-    shapeLatex: sDims(axB(1), axT(7), axD(D)),
-    mathLatex: [`X_{\\mathrm{noise}} = W_E^{\\mathrm{frozen}}\\big([x_{\\mathrm{start}},\\,\\langle\\mathrm{M}\\rangle\\times 6]\\big)`],
-    frozen: true,
-    source: {
-      file: 'deepspec/eval/dspark/evaluator.py',
-      symbol: 'Qwen3DSparkEvaluator._propose',
-      snippet: `draft_input_ids = torch.full((1, 7), mask_token_id)\ndraft_input_ids[:, 0] = output_ids[:, start]\nnoise_embedding = model.embed_tokens(draft_input_ids)`,
-      bindings: [{ symbol: 'X_noise', shape: `[1, 7, ${D}]`, meaning: '单块 7 槽并行草稿输入嵌入 (pos = s..s+6)' }],
+  const model: TensorModel = {
+    id: `dspark-trn-${preset.id}-l${opts.activeLayer ?? 1}-u${opts.unrollLayers ? 1 : 0}`,
+    mode: 'training',
+    items: new Map(),
+    links: [],
+    roots: [],
+  };
+  const r = new Recipe(model, opts.requested ?? new Set());
+
+  const bsAxes = [axis('b', B, '批次'), axis('s', S, '完整序列位置')];
+  const ctxRawAxes = [...bsAxes, axis('i', K * D, '5层拼接通道')];
+  const ctxAxes = [...bsAxes, axis('i', D, '隐藏通道')];
+  const flatDraftAxes = [axis('b', B, '批次'), axis('t', Q, '展平草稿槽 N×7'), axis('i', D, '隐藏通道')];
+  const block4dHidden = [axis('b', B, '批次'), axis('n', N, '采样锚点块'), axis('k', G, '块内槽位'), axis('i', D, '隐藏通道')];
+  const block4dVocab = [axis('b', B, '批次'), axis('n', N, '采样锚点块'), axis('k', G, '块内槽位'), axis('v', V, '词表')];
+  const block3dAxes = [axis('b', B, '批次'), axis('n', N, '采样锚点块'), axis('k', G, '块内槽位')];
+
+  // Root Inputs & Shared Frozen Weights
+  const positions = addVar(
+    r,
+    'trn/positions',
+    undefined,
+    '前文与多锚点草稿块绝对词位置',
+    'position_ids',
+    [`p=[0,\\dots,S-1\\;\\|\\;(a_n+0,\\dots,a_n+6)_{n=0..N-1}]`],
+    [axis('a', 1, '位置轴'), axis('b', B, '批次'), axis('s', KV, '上下文+草稿位置')],
+    [],
+    `前 S=${S} 位为原序列位置，后 N×7=${Q} 位按各锚点起点 a_n 连续编号。`
+  );
+
+  const tokens = addVar(
+    r,
+    'trn/tokens',
+    undefined,
+    'On-Policy 样本序列 token 编号',
+    'input_ids',
+    [`I\\in\\{0,\\dots,${V - 1}\\}^{${B}\\times ${S}}`],
+    bsAxes,
+    [],
+    '由 Target 自生成回答并经对话模板解析器对齐。',
+    { endpoint: 'tokens', batchPreview: { B, T: S } }
+  );
+
+  const lossMask = addVar(
+    r,
+    'trn/loss_mask',
+    undefined,
+    'Assistant 回复区间损失掩码',
+    'loss_mask',
+    [`m^{\\mathrm{loss}}_{b,s}\\in\\{0,1\\}`],
+    bsAxes,
+    [],
+    '仅对 Assistant 回复 token 置 1，Prompt 与 User 轮次全部置 0。'
+  );
+
+  const wEmbed = addVar(
+    r,
+    'trn/w_embed',
+    undefined,
+    '共享冻结 Token Embedding 权重',
+    'W_embed',
+    [`W_E\\in\\mathbb{R}^{${V}\\times ${D}}`],
+    [axis('v', V, '词表'), axis('i', D, '隐藏通道')],
+    [],
+    'requires_grad=False，与 Target 共享词嵌入矩阵。',
+    { role: '权重' }
+  );
+
+  const wLm = addVar(
+    r,
+    'trn/w_lm',
+    undefined,
+    '共享冻结 LM Head 输出权重',
+    'W_lm',
+    [`W_{\\mathrm{lm}}\\in\\mathbb{R}^{${D}\\times ${V}}`],
+    [axis('i', D, '隐藏通道'), axis('v', V, '词表')],
+    [],
+    '同时用于还原教师目标分布 P_target 与计算草稿基底分数 Z_base。',
+    { role: '权重' }
+  );
+
+  // 1. Offline Target Feature Extraction (prepare_target_cache.py)
+  const offline = r.group(
+    'trn/offline_cache',
+    undefined,
+    `离线 Target 特征缓存 · 5 层拼接 (${layerIdsText})`,
+    ctxRawAxes,
+    `Target 无梯度前向一次抽取 5 层特征 H_ctx 与末层隐藏态 H_last`,
+    (seqIn) =>
+      addVar(
+        r,
+        'trn/offline_cache/hook_concat',
+        'trn/offline_cache',
+        `抽取 [${layerIdsText}] 层并沿通道拼接`,
+        'H_ctx',
+        [`H_{\\mathrm{ctx}}=\\operatorname{concat}_{i}\\!\\big(H^{(${preset.targetLayerIds[0]})},\\dots,H^{(${preset.targetLayerIds[4]})}\\big)`],
+        ctxRawAxes,
+        [seqIn],
+        '禁用最末层，避免最终 RMSNorm 抹平跨深度特征尺度。'
+      ),
+    [],
+    { entryAxes: bsAxes, outName: 'H_ctx' }
+  );
+  r.link(tokens, offline.entry);
+
+  const hLast = addVar(
+    r,
+    'trn/h_last',
+    undefined,
+    '离线缓存 Target 末层隐藏态',
+    'H_last',
+    [`H_{\\mathrm{last}}=\\operatorname{Target}_{\\mathrm{final}}(I)`],
+    ctxAxes,
+    [tokens],
+    '仅缓存 D 维末层特征，免存 V=151936 维巨型词表分数（节省约 30 倍磁盘）。'
+  );
+
+  // 2. Multi-Anchor Sampling & Noise Block Embedding (common.py)
+  const anchorAxes = [axis('b', B, '批次'), axis('n', N, '采样锚点')];
+  const anchorsNode = addVar(
+    r,
+    'trn/anchors',
+    undefined,
+    '合法 Assistant 锚点位置随机采样',
+    'anchors',
+    [`a_{b,n}\\sim\\big\\{s < S-1 : m^{\\mathrm{loss}}_{b,s}=1 \\wedge m^{\\mathrm{loss}}_{b,s+1}=1\\big\\}`],
+    anchorAxes,
+    [lossMask],
+    '确保每个锚点位于有效回复区间且后面至少紧跟 1 个有效目标词（生产默认 N=512）。'
+  );
+
+  const noiseGroup = r.group(
+    'trn/noise_embed',
+    undefined,
+    '多锚点草稿块构造与冻结嵌入 · create_noise_embed',
+    flatDraftAxes,
+    `每个锚点构造 [I_{a_n}, MASK×6] 并展平为 ${Q} 个并行查询槽`,
+    (seqIn) => {
+      const flatIdsAxes = [axis('b', B, '批次'), axis('t', Q, '展平草稿槽 N×7')];
+      const noiseIds = addVar(
+        r,
+        'trn/noise_embed/ids',
+        'trn/noise_embed',
+        '构造 N 个 [锚点词, MASK×6] 草稿输入序列',
+        'I_noise',
+        [`I^{\\mathrm{noise}}_{b,\\,7n:7n+7}=[I_{b,a_{b,n}},\\,\\langle\\mathrm{MASK}\\rangle\\times 6]`],
+        flatIdsAxes,
+        [seqIn, anchorsNode]
+      );
+      return addVar(
+        r,
+        'trn/noise_embed/lookup',
+        'trn/noise_embed',
+        '按编号查共享冻结词嵌入表',
+        'X_noise',
+        [`X^{\\mathrm{noise}}_{b,t,i}=W_E[I^{\\mathrm{noise}}_{b,t},\\,i]`],
+        flatDraftAxes,
+        [noiseIds, wEmbed],
+        undefined,
+        { color: 'green' }
+      );
     },
-  });
-  let xNoiseInfExit = '';
-  {
-    const ids = b.add({
-      id: `${noiseInf}/ids`,
-      parent: noiseInf,
-      kind: 'variable',
-      tone: 'neutral',
-      role: '7 槽构造',
-      title: '拼接锚点与 6 个掩码占位符',
-      tensorName: 'I_draft',
-      shapeLatex: sDims(axB(1), axT(7)),
-      mathLatex: [`I_{\\mathrm{draft}} = [x_{\\mathrm{start}},\\,\\langle\\mathrm{M}\\rangle,\\dots,\\langle\\mathrm{M}\\rangle],\\;\\; \\mathrm{pos}=s+[0..6]`],
-      wide: true,
-      source: {
-        file: 'deepspec/eval/dspark/evaluator.py',
-        symbol: 'draft_input_ids & draft_position_ids',
-        snippet: `draft_position_ids = torch.arange(start, start + 7, device=device).unsqueeze(0)`,
-        bindings: [{ symbol: 'I_draft', shape: '[1, 7]', meaning: '一次并行猜测未来 7 个位置' }],
-      },
-    });
-    const emb = b.add({
-      id: `${noiseInf}/out`,
-      parent: noiseInf,
-      kind: 'variable',
-      tone: 'blue',
-      role: '❄️ 共享 W_E',
-      title: 'embed_tokens 冻结词嵌入查表',
-      tensorName: 'X_noise',
-      shapeLatex: sDims(axB(1), axT(7), axD(D)),
-      mathLatex: [`X_{\\mathrm{noise}} = W_E^{\\mathrm{frozen}}[I_{\\mathrm{draft}}]`],
-      frozen: true,
-      source: {
-        file: 'deepspec/eval/dspark/draft_ops.py',
-        symbol: 'model.embed_tokens(draft_input_ids)',
-        snippet: `noise_embedding = model.embed_tokens(draft_input_ids)`,
-        bindings: [{ symbol: 'X_noise', shape: `[1, 7, ${D}]`, meaning: 'Layer 0 草稿隐藏流起点' }],
-      },
-    });
-    b.connect(xStartExit, ids);
-    b.connect(ids, emb);
-    xNoiseInfExit = emb;
-  }
+    [anchorsNode, wEmbed],
+    { entryAxes: bsAxes, outName: 'X_noise' }
+  );
+  r.link(tokens, noiseGroup.entry);
 
   // 3. Context Fusion Bus (fc + hidden_norm)
-  const ctxBusInf = b.add({
-    id: 'inf/context_bus',
-    kind: 'module',
-    tone: 'amber',
-    role: '只读融合母线',
-    title: '上下文降维母线 (fc + hidden_norm)',
-    tensorName: 'C_target',
-    shapeLatex: sDims(axB(1), axT('T_c'), axD(D)),
-    mathLatex: [`C_{\\mathrm{target}} = \\operatorname{RMSNorm}\\big(H_{\\mathrm{ctx}}\\,W_{\\mathrm{fc}}\\big)`],
-    source: {
-      file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-      symbol: 'self.hidden_norm(self.fc(target_hidden_states))',
-      snippet: `target_hidden_states = self.hidden_norm(self.fc(target_hidden_states))`,
-      bindings: [{ symbol: 'C_target', shape: `[1, T_c, ${D}]`, meaning: '仅对本轮新增 T_c 词降维一次，并联广播至 5 层 K/V' }],
+  const fusion = r.group(
+    'trn/fusion',
+    undefined,
+    '上下文融合降维母线 · fc + hidden_norm',
+    ctxAxes,
+    `${K * D} 通道 → ${D} 通道（层外算 1 次，汇聚全部 5 层 K/V 回传梯度）`,
+    (hCtxIn) => {
+      const cRaw = dsparkLinear(
+        r,
+        'trn/fusion/fc',
+        'trn/fusion',
+        '五层特征线性融合投影 self.fc',
+        hCtxIn,
+        K * D,
+        D,
+        ctxAxes,
+        { outName: 'C_raw' }
+      );
+      const cNorm = dsparkNorm(
+        r,
+        'trn/fusion/hidden_norm',
+        'trn/fusion',
+        'hidden_norm · 母线 RMSNorm',
+        ctxAxes,
+        'C_target'
+      );
+      r.link(cRaw, cNorm.entry);
+      return cNorm.exit;
     },
-  });
-  let cTargetInfExit = '';
-  {
-    const fcNode = b.add({
-      id: `${ctxBusInf}/fc`,
-      parent: ctxBusInf,
-      kind: 'variable',
-      tone: 'amber',
-      role: '5D → D 投影',
-      title: '线性融合五层特征',
-      tensorName: 'C_raw',
-      shapeLatex: sDims(axB(1), axT('T_c'), axD(D)),
-      mathLatex: [`C_{\\mathrm{raw}} = H_{\\mathrm{ctx}}\\,W_{\\mathrm{fc}},\\quad [1,T_c,${axD(K * D)}]\\to[1,T_c,${axD(D)}]`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.fc',
-        snippet: `c_raw = self.fc(target_hidden_states)`,
-        bindings: [{ symbol: 'C_raw', shape: `[1, T_c, ${D}]`, meaning: '跨层上下文压缩态' }],
-      },
-    });
-    const normNode = b.add({
-      id: `${ctxBusInf}/out`,
-      parent: ctxBusInf,
-      kind: 'variable',
-      tone: 'amber',
-      role: 'RMSNorm',
-      title: 'hidden_norm 母线归一化',
-      tensorName: 'C_target',
-      shapeLatex: sDims(axB(1), axT('T_c'), axD(D)),
-      mathLatex: [`C_{\\mathrm{target}} = \\operatorname{RMSNorm}(C_{\\mathrm{raw}})`],
-      source: {
-        file: 'deepspec/modeling/dspark/qwen3/modeling.py',
-        symbol: 'self.hidden_norm',
-        snippet: `target_hidden_states = self.hidden_norm(c_raw)`,
-        bindings: [{ symbol: 'C_target', shape: `[1, T_c, ${D}]`, meaning: '只读并联喂入 5 层注意力 K/V' }],
-      },
-    });
-    b.connect(hCtxInfExit, fcNode);
-    b.connect(fcNode, normNode);
-    cTargetInfExit = normNode;
-  }
+    [],
+    { entryAxes: ctxRawAxes, outName: 'C_target', color: 'green' }
+  );
+  r.link(offline.exit, fusion.entry);
 
-  // 4. 5x Qwen3DSparkDecoderLayer + immediate DraftCache.crop(start)
-  const { exitId: hBlockExit } = buildFiveLayerBackboneModule(
-    b,
-    'inf/backbone',
-    preset,
-    'inference',
-    options,
-    xNoiseInfExit,
-    cTargetInfExit
+  // 4. FlexAttention 2D Block-Sparse Visibility Mask (common.py)
+  const maskAxes = [axis('b', B, '批次'), axis('t', Q, '草稿 Query 槽'), axis('s', KV, '上下文+草稿 Key')];
+  const flexMask = r.group(
+    'trn/flex_mask',
+    undefined,
+    'FlexAttention 二维块稀疏掩码 · create_block_mask',
+    maskAxes,
+    `前文严格因果 s < a_n（防锚点重复）· 同锚点块 7×7 全双向可见`,
+    (ancIn) => {
+      const ctxMask = addVar(
+        r,
+        'trn/flex_mask/ctx_rule',
+        'trn/flex_mask',
+        '前文严格小于锚点因果条件',
+        'M_ctx',
+        [`M^{\\mathrm{ctx}}_{t,s}=\\mathbb{I}\\big[s < ${S} \\;\\wedge\\; s < a_{\\lfloor t/7\\rfloor}\\big]`],
+        [axis('b', B, '批次'), axis('t', Q, '草稿 Query 槽'), axis('s', S, '前文 Key')],
+        [ancIn],
+        '必须严格 s < a_n 而非 <=，因为锚点词本身已放在当前草稿块槽 0。'
+      );
+      const blkMask = addVar(
+        r,
+        'trn/flex_mask/blk_rule',
+        'trn/flex_mask',
+        '同锚点块 7×7 内部全双向可见条件',
+        'M_draft',
+        [`M^{\\mathrm{draft}}_{t,s}=\\mathbb{I}\\big[s \\ge ${S} \\;\\wedge\\; \\lfloor t/7\\rfloor = \\lfloor (s-${S})/7\\rfloor\\big]`],
+        [axis('b', B, '批次'), axis('t', Q, '草稿 Query 槽'), axis('s', Q, '草稿 Key')],
+        [ancIn],
+        undefined,
+        { color: 'purple' }
+      );
+      return addVar(
+        r,
+        'trn/flex_mask/combine',
+        'trn/flex_mask',
+        '合并块稀疏加性注意力掩码',
+        'M_flex',
+        [`M^{\\mathrm{flex}}_{t,s}=\\begin{cases}0 & M^{\\mathrm{ctx}}\\vee M^{\\mathrm{draft}}\\\\-\\infty & \\text{其余不可见位置}\\end{cases}`],
+        maskAxes,
+        [ctxMask, blkMask],
+        '编译为 Triton 块稀疏内核，直接跳过全零不可见块并共享传入 5 层。',
+        { color: 'green' }
+      );
+    },
+    [],
+    { entryAxes: anchorAxes, outName: 'M_flex' }
+  );
+  r.link(anchorsNode, flexMask.entry);
+
+  // 5. 5x Qwen3DSparkDecoderLayer Loop
+  const activeLayer = Math.max(1, Math.min(5, opts.activeLayer ?? 1));
+  const backbone = repeatStages(
+    r,
+    'trn/layers',
+    '第 1–5 层 · Qwen3DSparkDecoderLayer 循环',
+    flatDraftAxes,
+    1,
+    5,
+    activeLayer,
+    (layerId, parentId, idx0) =>
+      buildDsparkDecoderLayer(r, layerId, parentId, idx0, preset, {
+        B,
+        qLen: Q,
+        ctxLen: S,
+        pastLen: 0,
+        cTarget: fusion.exit,
+        positions,
+        flexMask: flexMask.exit,
+      }),
+    {
+      dependencies: [fusion.exit, flexMask.exit, positions],
+      footnote: 'C_target 与 M_flex 只读并联广播进 5 层 · 草稿流串行穿过 5 层',
+      supportsUnroll: true,
+      unrolled: opts.unrollLayers,
+    }
+  );
+  r.link(noiseGroup.exit, backbone.entry);
+
+  // 6. Final RMSNorm & 4D Block Reshape
+  const normAndReshape = r.group(
+    'trn/final_norm',
+    undefined,
+    '最终 RMSNorm 与四维锚点块重塑',
+    block4dHidden,
+    `归一化后由 [${B}, ${Q}, ${D}] 重塑为 [${B}, ${N}, 7, ${D}]`,
+    (h5In) => {
+      const normed = dsparkNorm(
+        r,
+        'trn/final_norm/norm',
+        'trn/final_norm',
+        'self.norm · 最终 RMSNorm',
+        flatDraftAxes,
+        'H_norm'
+      );
+      r.link(h5In, normed.entry);
+      return addVar(
+        r,
+        'trn/final_norm/reshape',
+        'trn/final_norm',
+        '拆分展平草稿轴为 [锚点块 N, 块内槽位 7]',
+        'H_out_4d',
+        [
+          `[${tint('b', String(B))},\\,${tint('t', String(Q))},\\,${tint('i', String(D))}]\\xrightarrow{\\mathrm{reshape}}[${tint('b', String(B))},\\,${tint('n', String(N))},\\,${tint('k', '7')},\\,${tint('i', String(D))}]`,
+        ],
+        block4dHidden,
+        [normed.exit],
+        undefined,
+        { color: 'green' }
+      );
+    },
+    [],
+    { entryAxes: flatDraftAxes, outName: 'H_out_4d', color: 'green' }
+  );
+  r.link(backbone.exit, normAndReshape.entry);
+
+  // 7. Aligned Teacher Target Distribution (gather + frozen W_lm)
+  const teacherGroup = r.group(
+    'trn/teacher_dist',
+    undefined,
+    '对齐教师分布还原 · gather + 冻结 LM Head',
+    block4dVocab,
+    `按锚点偏移 a_n+k 采集 H_last 并乘冻结 W_lm 还原教师概率 P_target`,
+    (hLastIn) => {
+      const gathered = addVar(
+        r,
+        'trn/teacher_dist/gather',
+        'trn/teacher_dist',
+        '按各锚点槽位索引 a_n+k 采集末层隐藏态',
+        'H_aligned',
+        [`H^{\\mathrm{aligned}}_{b,n,k,:}=H^{\\mathrm{last}}_{b,\\,\\min(a_{b,n}+k,\\,S-1),\\,:}`],
+        block4dHidden,
+        [hLastIn, anchorsNode],
+        '原序列位置 a_n+k 处的 Target 末层状态正好负责预测目标位置 a_n+k+1 的词。'
+      );
+      const tLogits = dsparkLinear(
+        r,
+        'trn/teacher_dist/logits',
+        'trn/teacher_dist',
+        '乘共享冻结输出头得对齐教师分数',
+        gathered,
+        D,
+        V,
+        block4dVocab,
+        { sharedWeightId: wLm, outName: 'Z_target', frozen: true }
+      );
+      return addVar(
+        r,
+        'trn/teacher_dist/softmax',
+        'trn/teacher_dist',
+        'Softmax 归一化教师目标词表分布',
+        'P_target',
+        [`P_{\\mathrm{target}}=\\operatorname{softmax}(Z_{\\mathrm{target}})`],
+        block4dVocab,
+        [tLogits],
+        undefined,
+        { color: 'green' }
+      );
+    },
+    [anchorsNode, wLm],
+    { entryAxes: ctxAxes, outName: 'P_target' }
+  );
+  r.link(hLast, teacherGroup.entry);
+
+  // 8. Teacher-Forced VanillaMarkov Parallel Logits & Draft Distribution
+  const ePrev4dAxes = [axis('b', B, '批次'), axis('n', N, '采样锚点块'), axis('k', G, '块内槽位'), axis('i', rRank, '低秩通道')];
+  const prevIdsNode = addVar(
+    r,
+    'trn/prev_ids',
+    undefined,
+    'Teacher-Forcing 真实前驱词编号',
+    'I_prev',
+    [`I^{\\mathrm{prev}}_{b,n,k}=I_{b,\\,a_{b,n}+k},\\quad 0\\le k < 7`],
+    block3dAxes,
+    [tokens, anchorsNode],
+    '训练期已知真实前驱序列 [锚点词, 目标词 0..5]，故 7 槽可一次性并行查表！'
   );
 
-  // 5. Frozen Shared LM Head Base Logits
-  const baseLm = b.add({
-    id: 'inf/base_logits',
-    kind: 'variable',
-    tone: 'neutral',
-    role: '❄️ 共享 LM Head',
-    title: '并行基底词表分数 compute_logits',
-    tensorName: 'Z_base',
-    shapeLatex: sDims(axB(1), axT(7), axV(V)),
-    mathLatex: [`Z_{\\mathrm{base}} = H_{\\mathrm{block}}\\,\\big(W_{\\mathrm{lm}}^{\\mathrm{frozen}}\\big)^\\top`],
-    frozen: true,
-    source: {
-      file: 'deepspec/eval/dspark/draft_ops.py',
-      symbol: 'model.compute_logits(proposal_hidden_states)',
-      snippet: `base_draft_logits = model.compute_logits(proposal_hidden_states)`,
-      bindings: [{ symbol: 'Z_base', shape: `[1, 7, ${V}]`, meaning: '7 槽一次性矩阵乘完，后续循环仅做 O(1) 切片相加' }],
-    },
-  });
-  b.connect(hBlockExit, baseLm);
+  const wMarkov1 = addVar(
+    r,
+    'trn/w_markov1',
+    undefined,
+    `VanillaMarkov 低秩嵌入权重 W1 (r=${rRank})`,
+    'W_markov1',
+    [`W_1\\in\\mathbb{R}^{${V}\\times ${rRank}}`],
+    [axis('v', V, '词表'), axis('i', rRank, '低秩通道')],
+    [],
+    undefined,
+    { role: '权重' }
+  );
 
-  // 6. VanillaMarkov 7-Step Low-Rank Loop (Repeat x7!)
-  const markovInf = b.add({
-    id: 'inf/markov_loop',
-    kind: 'module',
-    tone: 'purple',
-    role: '循环 ×7',
-    title: `VanillaMarkov 7 步低秩采样 (r=${r})`,
-    tensorName: 'x_draft',
-    shapeLatex: sDims(axB(1), axT(7)),
-    mathLatex: [`z_k = Z_{\\mathrm{base},k} + W_1[\\hat{x}_{k-1}]\\,W_2,\\quad \\hat{x}_k\\sim\\operatorname{Sample}(z_k)`],
-    repeat: {
-      count: 7,
-      unit: '步',
-      activeIndex: markovStep,
-      summary: '不重跑 Transformer 主干，仅做 7 步 256 维低秩查表与采样',
+  const ePrevTrn = addVar(
+    r,
+    'trn/e_prev',
+    undefined,
+    '并行查表得前驱词低秩嵌入',
+    'E_prev',
+    [`E^{\\mathrm{prev}}_{b,n,k,:}=W_1[I^{\\mathrm{prev}}_{b,n,k}]`],
+    ePrev4dAxes,
+    [prevIdsNode, wMarkov1],
+    '同时提供给 Markov 词表偏置投影 W2 与置信度预测头 AcceptRatePredictor。'
+  );
+
+  const markovTrn = r.group(
+    'trn/markov_head',
+    undefined,
+    `冻结 LM Head + VanillaMarkov 并行偏置 (r=${rRank})`,
+    block4dVocab,
+    `并行基底分数 Z_base 叠加低秩转移偏置 E_prev·W2 得草稿预测分布 P_draft`,
+    (h4dIn) => {
+      const zBase = dsparkLinear(
+        r,
+        'trn/markov_head/base_logits',
+        'trn/markov_head',
+        '乘共享冻结输出头得并行基底分数',
+        h4dIn,
+        D,
+        V,
+        block4dVocab,
+        { sharedWeightId: wLm, outName: 'Z_base', frozen: true }
+      );
+      const bias = dsparkLinear(
+        r,
+        'trn/markov_head/w2_bias',
+        'trn/markov_head',
+        '低秩转移偏置投影 markov_w2',
+        ePrevTrn,
+        rRank,
+        V,
+        block4dVocab,
+        { outName: 'Delta_Z' }
+      );
+      const zDraft = addVar(
+        r,
+        'trn/markov_head/add_bias',
+        'trn/markov_head',
+        '叠加基底分数与相邻词转移偏置',
+        'Z_draft',
+        [`Z_{\\mathrm{draft}} = Z_{\\mathrm{base}} + \\Delta Z`],
+        block4dVocab,
+        [zBase, bias],
+        undefined,
+        { color: 'purple' }
+      );
+      return addVar(
+        r,
+        'trn/markov_head/softmax',
+        'trn/markov_head',
+        'Softmax 归一化草稿预测词表分布',
+        'P_draft',
+        [`P_{\\mathrm{draft}}=\\operatorname{softmax}(Z_{\\mathrm{draft}})`],
+        block4dVocab,
+        [zDraft],
+        undefined,
+        { color: 'green' }
+      );
     },
-    source: {
-      file: 'deepspec/modeling/dspark/markov_head.py',
-      symbol: 'VanillaMarkov.sample_block_tokens',
-      snippet: `prev_token_ids = anchor_token_ids
-for step_idx in range(7):
-    prev_emb = self.markov_w1(prev_token_ids)
-    step_logits = base_logits[:, step_idx, :] + self.markov_w2(prev_emb)
-    next_token_ids = sample_tokens(step_logits, temperature=temperature)
-    prev_token_ids = next_token_ids`,
-      bindings: [
-        { symbol: 'x_draft', shape: '[1, 7]', meaning: '语法连贯的 7 个候选草稿 Token' },
-        { symbol: 'E_prev', shape: `[1, 7, ${r}]`, meaning: '各步前驱嵌入，直接复用于置信度打分头' },
-      ],
+    [wLm, ePrevTrn],
+    { entryAxes: block4dHidden, outName: 'P_draft' }
+  );
+  r.link(normAndReshape.exit, markovTrn.entry);
+
+  // 9. AcceptRatePredictor Head
+  const confTrn = r.group(
+    'trn/conf_head',
+    undefined,
+    `AcceptRatePredictor · 单步接受率预测头 (${D}+${rRank}→1)`,
+    block3dAxes,
+    `拼接主干隐藏态与前驱低秩嵌入，线性预测各槽位存活分数 η_conf`,
+    (h4dIn) => {
+      const catAxes = [axis('b', B, '批次'), axis('n', N, '采样锚点块'), axis('k', G, '块内槽位'), axis('i', D + rRank, '拼接特征通道')];
+      const cat = addVar(
+        r,
+        'trn/conf_head/concat',
+        'trn/conf_head',
+        '沿通道轴拼接主干特征与前驱嵌入',
+        'F_conf',
+        [`F_{\\mathrm{conf}}=\\operatorname{concat}_{i}(H_{\\mathrm{out}},\\,E_{\\mathrm{prev}})`],
+        catAxes,
+        [h4dIn, ePrevTrn]
+      );
+      const raw = dsparkLinear(
+        r,
+        'trn/conf_head/proj',
+        'trn/conf_head',
+        '线性打分投影 Linear(D+r → 1)',
+        cat,
+        D + rRank,
+        1,
+        [...block3dAxes, axis('j', 1, '打分通道')],
+        { bias: true, outName: 'eta_raw' }
+      );
+      return addVar(
+        r,
+        'trn/conf_head/squeeze',
+        'trn/conf_head',
+        '压缩末维单例轴得置信度 Logits',
+        'eta_conf',
+        [`\\hat{\\eta}_{b,n,k}=\\mathrm{eta\\_raw}_{b,n,k,0}`],
+        block3dAxes,
+        [raw],
+        undefined,
+        { color: 'green' }
+      );
     },
-  });
-  let xDraftExit = '';
-  let qDraftExit = '';
-  let ePrevInfExit = '';
-  {
-    const w1Step = b.add({
-      id: `${markovInf}/w1`,
-      parent: markovInf,
-      kind: 'variable',
-      tone: 'purple',
-      role: `步 k=${markovStep} 查表`,
-      title: `markov_w1 前驱低秩嵌入 (r=${r})`,
-      tensorName: 'E_prev',
-      shapeLatex: sDims(axB(1), axD(r)),
-      mathLatex: [
-        markovStep === 0
-          ? `e_{-1} = W_1[x_{\\mathrm{start}}] \\in \\mathbb{R}^{${r}}`
-          : `e_{${markovStep - 1}} = W_1[\\hat{x}_{${markovStep - 1}}] \\in \\mathbb{R}^{${r}}`,
-      ],
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'self.markov_w1(prev_token_ids)',
-        snippet: `prev_emb = self.markov_w1(prev_token_ids)`,
-        bindings: [{ symbol: 'e_{k-1}', shape: `[1, ${r}]`, meaning: 'O(1) 嵌入表读取' }],
-      },
-    });
-    const w2Step = b.add({
-      id: `${markovInf}/w2`,
-      parent: markovInf,
-      kind: 'variable',
-      tone: 'purple',
-      role: '转移偏置',
-      title: 'markov_w2 投影至词表偏置',
-      tensorName: 'Δz_k',
-      shapeLatex: sDims(axB(1), axV(V)),
-      mathLatex: [`\\Delta z_{${markovStep}} = e_{${markovStep - 1}}\\,W_2,\\quad [1,${axD(r)}]\\to[1,${axV(V)}]`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'self.markov_w2(prev_emb)',
-        snippet: `markov_bias = self.markov_w2(prev_emb)`,
-        bindings: [{ symbol: 'Δz_k', shape: `[1, ${V}]`, meaning: '前一位实际采样词对当前位词表的转移修正' }],
-      },
-    });
-    const addStep = b.add({
-      id: `${markovInf}/add`,
-      parent: markovInf,
-      kind: 'operator',
-      operatorSymbol: '+',
-      tone: 'purple',
-      role: '分数相加',
-      title: '叠加基底分数与转移偏置',
-      tensorName: 'z_k',
-      shapeLatex: sDims(axB(1), axV(V)),
-      mathLatex: [`z_{${markovStep}} = Z_{\\mathrm{base},\\,${markovStep}} + \\Delta z_{${markovStep}}`],
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'base_logits[:, step_idx, :] + markov_bias',
-        snippet: `step_logits = base_logits[:, step_idx, :] + markov_bias`,
-        bindings: [{ symbol: 'z_k', shape: `[1, ${V}]`, meaning: `第 ${markovStep} 槽条件词表分数` }],
-      },
-    });
-    const sampleOut = b.add({
-      id: `${markovInf}/out`,
-      parent: markovInf,
-      kind: 'variable',
-      tone: 'green',
-      role: '逐步采样',
-      title: '采样当前槽草稿词并回传下一步',
-      tensorName: 'x_draft',
-      shapeLatex: sDims(axB(1), axT(7)),
-      mathLatex: [`q_{${markovStep}} = \\operatorname{softmax}(z_{${markovStep}}/T),\\quad \\hat{x}_{${markovStep}} \\sim \\operatorname{Sample}(q_{${markovStep}})`],
-      wide: true,
-      source: {
-        file: 'deepspec/modeling/dspark/markov_head.py',
-        symbol: 'sample_tokens',
-        snippet: `next_token_ids = sample_tokens(step_logits.unsqueeze(1), temperature=temperature).squeeze(1)`,
-        bindings: [{ symbol: 'x_draft, q_draft', shape: `[1, 7], [1, 7, ${V}]`, meaning: '7 步汇总成候选草稿序列与草稿概率分布' }],
-      },
-    });
-    b.connect(xStartExit, w1Step);
-    b.connect(w1Step, w2Step);
-    b.connect(baseLm, addStep);
-    b.connect(w2Step, addStep);
-    b.connect(addStep, sampleOut);
-    xDraftExit = sampleOut;
-    qDraftExit = sampleOut;
-    ePrevInfExit = w1Step;
+    [ePrevTrn],
+    { entryAxes: block4dHidden, outName: 'eta_conf', color: 'green' }
+  );
+  r.link(normAndReshape.exit, confTrn.entry);
+
+  // 10. Position-Decayed Hybrid Loss (0.9*L1 + 0.1*CE + 1.0*BCE)
+  const lossGroup = r.group(
+    'trn/loss',
+    undefined,
+    '位置衰减混合损失 · 0.9·L1 + 0.1·CE + 1.0·BCE',
+    [],
+    `cumprod 连续有效前缀 × exp(-k/4) 位置衰减 · 自蒸馏接受率 .detach() 监督置信度`,
+    (pDraftIn) => {
+      const valid = addVar(
+        r,
+        'trn/loss/slot_valid',
+        'trn/loss',
+        '单槽未越界且位于 Assistant 回复区判据',
+        'slot_valid',
+        [`v_{b,n,k}=\\mathbb{I}\\big[a_{b,n}+k+1 < S \\;\\wedge\\; m^{\\mathrm{loss}}_{b,\\,a_{b,n}+k+1}=1\\big]`],
+        block3dAxes,
+        [lossMask, anchorsNode]
+      );
+      const cumMask = addVar(
+        r,
+        'trn/loss/cumprod',
+        'trn/loss',
+        '沿块内槽位轴 cumprod 连续有效前缀掩码',
+        'eval_mask',
+        [`e_{b,n,k}=\\prod_{j=0}^{k} v_{b,n,j}`],
+        block3dAxes,
+        [valid],
+        '一旦某槽离开回复区或越界，其后所有槽权重永久归零，匹配推理期前缀拒绝机制。'
+      );
+      const weightMask = addVar(
+        r,
+        'trn/loss/decay_weight',
+        'trn/loss',
+        '乘指数位置衰减权重 exp(-k / 4.0)',
+        'w_loss',
+        [`w_{b,n,k}=e_{b,n,k}\\cdot \\exp(-k/4.0)`],
+        block3dAxes,
+        [cumMask]
+      );
+      const l1Loss = addVar(
+        r,
+        'trn/loss/l1',
+        'trn/loss',
+        '总变差 L1 词表分布对齐损失',
+        'L_l1',
+        [`\\mathcal{L}_{\\mathrm{L1}}=\\frac{\\sum w_{b,n,k}\\|P_{\\mathrm{draft},b,n,k}-P_{\\mathrm{target},b,n,k}\\|_1}{\\sum w_{b,n,k}}`],
+        [],
+        [pDraftIn, teacherGroup.exit, weightMask],
+        '最小化 L1 距离等价于直接最大化拒绝采样理论接受率 1 - 0.5·L1。'
+      );
+      const ceLoss = addVar(
+        r,
+        'trn/loss/ce',
+        'trn/loss',
+        '目标词交叉熵辅助损失',
+        'L_ce',
+        [`\\mathcal{L}_{\\mathrm{CE}}=\\frac{\\sum w_{b,n,k}\\big(-\\log P_{\\mathrm{draft}}(I_{b,a_{b,n}+k+1})\\big)}{\\sum w_{b,n,k}}`],
+        [],
+        [pDraftIn, tokens, anchorsNode, weightMask]
+      );
+      const alphaStar = addVar(
+        r,
+        'trn/loss/alpha_detach',
+        'trn/loss',
+        '自蒸馏理论接受率真值（.detach() 停止梯度）',
+        'alpha_star',
+        [`\\alpha^*_{b,n,k}=\\operatorname{sg}\\!\\Big[\\operatorname{clamp}\\!\\big(1-\\tfrac{1}{2}\\|P_{\\mathrm{draft}}-P_{\\mathrm{target}}\\|_1,\\,0,\\,1\\big)\\Big]`],
+        block3dAxes,
+        [pDraftIn, teacherGroup.exit],
+        '必须 .detach() 截断梯度，防止 BCE 反向把草稿词表分布故意拉差来迎合低置信预测。',
+        { color: 'purple' }
+      );
+      const bceLoss = addVar(
+        r,
+        'trn/loss/bce',
+        'trn/loss',
+        '置信度二元交叉熵损失 BCEWithLogits',
+        'L_bce',
+        [`\\mathcal{L}_{\\mathrm{BCE}}=\\frac{\\sum w_{b,n,k}\\operatorname{BCEWithLogits}(\\hat{\\eta}_{b,n,k},\\,\\alpha^*_{b,n,k})}{\\sum w_{b,n,k}}`],
+        [],
+        [confTrn.exit, alphaStar, weightMask]
+      );
+      return addVar(
+        r,
+        'trn/loss/total',
+        'trn/loss',
+        '加权混合总损失 backward()',
+        'L_total',
+        [`\\mathcal{L}_{\\mathrm{total}}=0.9\\,\\mathcal{L}_{\\mathrm{L1}}+0.1\\,\\mathcal{L}_{\\mathrm{CE}}+1.0\\,\\mathcal{L}_{\\mathrm{BCE}}`],
+        [],
+        [l1Loss, ceLoss, bceLoss],
+        '反向传播更新 fc、hidden_norm、5 层双流主干、Markov W1/W2 与置信度头。',
+        { color: 'green' }
+      );
+    },
+    [teacherGroup.exit, confTrn.exit, lossMask, anchorsNode, tokens],
+    { entryAxes: block4dVocab, outName: 'L_total', color: 'green' }
+  );
+  r.link(markovTrn.exit, lossGroup.entry);
+
+  return finishRecipe(model);
+}
+
+// ============================================================================
+// 5. Descendants, Dependency Tracing & Original Hierarchical Layout Projection
+// ============================================================================
+
+const phaseColors: Record<NonNullable<TensorItem['phase']>, string> = {
+  initial: '#326fcd',
+  iteration: '#c87b20',
+  result: '#078675',
+};
+
+const descendantCache = new WeakMap<TensorModel, Map<string, Set<string>>>();
+export function descendants(model: TensorModel, id: string): Set<string> {
+  let cache = descendantCache.get(model);
+  if (!cache) {
+    cache = new Map();
+    descendantCache.set(model, cache);
   }
-
-  // 7. AcceptRatePredictor & Dynamic Prefix Truncation (draft_ops.py)
-  const confInf = b.add({
-    id: 'inf/conf_cut',
-    kind: 'module',
-    tone: 'green',
-    role: '动态前缀截断',
-    title: 'AcceptRatePredictor 与置信度截断',
-    tensorName: 'I_verify',
-    shapeLatex: sDims(axB(1), axT('m\\!+\\!1')),
-    mathLatex: [`\\hat{c}_k = \\sigma\\big([h_k\\,\\|\\,e_{k-1}]w_c+b\\big),\\;\\; m=\\min\\{k:\\hat{c}_k < \\tau_{\\mathrm{thr}}\\` + `}`],
-    source: {
-      file: 'deepspec/eval/dspark/draft_ops.py',
-      symbol: '_confident_prefix_length',
-      snippet: `features = torch.cat([proposal_hidden_states, prev_embeddings], dim=-1)
-confidence_probs = confidence_head(features).sigmoid()
-below = confidence_probs < threshold`,
-      bindings: [{ symbol: 'I_verify', shape: '[1, m+1]', meaning: '遇到首个低置信槽即砍掉尾部，节省 Target 验证窗口算力' }],
-    },
-  });
-  let verifyIdsExit = '';
-  {
-    const cScore = b.add({
-      id: `${confInf}/score`,
-      parent: confInf,
-      kind: 'variable',
-      tone: 'green',
-      role: '存活率打分',
-      title: '拼接 [H_block || E_prev] 预测单步通过率',
-      tensorName: 'c_prob',
-      shapeLatex: sDims(axB(1), axT(7)),
-      mathLatex: [`\\hat{c}_{0:7} = \\sigma\\!\\big(\\operatorname{concat}_{-1}(H_{\\mathrm{block}},\\,E_{\\mathrm{prev}})\\,w_{\\mathrm{conf}} + b_{\\mathrm{conf}}\\big)`],
-      wide: true,
-      source: {
-        file: 'deepspec/eval/dspark/draft_ops.py',
-        symbol: '_predict_confidence_logits',
-        snippet: `confidence_logits = model.predict_confidence_step(proposal_hidden_states, prev_token_ids)`,
-        bindings: [{ symbol: 'c_prob', shape: '[1, 7]', meaning: '各草稿槽位预期通过概率' }],
-      },
-    });
-    const cutIds = b.add({
-      id: `${confInf}/out`,
-      parent: confInf,
-      kind: 'variable',
-      tone: 'amber',
-      role: '前缀截断',
-      title: '_confident_prefix_length 组装送检序列',
-      tensorName: 'I_verify',
-      shapeLatex: sDims(axB(1), axT('m\\!+\\!1')),
-      mathLatex: [`m = \\min\\big(\\{k\\in[0,6] : \\hat{c}_k < \\tau_{\\mathrm{thr}}\\}\\cup\\{7\\}\\big),\\;\\; I_{\\mathrm{verify}} = [x_{\\mathrm{start}},\\,\\hat{x}_{0:m}]`],
-      wide: true,
-      source: {
-        file: 'deepspec/eval/dspark/draft_ops.py',
-        symbol: '_confident_prefix_length',
-        snippet: `verify_input_ids = torch.cat([anchor, sampled_tokens[:, :m]], dim=1)`,
-        bindings: [{ symbol: 'I_verify', shape: '[1, m+1]', meaning: '长度 1..8 的动态送检输入' }],
-      },
-    });
-    b.connect(hBlockExit, cScore);
-    b.connect(ePrevInfExit, cScore);
-    b.connect(xStartExit, cutIds);
-    b.connect(xDraftExit, cutIds);
-    b.connect(cScore, cutIds);
-    verifyIdsExit = cutIds;
-  }
-
-  // 8. Target Parallel Verification & Lossless Residual Sampling (base_evaluator.py)
-  const verifyMod = b.add({
-    id: 'inf/target_verify',
-    kind: 'module',
-    tone: 'blue',
-    role: '❄️ 无损拒绝采样',
-    title: 'Target 单次并行核验与残差采样',
-    tensorName: 'y_commit',
-    shapeLatex: sDims(axB(1), axT('\\tau')),
-    mathLatex: [`\\alpha_k = \\min\\!\\big(1,\\,\\tfrac{P_{\\mathrm{tgt},k}(\\hat{x}_k)}{q_k(\\hat{x}_k)}\\big),\\;\\; x^\\star\\sim (P_a - q_a)_+`],
-    frozen: true,
-    source: {
-      file: 'deepspec/eval/base_evaluator.py',
-      symbol: 'verify_draft_tokens + sample_residual',
-      snippet: `target_output = target_model(input_ids=verify_input_ids, past_key_values=past_key_values_target, output_hidden_states=True)
-accept_prob = torch.clamp(selected_target_probs / selected_draft_probs, max=1.0)
-if accepted < m:
-    next_token = sample_residual(target_probs[:, accepted], draft_probs[:, accepted])
-else:
-    next_token = sample_from_probs(target_probs[:, -1])`,
-      bindings: [
-        { symbol: 'y_commit', shape: '[1, τ = a+1]', meaning: '单轮无损确认推进 1..8 个真实 Token' },
-      ],
-    },
-  });
-  let yCommitExit = '';
-  let hVerifiedExit = '';
-  {
-    const tgtFwd = b.add({
-      id: `${verifyMod}/tgt_fwd`,
-      parent: verifyMod,
-      kind: 'variable',
-      tone: 'blue',
-      role: '❄️ 单次并行前向',
-      title: 'target_model(I_verify) 求概率与全层特征',
-      tensorName: 'P_tgt, H_ver',
-      shapeLatex: sDims(axB(1), axT('m\\!+\\!1'), axV(V)),
-      mathLatex: [`P_{\\mathrm{tgt}},\\,H_{\\mathrm{ver}} = \\operatorname{Target}\\big(I_{\\mathrm{verify}},\\,\\mathcal{C}_{\\mathrm{target}}\\big)`],
-      wide: true,
-      frozen: true,
-      source: {
-        file: 'deepspec/eval/base_evaluator.py',
-        symbol: 'target_model(verify_input_ids)',
-        snippet: `target_output = target_model(input_ids=proposal.verify_input_ids, past_key_values=past_key_values_target, output_hidden_states=True)`,
-        bindings: [{ symbol: 'P_tgt', shape: `[1, m+1, ${V}]`, meaning: '一次前向同时拿到核验概率与下一轮所需的 5 层特征' }],
-      },
-    });
-    const prefixCheck = b.add({
-      id: `${verifyMod}/accept_len`,
-      parent: verifyMod,
-      kind: 'variable',
-      tone: 'green',
-      role: '前缀拒绝判据',
-      title: 'min(1, p/q) 与 cumprod 连续通过长度 a',
-      tensorName: 'a',
-      shapeLatex: axT('0\\le a\\le m'),
-      mathLatex: [`\\alpha_k = \\min\\!\\Big(1,\\,\\frac{P_{\\mathrm{tgt},k}(\\hat{x}_k)}{q_k(\\hat{x}_k)}\\Big),\\quad a = \\sum_{k=0}^{m-1}\\prod_{j=0}^k \\mathbf{1}[u_j < \\alpha_j]`],
-      wide: true,
-      source: {
-        file: 'deepspec/eval/base_evaluator.py',
-        symbol: 'accept_prefix_mask',
-        snippet: `accept_prefix_mask = (torch.rand_like(accept_prob) < accept_prob).to(torch.int64).cumprod(dim=1)`,
-        bindings: [{ symbol: 'a', shape: '标量 0..m', meaning: '连续通过的草稿词个数' }],
-      },
-    });
-    const nextTok = b.add({
-      id: `${verifyMod}/out`,
-      parent: verifyMod,
-      kind: 'variable',
-      tone: 'amber',
-      role: '残差纠偏 / Bonus',
-      title: 'sample_residual 纠偏或末位免费 Bonus 词',
-      tensorName: 'y_commit',
-      shapeLatex: sDims(axB(1), axT('\\tau\\!=\\!a\\!+\\!1')),
-      mathLatex: [
-        `x^\\star \\sim \\begin{cases}\\operatorname{norm}(\\max(0,\\,P_{\\mathrm{tgt},a}-q_a)) & a < m \\\\ P_{\\mathrm{tgt},m} & a = m\\end{cases},\\quad y_{0:\\tau}=[\\hat{x}_{0:a},\\,x^\\star]`,
-      ],
-      wide: true,
-      source: {
-        file: 'deepspec/utils/sampling.py',
-        symbol: 'sample_residual',
-        snippet: `residual = torch.clamp(target_probs - draft_probs, min=0.0)\nresidual = residual / residual.sum(dim=-1, keepdim=True)`,
-        bindings: [{ symbol: 'y_commit', shape: '[1, τ]', meaning: '严格保持输出分布与纯 Target 解码 100% 无损一致' }],
-      },
-    });
-    b.connect(verifyIdsExit, tgtFwd);
-    b.connect(tgtFwd, prefixCheck);
-    b.connect(qDraftExit, prefixCheck);
-    b.connect(tgtFwd, nextTok);
-    b.connect(qDraftExit, nextTok);
-    b.connect(prefixCheck, nextTok);
-    yCommitExit = nextTok;
-    hVerifiedExit = tgtFwd;
-  }
-
-  // 9. TargetCache Crop & Next-Round Incremental Context Handover
-  const syncMod = b.add({
-    id: 'inf/cache_sync',
-    kind: 'module',
-    tone: 'amber',
-    role: '↻ 缓存裁剪闭环',
-    title: 'TargetCache.crop 与下轮增量切片',
-    tensorName: 'H_ctx_next',
-    shapeLatex: sDims(axB(1), axT('\\tau'), axD(K * D)),
-    mathLatex: [`s' = s + \\tau,\\;\\; \\mathcal{C}_{\\mathrm{target}}.\\operatorname{crop}(s'),\\;\\; H_{\\mathrm{ctx}}^{\\mathrm{next}} = H_{\\mathrm{ver}}[:,:\\tau]`],
-    source: {
-      file: 'deepspec/eval/base_evaluator.py',
-      symbol: 'past_key_values_target.crop(start) + _update',
-      snippet: `start += accepted_draft_tokens + 1
-past_key_values_target.crop(start)
-context.target_hidden_states = verified_target_hidden[:, : accepted_draft_tokens + 1, :]`,
-      bindings: [
-        { symbol: 'C_target.crop', shape: `[1, ${Hkv}, s', ${dh}]`, meaning: '裁除被拒草稿留在 Target 缓存尾部的无效 KV' },
-        { symbol: 'H_ctx_next', shape: `[1, τ, ${K * D}]`, meaning: '仅把刚确认的 τ 个新词 5 层特征交接给下一轮 Drafter' },
-      ],
-    },
-  });
-  let syncExit = '';
-  {
-    const tgtCrop = b.add({
-      id: `${syncMod}/tgt_crop`,
-      parent: syncMod,
-      kind: 'variable',
-      tone: 'amber',
-      role: 'Target 缓存回退',
-      title: 'past_key_values_target.crop(s + τ)',
-      tensorName: 'C_tgt_crop',
-      shapeLatex: sDims(axB(1), axH(Hkv), axT('s+m+1\\to s+\\tau'), axD(dh)),
-      mathLatex: [`\\mathcal{C}_{\\mathrm{target}} \\leftarrow \\mathcal{C}_{\\mathrm{target}}[:,\\,:,\\,:s+\\tau,\\,:]`],
-      wide: true,
-      source: {
-        file: 'deepspec/eval/base_evaluator.py',
-        symbol: 'past_key_values_target.crop(start)',
-        snippet: `past_key_values_target.crop(start)`,
-        bindings: [{ symbol: 'C_tgt_crop', shape: `[1, ${Hkv}, s+τ, ${dh}]`, meaning: '清除 m+1 - τ 个被拒绝验证槽的 KV' }],
-      },
-    });
-    const sliceNext = b.add({
-      id: `${syncMod}/out`,
-      parent: syncMod,
-      kind: 'variable',
-      tone: 'blue',
-      role: '增量特征回写',
-      title: '截取前 τ 位已验证特征交接下一轮',
-      tensorName: 'H_ctx_next',
-      shapeLatex: sDims(axB(1), axT('\\tau'), axD(K * D)),
-      mathLatex: [`H_{\\mathrm{ctx}}^{\\mathrm{next}} = H_{\\mathrm{ver}}[:,\\,:\\tau,\\,:],\\quad x_{\\mathrm{start}}' = x^\\star`],
-      wide: true,
-      source: {
-        file: 'deepspec/eval/dspark/evaluator.py',
-        symbol: 'Qwen3DSparkEvaluator._update',
-        snippet: `context.target_hidden_states = verified_target_hidden[:, : accepted_draft_tokens + 1, :]`,
-        bindings: [{ symbol: 'H_ctx_next', shape: `[1, τ, ${K * D}]`, meaning: '下一轮草稿前向只需喂入这 τ 个增量位置' }],
-      },
-    });
-    b.connect(yCommitExit, tgtCrop);
-    b.connect(hVerifiedExit, sliceNext);
-    b.connect(yCommitExit, sliceNext);
-    syncExit = sliceNext;
-  }
-
-  // Round-closing back-edge (rendered cleanly up the left outer loop!)
-  b.connect(syncExit, xStartExit, { isCycleBack: true, label: '下一轮 s ← s + τ' });
-
-  return {
-    id: `inference_${preset.id}_l${options.activeLayer ?? 0}_u${options.unroll5Layers ? 1 : 0}_m${markovStep}`,
-    mode: 'inference',
-    title: 'DSpark 推理闭环架构',
-    subtitle: `${preset.label} · 点击模块右侧 › 原地逐层展开算子与变量维度`,
-    items: b.items,
-    links: b.links,
-    roots: b.roots,
+  const existing = cache.get(id);
+  if (existing) return existing;
+  const found = new Set<string>();
+  const visit = (key: string) => {
+    if (found.has(key)) return;
+    found.add(key);
+    for (const child of model.items.get(key)?.children ?? []) visit(child);
   };
+  visit(id);
+  cache.set(id, found);
+  return found;
 }
 
-// ============================================================================
-// 3. DESCENDANTS, DEPENDENCY TRACING & SUGIYAMA HIERARCHICAL AUTO-LAYOUT
-// ============================================================================
-
-export function getDescendants(model: DsparkTensorModel, id: string): Set<string> {
-  const result = new Set<string>([id]);
-  const item = model.items.get(id);
-  for (const child of item?.children ?? []) {
-    for (const d of getDescendants(model, child)) result.add(d);
-  }
-  return result;
-}
-
-export function getAncestorChain(model: DsparkTensorModel, id: string | null): DsparkTensorItem[] {
-  const chain: DsparkTensorItem[] = [];
-  let cur = id ? model.items.get(id) : undefined;
-  while (cur) {
-    chain.unshift(cur);
-    cur = cur.parent ? model.items.get(cur.parent) : undefined;
-  }
-  return chain;
-}
-
-export function traceDsparkDependencies(model: DsparkTensorModel, selectedId: string | null) {
+export function traceTensor(model: TensorModel, selected: string | null) {
   const upstream = new Set<string>();
   const downstream = new Set<string>();
-  const activeLinks = new Set<string>();
-  if (!selectedId || !model.items.has(selectedId)) return { upstream, downstream, activeLinks };
+  const edges = new Set<string>();
+  if (!selected || !model.items.has(selected)) return { upstream, downstream, edges };
 
-  const seeds = getDescendants(model, selectedId);
+  const members = descendants(model, selected);
+  const seeds = [...members].filter((id) => !model.items.get(id)?.children);
+  const upMap = new Map<string, TensorLink[]>();
+  const downMap = new Map<string, TensorLink[]>();
+  for (const e of model.links) {
+    upMap.set(e.target, [...(upMap.get(e.target) ?? []), e]);
+    downMap.set(e.source, [...(downMap.get(e.source) ?? []), e]);
+  }
+
   const walk = (dir: 'up' | 'down') => {
     const queue = [...seeds];
     const seen = new Set(queue);
     const bucket = dir === 'up' ? upstream : downstream;
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      for (const link of model.links) {
-        if (link.isCycleBack) continue;
-        if (dir === 'up' && link.target === cur) {
-          activeLinks.add(link.id);
-          if (!seen.has(link.source)) {
-            seen.add(link.source);
-            bucket.add(link.source);
-            queue.push(link.source);
-          }
-        } else if (dir === 'down' && link.source === cur) {
-          activeLinks.add(link.id);
-          if (!seen.has(link.target)) {
-            seen.add(link.target);
-            bucket.add(link.target);
-            queue.push(link.target);
-          }
+    const index = dir === 'up' ? upMap : downMap;
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const id = queue[cursor];
+      for (const e of index.get(id) ?? []) {
+        edges.add(e.id);
+        const next = dir === 'up' ? e.source : e.target;
+        if (!seen.has(next)) {
+          seen.add(next);
+          bucket.add(next);
+          queue.push(next);
         }
       }
     }
   };
   walk('up');
   walk('down');
-  return { upstream, downstream, activeLinks };
+  return { upstream, downstream, edges };
 }
 
-function estimateLeafSize(item: DsparkTensorItem, isRootLevel: boolean): { width: number; height: number } {
-  if (item.kind === 'operator') return { width: 48, height: 48 };
-  if (isRootLevel) {
-    // Sleek compact root cards with dedicated full-width title line (zero '...' truncation!)
+function estimateCardSize(item: TensorItem, isRoot: boolean, hasStates: boolean): { width: number; height: number } {
+  if (isRoot && item.isAddOperator) return { width: 64, height: 64 };
+  if (item.endpoint === 'tokens') return { width: 420 + (hasStates ? 108 : 0), height: 192 };
+  if (item.endpoint === 'logits') return { width: 500 + (hasStates ? 108 : 0), height: 236 };
+
+  if (isRoot) {
+    const titleVisualLen = [...item.title].reduce((s, c) => s + (/[\u3400-\u9fff]/.test(c) ? 1 : 0.56), 0);
+    const rootW = Math.max(304, Math.min(388, Math.ceil(titleVisualLen * 14.2 + 92)));
+    const rootH = item.repeat ? 108 : 84;
+    return { width: rootW + (hasStates ? 108 : 0), height: rootH + (hasStates ? 32 : 0) };
+  }
+
+  if (item.children) {
+    const subTitleLen = [...item.title].reduce((s, c) => s + (/[\u3400-\u9fff]/.test(c) ? 1 : 0.56), 0);
+    const subW = item.repeat ? 436 : Math.max(340, Math.min(440, Math.ceil(subTitleLen * 14.2 + 96)));
     return {
-      width: 344,
-      height: item.repeat ? 116 : 98,
+      width: subW + (hasStates ? 108 : 0),
+      height: (item.repeat ? 168 : 134) + (hasStates ? 32 : 0),
     };
   }
-  if (item.kind === 'weight') {
-    return { width: 284, height: 134 };
+
+  // Leaf recipe card with 20px \displaystyle KaTeX formula(s) & optional note
+  const mathLines = item.math?.length ?? 1;
+  const maxFormulaChars = Math.max(
+    18,
+    ...(item.math ?? [item.formula]).map((m) =>
+      m
+        .replace(/\\(?:operatorname|mathrm|mathbb|mathcal|left|right|color|lfloor|rfloor|dots|quad|;|!|,)/g, '')
+        .replace(/#[0-9a-fA-F]{6}/g, '').length
+    )
+  );
+  const width = Math.max(430, Math.min(520, 260 + maxFormulaChars * 5));
+  const plainNote = (item.note ?? '').replace(/\\[a-z]+/gi, '').replace(/[{}$]/g, '');
+  const noteVisualLen = [...plainNote].reduce((sum, c) => sum + (/[\u3400-\u9fff]/.test(c) ? 1 : 0.55), 0);
+  const noteLines = plainNote ? Math.ceil(noteVisualLen / Math.floor((width - 28) / 12.2)) : 0;
+
+  if (item.phase) {
+    return { width: 410, height: 136 + noteLines * 19 };
   }
-  if (item.kind === 'module') {
-    // Collapsed nested sub-module card inside an expanded parent
-    return { width: 376, height: item.repeat ? 118 : 100 };
-  }
-  // Expanded variable card with KaTeX formula(s) & optional 1-line insight
-  const lines = Math.max(1, item.mathLatex.length);
-  const width = item.wide ? 444 : 372;
-  const height = 114 + lines * 30 + (item.insight ? 24 : 0);
-  return { width, height };
+  const tallMathBonus = (item.math ?? []).reduce(
+    (bonus, m) =>
+      bonus + (/\\(?:frac|prod|sum_|begin\{cases\})/.test(m) ? 24 : 0),
+    0
+  );
+  const height =
+    176 + Math.max(0, mathLines - 1) * 42 + tallMathBonus + noteLines * 19 + (noteLines ? 8 : 0);
+  return { width: width + (hasStates ? 108 : 0), height: height + (hasStates ? 32 : 0) };
 }
 
-export function projectDsparkModel(
-  model: DsparkTensorModel,
-  expanded: Set<string>,
-  selectedId: string | null,
-  focusScopeId: string | null = null
-): {
-  nodes: DsparkFlowNode[];
-  edges: DsparkFlowEdge[];
+function layoutTensorModel(model: TensorModel, expanded: Set<string>): {
+  nodes: ExplorerFlowNode[];
+  edges: ExplorerFlowEdge[];
+  visibleFor: Map<string, string>;
 } {
-  const rootScope: string | undefined =
-    focusScopeId && model.items.get(focusScopeId)?.children?.length ? focusScopeId : undefined;
-  const effectiveRoots = rootScope ? model.items.get(rootScope)!.children! : model.roots;
+  const visibleFor = new Map<string, string>();
+  const visible = new Set<string>();
+  const sizes = new Map<string, { width: number; height: number }>();
+  const positions = new Map<string, { x: number; y: number }>();
 
-  const inScopeSet = new Set<string>();
-  for (const r of effectiveRoots) {
-    for (const d of getDescendants(model, r)) inScopeSet.add(d);
+  function reveal(id: string, collapsed?: string) {
+    const item = model.items.get(id)!;
+    if (item.boundaryState) {
+      visibleFor.set(id, collapsed ?? item.parent!);
+      return;
+    }
+    visibleFor.set(id, collapsed ?? id);
+    if (!collapsed) visible.add(id);
+    for (const child of item.children ?? []) {
+      reveal(child, collapsed ?? (expanded.has(id) ? undefined : id));
+    }
+  }
+  model.roots.forEach((id) => reveal(id));
+  for (const item of model.items.values()) {
+    if (item.boundarySource) visibleFor.set(item.id, visibleFor.get(item.boundarySource)!);
   }
 
-  // Map every descendant in scope to its currently visible collapsed ancestor (or itself)
-  const visibleFor = new Map<string, string>();
-  const visibleSet = new Set<string>();
-  const reveal = (id: string, collapsedAncestor?: string) => {
-    const item = model.items.get(id);
-    if (!item) return;
-    const mapped = collapsedAncestor ?? id;
-    visibleFor.set(id, mapped);
-    if (!collapsedAncestor) visibleSet.add(id);
-    const isOpen = !!item.children?.length && expanded.has(id);
-    for (const child of item.children ?? []) {
-      reveal(child, collapsedAncestor ?? (isOpen ? undefined : id));
+  const stateNodes = new Set<string>();
+  for (const edge of model.links) {
+    const srcItem = model.items.get(edge.source)!;
+    const tgtItem = model.items.get(edge.target)!;
+    if (!(srcItem.boundaryState || srcItem.sideState) || tgtItem.boundaryState) continue;
+    const source = visibleFor.get(edge.source)!;
+    const target = visibleFor.get(edge.target)!;
+    if (source !== target) {
+      stateNodes.add(source);
+      stateNodes.add(target);
     }
-  };
-  for (const r of effectiveRoots) reveal(r);
+  }
 
-  const sizes = new Map<string, { width: number; height: number }>();
-  const relPos = new Map<string, { x: number; y: number }>();
-  const rankMap = new Map<string, number>();
-  const scopeRightGutters = new Map<string, number>();
-
-  const nearestDirectChild = (descendantId: string, scopeId?: string): string | undefined => {
-    let cur = model.items.get(descendantId);
-    while (cur && cur.parent !== scopeId) {
-      if (cur.parent === rootScope && scopeId === rootScope) return cur.id;
-      if (!cur.parent) return undefined;
-      cur = model.items.get(cur.parent);
+  const nearestChild = (id: string, scope?: string) => {
+    let item = model.items.get(id);
+    while (item && item.parent !== scope) {
+      item = item.parent ? model.items.get(item.parent) : undefined;
     }
-    return cur?.id;
+    return item?.id;
   };
 
-  // Recursive bottom-up Sugiyama hierarchical DAG layout
-  const layoutScope = (scopeId?: string): { width: number; height: number } => {
-    const isTopCanvas = scopeId === rootScope;
-    const children = scopeId ? (model.items.get(scopeId)?.children ?? []) : model.roots;
+  function layout(scope?: string): { width: number; height: number } {
+    const children = ((scope ? model.items.get(scope)!.children : model.roots) ?? []).filter(
+      (id) => !model.items.get(id)!.boundaryState
+    );
+    const isRoot = !scope;
+    if (!children.length) return { width: 240, height: 124 };
 
-    for (const cid of children) {
-      const cItem = model.items.get(cid)!;
-      if (cItem.children?.length && expanded.has(cid)) {
-        sizes.set(cid, layoutScope(cid));
-      } else {
-        sizes.set(cid, estimateLeafSize(cItem, isTopCanvas && !rootScope));
+    for (const id of children) {
+      const item = model.items.get(id)!;
+      sizes.set(
+        id,
+        item.children && expanded.has(id) ? layout(id) : estimateCardSize(item, isRoot, stateNodes.has(id))
+      );
+    }
+
+    const pairs = new Set<string>();
+    for (const e of model.links) {
+      const a = nearestChild(e.source, scope);
+      const b = nearestChild(e.target, scope);
+      if (a && b && a !== b && children.includes(a) && children.includes(b)) {
+        pairs.add(a + '\t' + b);
       }
     }
 
-    // Build DAG edges among direct children of this scope (ignoring cycle-back edges)
-    const childSet = new Set(children);
+    const ranks = new Map(children.map((id) => [id, 0]));
+    const incoming = new Map(children.map((id) => [id, 0]));
     const adj = new Map<string, string[]>(children.map((id) => [id, []]));
     const rev = new Map<string, string[]>(children.map((id) => [id, []]));
-    const indeg = new Map<string, number>(children.map((id) => [id, 0]));
-    const pairSeen = new Set<string>();
+    for (const pair of pairs) {
+      const [a, b] = pair.split('\t');
+      incoming.set(b, incoming.get(b)! + 1);
+      adj.get(a)!.push(b);
+      rev.get(b)!.push(a);
+    }
+    const queue = children.filter((id) => incoming.get(id) === 0);
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const next of adj.get(id) ?? []) {
+        ranks.set(next, Math.max(ranks.get(next)!, ranks.get(id)! + 1));
+        incoming.set(next, incoming.get(next)! - 1);
+        if (incoming.get(next) === 0) queue.push(next);
+      }
+    }
 
-    for (const link of model.links) {
-      if (link.isCycleBack) continue;
-      if (!inScopeSet.has(link.source) || !inScopeSet.has(link.target)) continue;
-      const a = nearestDirectChild(link.source, scopeId);
-      const b = nearestDirectChild(link.target, scopeId);
-      if (a && b && a !== b && childSet.has(a) && childSet.has(b)) {
-        const key = `${a}->${b}`;
-        if (!pairSeen.has(key)) {
-          pairSeen.add(key);
-          adj.get(a)!.push(b);
-          rev.get(b)!.push(a);
-          indeg.set(b, (indeg.get(b) ?? 0) + 1);
+    // Tighten zero-indegree weight / history nodes directly to (minConsumerRank - 1) so weights sit right above their operator
+    for (const id of children) {
+      const preds = rev.get(id) ?? [];
+      const succs = adj.get(id) ?? [];
+      if (preds.length === 0 && succs.length > 0 && id !== `${scope}/x`) {
+        const minSuccRank = Math.min(...succs.map((s) => ranks.get(s) ?? 1));
+        if (minSuccRank > 1) {
+          ranks.set(id, minSuccRank - 1);
         }
       }
     }
 
-    // Longest-path topological ranking
-    const localRank = new Map<string, number>(children.map((id) => [id, 0]));
-    const q = children.filter((id) => (indeg.get(id) ?? 0) === 0);
-    const visited = new Set<string>();
-    while (q.length > 0) {
-      const u = q.shift()!;
-      visited.add(u);
-      for (const v of adj.get(u) ?? []) {
-        localRank.set(v, Math.max(localRank.get(v) ?? 0, (localRank.get(u) ?? 0) + 1));
-        indeg.set(v, (indeg.get(v) ?? 1) - 1);
-        if (indeg.get(v) === 0) q.push(v);
-      }
-    }
-    // Safety fallback for any unvisited nodes
+    const maxRank = Math.max(0, ...children.map((id) => ranks.get(id) ?? 0));
+    const rowList: string[][] = Array.from({ length: maxRank + 1 }, () => []);
     for (const id of children) {
-      if (!visited.has(id)) localRank.set(id, 0);
-      rankMap.set(id, localRank.get(id)!);
+      rowList[ranks.get(id)!].push(id);
     }
 
-    const maxRank = Math.max(0, ...children.map((id) => localRank.get(id) ?? 0));
-    const rows: string[][] = Array.from({ length: maxRank + 1 }, () => []);
-    children.forEach((id) => rows[localRank.get(id)!].push(id));
+    const gapX = 40;
+    const gapY = isRoot ? 34 : 58;
+    const pad = isRoot ? 24 : 28;
+    const top = isRoot ? 24 : 82;
 
-    // Count long-span skip edges in this scope so we reserve clean right-hand gutter space
-    let skipCount = 0;
-    for (const key of pairSeen) {
-      const [a, b] = key.split('->');
-      if (Math.abs((localRank.get(b) ?? 0) - (localRank.get(a) ?? 0)) >= 2) {
-        skipCount++;
-      }
-    }
-    scopeRightGutters.set(scopeId ?? '__root__', skipCount);
-
-    const gapX = isTopCanvas ? 48 : 38;
-    const gapY = isTopCanvas ? 44 : 48;
-    const scopeItem = !isTopCanvas && scopeId ? model.items.get(scopeId) : undefined;
-    const hasLoopGuide = !!scopeItem?.repeat && !scopeItem.repeat.unrolled;
-    const padLeft = hasLoopGuide ? 58 : isTopCanvas ? 30 : 28;
-    const padRight = (isTopCanvas ? 30 : 28) + (skipCount > 0 ? 44 + skipCount * 22 : 0) + (hasLoopGuide ? 32 : 0);
-    const padTop = isTopCanvas ? 28 : scopeItem?.repeat ? 96 : 64;
-    const padBottom = isTopCanvas ? 30 : hasLoopGuide ? 46 : 34;
-
-    // 4-pass Sugiyama barycenter ordering to minimize wire crossings
-    const orderIndex = new Map<string, number>(children.map((id, i) => [id, i]));
+    // Gentle 2-pass barycenter ordering to keep parallel weight/projection columns aligned cleanly
+    const origOrder = new Map(children.map((id, i) => [id, i]));
     const approxX = new Map<string, number>();
-    const updateApproxX = () => {
-      for (const row of rows) {
-        let curX = 0;
-        for (const id of row) {
+    const refreshX = () => {
+      for (const ids of rowList) {
+        let cx = 0;
+        for (const id of ids) {
           const w = sizes.get(id)!.width;
-          approxX.set(id, curX + w / 2);
-          curX += w + gapX;
+          approxX.set(id, cx + w / 2);
+          cx += w + gapX;
         }
       }
     };
-    updateApproxX();
-
-    for (let iter = 0; iter < 4; iter++) {
-      // Top-down sweep
+    refreshX();
+    for (let pass = 0; pass < 2; pass++) {
       for (let r = 1; r <= maxRank; r++) {
         const bary = new Map<string, number>();
-        for (const id of rows[r]) {
+        for (const id of rowList[r]) {
           const preds = rev.get(id) ?? [];
-          if (preds.length > 0) {
-            bary.set(id, preds.reduce((s, p) => s + (approxX.get(p) ?? 0), 0) / preds.length);
-          } else {
-            bary.set(id, approxX.get(id) ?? 0);
-          }
+          bary.set(
+            id,
+            preds.length
+              ? preds.reduce((s, p) => s + (approxX.get(p) ?? 0), 0) / preds.length
+              : approxX.get(id) ?? 0
+          );
         }
-        rows[r].sort((a, b) => (bary.get(a)! - bary.get(b)!) || (orderIndex.get(a)! - orderIndex.get(b)!));
-        updateApproxX();
+        rowList[r].sort((a, b) => bary.get(a)! - bary.get(b)! || origOrder.get(a)! - origOrder.get(b)!);
+        refreshX();
       }
-      // Bottom-up sweep
       for (let r = maxRank - 1; r >= 0; r--) {
         const bary = new Map<string, number>();
-        for (const id of rows[r]) {
+        for (const id of rowList[r]) {
           const succs = adj.get(id) ?? [];
-          if (succs.length > 0) {
-            bary.set(id, succs.reduce((s, c) => s + (approxX.get(c) ?? 0), 0) / succs.length);
-          } else {
-            bary.set(id, approxX.get(id) ?? 0);
-          }
+          bary.set(
+            id,
+            succs.length
+              ? succs.reduce((s, c) => s + (approxX.get(c) ?? 0), 0) / succs.length
+              : approxX.get(id) ?? 0
+          );
         }
-        rows[r].sort((a, b) => (bary.get(a)! - bary.get(b)!) || (orderIndex.get(a)! - orderIndex.get(b)!));
-        updateApproxX();
+        rowList[r].sort((a, b) => bary.get(a)! - bary.get(b)! || origOrder.get(a)! - origOrder.get(b)!);
+        refreshX();
       }
     }
 
-    const maxRowWidth = Math.max(
-      scopeItem?.repeat ? 468 : 260,
-      ...rows.map((row) =>
-        row.length ? row.reduce((sum, id) => sum + sizes.get(id)!.width, 0) + (row.length - 1) * gapX : 0
-      )
-    );
+    const repeat = model.items.get(scope ?? '')?.repeat;
+    const loopSpace = repeat ? 256 : 0;
+    const leftSpace = repeat?.leftLoop && !repeat.unrolled ? 68 : 0;
+    const width =
+      Math.max(
+        240,
+        ...rowList
+          .filter((ids) => ids.length > 0)
+          .map((ids) => ids.reduce((sum, id) => sum + sizes.get(id)!.width, 0) + (ids.length - 1) * gapX)
+      ) +
+      pad * 2;
 
-    let y = padTop;
-    for (const row of rows) {
-      if (!row.length) continue;
-      const rowW = row.reduce((sum, id) => sum + sizes.get(id)!.width, 0) + (row.length - 1) * gapX;
-      const rowH = Math.max(...row.map((id) => sizes.get(id)!.height));
-      let x = padLeft + (maxRowWidth - rowW) / 2;
-      for (const id of row) {
-        const sz = sizes.get(id)!;
-        // Vertically center smaller circular '+' operators with taller neighbor cards on the same row
-        relPos.set(id, { x, y: y + (rowH - sz.height) / 2 });
-        x += sz.width + gapX;
+    let y = top;
+    for (let r = 0; r < rowList.length; r++) {
+      const ids = rowList[r];
+      if (!ids.length) continue;
+      const rowWidth = ids.reduce((sum, id) => sum + sizes.get(id)!.width, 0) + (ids.length - 1) * gapX;
+      if (repeat?.leftLoop && !repeat.unrolled && ids.includes(`${scope}/out`)) {
+        const first = positions.get(repeat.bodyId);
+        if (first) y = Math.max(y, first.y + 340);
       }
-      y += rowH + gapY;
+      let x = leftSpace + (width - rowWidth) / 2;
+      for (const id of ids) {
+        positions.set(id, { x, y });
+        x += sizes.get(id)!.width + gapX;
+      }
+      y += Math.max(...ids.map((id) => sizes.get(id)!.height)) + gapY;
     }
 
-    const totalWidth = padLeft + maxRowWidth + padRight;
-    const totalHeight = Math.max(120, y - gapY + padBottom);
-    return { width: totalWidth, height: totalHeight };
-  };
-
-  layoutScope(rootScope);
-
-  const absPos = (id: string): { x: number; y: number } => {
-    const p = relPos.get(id) ?? { x: 0, y: 0 };
-    const parentId = model.items.get(id)?.parent;
-    if (!parentId || parentId === rootScope) return p;
-    const origin = absPos(parentId);
-    return { x: origin.x + p.x, y: origin.y + p.y };
-  };
-
-  // Compute ports & visible projected edges
-  const inputsMap = new Map<string, DsparkPort[]>();
-  const outputsMap = new Map<string, DsparkPort[]>();
-  const addPort = (map: Map<string, DsparkPort[]>, nodeId: string, port: DsparkPort) => {
-    const list = map.get(nodeId) ?? [];
-    if (!list.some((p) => p.id === port.id)) list.push(port);
-    map.set(nodeId, list);
-  };
-
-  const trace = traceDsparkDependencies(model, selectedId);
-  const selectedMembers = selectedId ? getDescendants(model, selectedId) : new Set<string>();
-
-  // Track gutter lane allocation per (scope, side, sourceTensor) so fan-out buses (like C_target -> L0..L4)
-  // share ONE clean vertical broadcast trunk while left-column skip wires use left lanes without crossing sibling columns!
-  const scopeSourceLane = new Map<string, number>();
-  const scopeLaneCount = new Map<string, number>();
-  const labeledTrunks = new Set<string>();
-
-  let globalMinX = Infinity;
-  let globalMaxX = -Infinity;
-  for (const id of visibleSet) {
-    if (relPos.has(id)) {
-      const p = absPos(id);
-      const sz = sizes.get(id)!;
-      globalMinX = Math.min(globalMinX, p.x);
-      globalMaxX = Math.max(globalMaxX, p.x + sz.width);
-    }
+    return { width: width + loopSpace + leftSpace, height: y - gapY + pad };
   }
-  if (!Number.isFinite(globalMinX)) globalMinX = 30;
-  if (!Number.isFinite(globalMaxX)) globalMaxX = 400;
-  let minAllocatedLeftX = globalMinX;
 
-  const computeSkipLane = (
-    srcVis: string,
-    tgtVis: string,
-    link: DsparkTensorLink
-  ): { laneX: number; side: 'left' | 'right'; laneIdx: number; busKey: string } | undefined => {
-    if (link.isCycleBack) {
-      return {
-        laneX: minAllocatedLeftX - 52,
-        side: 'left',
-        laneIdx: 0,
-        busKey: `__cycle__::${link.source}`,
-      };
-    }
-    const srcAncestors = new Set<string | undefined>();
-    let cur: DsparkTensorItem | undefined = model.items.get(srcVis);
-    while (cur) {
-      srcAncestors.add(cur.parent);
-      if (cur.parent === rootScope) break;
-      cur = cur.parent ? model.items.get(cur.parent) : undefined;
-    }
-    let commonScope: string | undefined = model.items.get(tgtVis)?.parent;
-    while (commonScope && commonScope !== rootScope && !srcAncestors.has(commonScope)) {
-      commonScope = model.items.get(commonScope)?.parent;
-    }
+  layout();
 
-    const a = nearestDirectChild(srcVis, commonScope);
-    const b = nearestDirectChild(tgtVis, commonScope);
-    if (!a || !b) return undefined;
-    const rA = rankMap.get(a) ?? 0;
-    const rB = rankMap.get(b) ?? 0;
-    const entersExpandedBus = !!link.isBus && tgtVis !== b;
-    if (Math.abs(rB - rA) < 2 && !entersExpandedBus) return undefined;
-
-    const pStart = absPos(srcVis);
-    const pEnd = absPos(tgtVis);
-    const srcSz = sizes.get(srcVis)!;
-    const tgtSz = sizes.get(tgtVis)!;
-    const yLow = Math.min(pStart.y, pEnd.y);
-    const yHigh = Math.max(pStart.y + srcSz.height, pEnd.y + tgtSz.height);
-
-    const scopeCenterX =
-      commonScope && commonScope !== rootScope
-        ? absPos(commonScope).x + sizes.get(commonScope)!.width / 2
-        : (globalMinX + globalMaxX) / 2;
-    const srcCenterX = pStart.x + srcSz.width / 2;
-    const side: 'left' | 'right' =
-      !entersExpandedBus && srcCenterX < scopeCenterX - 30 ? 'left' : 'right';
-
-    let minLeft = Math.min(pStart.x, pEnd.x);
-    let maxRight = Math.max(pStart.x + srcSz.width, pEnd.x + tgtSz.width);
-    for (const vid of visibleSet) {
-      const vItem = model.items.get(vid)!;
-      if (vItem.children?.length && expanded.has(vid) && vid === commonScope) continue;
-      const sp = absPos(vid);
-      const ssz = sizes.get(vid)!;
-      if (commonScope && commonScope !== rootScope && !getDescendants(model, commonScope).has(vid)) continue;
-      if (sp.y < yHigh && sp.y + ssz.height > yLow) {
-        minLeft = Math.min(minLeft, sp.x);
-        maxRight = Math.max(maxRight, sp.x + ssz.width);
-      }
-    }
-
-    const scopeSideKey = `${commonScope ?? '__root__'}::${side}`;
-    const busKey = `${scopeSideKey}::${link.source}`;
-    let laneIdx = scopeSourceLane.get(busKey);
-    if (laneIdx === undefined) {
-      laneIdx = scopeLaneCount.get(scopeSideKey) ?? 0;
-      scopeSourceLane.set(busKey, laneIdx);
-      scopeLaneCount.set(scopeSideKey, laneIdx + 1);
-    }
-    const laneX =
-      side === 'left'
-        ? minLeft - 36 - laneIdx * 24
-        : maxRight + 36 + laneIdx * 24;
-    if (side === 'left') minAllocatedLeftX = Math.min(minAllocatedLeftX, laneX);
-    return { laneX, side, laneIdx, busKey };
+  const absolute = (id: string): { x: number; y: number } => {
+    const p = positions.get(id)!;
+    const parent = model.items.get(id)!.parent;
+    if (!parent) return p;
+    const origin = absolute(parent);
+    return { x: p.x + origin.x, y: p.y + origin.y };
   };
 
-  const edgeMap = new Map<string, DsparkFlowEdge>();
-  const orderedLinks = [...model.links].sort(
-    (a, b) => Number(!!a.isCycleBack) - Number(!!b.isCycleBack)
-  );
+  const laneAlloc = new Map<string, number>();
+  const laneCounts = new Map<string, number>();
 
-  for (const link of orderedLinks) {
-    if (!inScopeSet.has(link.source) || !inScopeSet.has(link.target)) continue;
-    const srcVis = visibleFor.get(link.source);
-    const tgtVis = visibleFor.get(link.target);
-    if (!srcVis || !tgtVis || srcVis === tgtVis) continue;
+  const sideLaneX = (source: string, target: string, tensorKey: string) => {
+    const parents = new Set<string | undefined>();
+    let item = model.items.get(source);
+    while (item) {
+      parents.add(item.parent);
+      item = item.parent ? model.items.get(item.parent) : undefined;
+    }
+    let scope = model.items.get(target)?.parent;
+    while (scope && !parents.has(scope)) scope = model.items.get(scope)?.parent;
+    const a = nearestChild(source, scope)!;
+    const b = nearestChild(target, scope)!;
+    const start = absolute(a);
+    const end = absolute(b);
+    const low = Math.min(start.y, end.y);
+    const high = Math.max(start.y + sizes.get(a)!.height, end.y + sizes.get(b)!.height);
+    const children = (scope ? model.items.get(scope)!.children : model.roots) ?? [];
+    const maxRight = Math.max(
+      start.x + sizes.get(a)!.width,
+      end.x + sizes.get(b)!.width,
+      ...children
+        .filter((id) => positions.has(id))
+        .filter((id) => {
+          const p = absolute(id);
+          return p.y < high && p.y + sizes.get(id)!.height > low;
+        })
+        .map((id) => absolute(id).x + sizes.get(id)!.width)
+    );
+    const scopeKey = scope ?? '__root__';
+    const allocKey = `${scopeKey}::${tensorKey}`;
+    let idx = laneAlloc.get(allocKey);
+    if (idx === undefined) {
+      idx = laneCounts.get(scopeKey) ?? 0;
+      laneAlloc.set(allocKey, idx);
+      laneCounts.set(scopeKey, idx + 1);
+    }
+    return maxRight + 42 + idx * 18;
+  };
 
-    const srcOriginItem = model.items.get(link.source)!;
-    const skipInfo = computeSkipLane(srcVis, tgtVis, link);
-    const useLeftSide = skipInfo?.side === 'left';
-    const useRightSide = skipInfo?.side === 'right';
+  const inputs = new Map<string, ExplorerPort[]>();
+  const outputs = new Map<string, ExplorerPort[]>();
+  const edgeMap = new Map<string, ExplorerFlowEdge>();
+  const addPort = (map: Map<string, ExplorerPort[]>, id: string, port: ExplorerPort) => {
+    const ports = map.get(id) ?? [];
+    if (!ports.some((p) => p.id === port.id)) ports.push(port);
+    map.set(id, ports);
+  };
 
-    const sourceHandle = useLeftSide
-      ? `left-out:${link.source}`
-      : useRightSide
-        ? `side-out:${link.source}`
-        : `out:${link.source}`;
-    const targetHandle = useLeftSide
-      ? `left-in:${link.source}:${link.target}`
-      : useRightSide
-        ? `side-in:${link.source}:${link.target}`
-        : `in:${link.source}`;
+  for (const e of model.links) {
+    if (model.items.get(e.target)!.boundaryState) continue;
+    const source = visibleFor.get(e.source)!;
+    const target = visibleFor.get(e.target)!;
+    if (source === target) continue;
 
-    addPort(outputsMap, srcVis, {
+    const sourceHandle = 'out:' + e.source;
+    const targetHandle = 'in:' + e.source;
+    const sourceItem = model.items.get(e.source)!;
+    const isDependencySide =
+      e.port === 'dependency' ||
+      e.port === 'shared' ||
+      !!sourceItem.sideState ||
+      e.source.endsWith('/positions') ||
+      e.source.endsWith('/w_embed') ||
+      e.source.endsWith('/w_lm');
+
+    addPort(outputs, source, {
       id: sourceHandle,
-      name: srcOriginItem.tensorName,
-      tensorId: link.source,
-      side: useLeftSide || useRightSide,
+      name: sourceItem.name,
+      tensorId: e.source,
+      side: sourceItem.boundaryState || sourceItem.sideState,
     });
-    addPort(inputsMap, tgtVis, {
+    addPort(inputs, target, {
       id: targetHandle,
-      name: srcOriginItem.tensorName,
-      tensorId: link.source,
-      side: useLeftSide || useRightSide,
+      name: sourceItem.name,
+      tensorId: e.source,
+      side: isDependencySide,
+      shared: sourceItem.boundaryState || sourceItem.sideState,
     });
 
-    const edgeKey = `${srcVis}>${tgtVis}:${sourceHandle}:${targetHandle}`;
-    if (edgeMap.has(edgeKey)) continue;
-
-    const isDown = trace.downstream.has(link.target) || selectedMembers.has(link.source);
-    const traced =
-      !!selectedId &&
-      (trace.activeLinks.has(link.id) ||
-        (selectedMembers.has(link.source) && trace.downstream.has(link.target)) ||
-        (selectedMembers.has(link.target) && trace.upstream.has(link.source)));
-
-    const isMaskBus = !!link.isBus && link.source.includes('flex_mask');
-    let stroke = '#8fa4ba';
-    if (link.isCycleBack) stroke = '#0d8a78';
-    else if (isMaskBus) stroke = '#7c4dff';
-    else if (link.isBus) stroke = '#c97a16';
-    if (selectedId && traced) {
-      stroke = isDown && !selectedMembers.has(link.target) ? '#078675' : '#2b6cb0';
+    const key = `${source}>${target}:${sourceHandle}`;
+    const existing = edgeMap.get(key);
+    if (existing) {
+      existing.data!.links.push(e.id);
+      continue;
     }
 
-    // Deduplicate labels on shared fan-out trunks (e.g. C_target / M_flex tapping into Layer 0..4)
-    let edgeLabel = link.label;
-    if (edgeLabel && skipInfo && !link.isCycleBack) {
-      const trunkLabelKey = `${skipInfo.busKey}::${edgeLabel}`;
-      if (labeledTrunks.has(trunkLabelKey)) {
-        edgeLabel = undefined;
-      } else {
-        labeledTrunks.add(trunkLabelKey);
-      }
-    }
+    const phase = model.items.get(e.target)?.phase ?? sourceItem.phase;
+    const color = isDependencySide ? '#7c99b8' : phase ? phaseColors[phase] : '#a4b4c5';
+    const useLane = isDependencySide || e.label?.startsWith('残差');
 
-    edgeMap.set(edgeKey, {
-      id: edgeKey,
-      type: 'dsparkEdge',
-      source: srcVis,
-      target: tgtVis,
+    edgeMap.set(key, {
+      id: key,
+      type: 'tensorLink',
+      source,
+      target,
       sourceHandle,
       targetHandle,
-      label: edgeLabel,
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        color: stroke,
-        width: 15,
-        height: 15,
+      label: isDependencySide ? undefined : e.label,
+      data: {
+        links: [e.id],
+        tensorId: e.source,
+        phase,
+        lane: useLane ? sideLaneX(source, target, e.source) : undefined,
       },
       style: {
-        stroke,
-        strokeWidth: traced ? 2.4 : 1.45,
-        opacity: selectedId && !traced ? 0.22 : 0.94,
-        strokeDasharray: link.isBus || link.isCycleBack ? '6 4' : undefined,
+        stroke: color,
+        strokeWidth: 1.35,
+        opacity: 1,
+        strokeDasharray: isDependencySide ? '5 4' : undefined,
       },
-      data: {
-        laneX: skipInfo?.laneX,
-        laneSide: skipInfo?.side,
-        busLaneIdx: skipInfo?.laneIdx,
-        isCycleBack: link.isCycleBack,
-        isBus: link.isBus,
-        isMaskBus,
-        active: traced,
-      },
+      markerEnd: { type: MarkerType.ArrowClosed, color },
     });
   }
 
-  // Sort bottom/top primary ports horizontally by their opposite connected node X so entry/exit fans never twist!
-  const sortPrimaryPorts = (map: Map<string, DsparkPort[]>, isInput: boolean) => {
-    for (const [nodeId, list] of map.entries()) {
-      list.sort((p1, p2) => {
-        if (!!p1.side !== !!p2.side) return p1.side ? 1 : -1;
-        const peerX = (p: DsparkPort) => {
-          for (const e of edgeMap.values()) {
-            if (isInput && e.target === nodeId && e.targetHandle === p.id) {
-              return absPos(e.source).x + sizes.get(e.source)!.width / 2;
-            }
-            if (!isInput && e.source === nodeId && e.sourceHandle === p.id) {
-              return absPos(e.target).x + sizes.get(e.target)!.width / 2;
-            }
-          }
-          return 0;
-        };
-        return peerX(p1) - peerX(p2);
-      });
-    }
-  };
-  sortPrimaryPorts(inputsMap, true);
-  sortPrimaryPorts(outputsMap, false);
-
-  const nodes: DsparkFlowNode[] = [];
-  const emitNode = (id: string) => {
-    if (!visibleSet.has(id)) return;
+  const nodes: ExplorerFlowNode[] = [];
+  function render(id: string) {
+    if (!visible.has(id)) return;
     const item = model.items.get(id)!;
-    const open = !!item.children?.length && expanded.has(id);
-    const sz = sizes.get(id)!;
-    const members = getDescendants(model, id);
-    const hasAny = (set: Set<string>) => [...members].some((m) => set.has(m));
+    const open = !!item.children && expanded.has(id);
+    const size = sizes.get(id)!;
+    const exposed = [...(outputs.get(id) ?? [])];
 
-    let traceState: DsparkTraceState = 'none';
-    if (selectedId) {
-      if (selectedMembers.has(id) || members.has(selectedId)) traceState = 'selected';
-      else if (hasAny(trace.upstream)) traceState = 'upstream';
-      else if (hasAny(trace.downstream)) traceState = 'downstream';
-      else traceState = 'muted';
-    }
-
-    const outs = [...(outputsMap.get(id) ?? [])];
-    if (!open && !outs.some((p) => !p.side)) {
-      outs.unshift({ id: `out:${id}`, name: item.tensorName, tensorId: id });
-    }
-
-    // Build clean orange loop return arrow & frame for open Repeat modules (like RepeatGuide in old branch!)
     let loopPath: string | undefined;
-    let loopFrame: DsparkFlowNodeData['loopFrame'];
-    if (open && item.repeat && !item.repeat.unrolled && item.children?.length) {
-      const childRects = item.children
-        .filter((cid) => relPos.has(cid))
-        .map((cid) => ({ p: relPos.get(cid)!, s: sizes.get(cid)! }));
-      if (childRects.length >= 2) {
-        const first = childRects[0];
-        // Loop spans up to the main loop exit (before draft_crop / final_norm if present)
-        const loopBodyChildren = item.children.filter(
-          (cid) => !cid.endsWith('/final_norm') && !cid.endsWith('/draft_crop') && relPos.has(cid)
-        );
-        const lastCid = loopBodyChildren.at(-1) ?? item.children.at(-1)!;
-        const last = { p: relPos.get(lastCid)!, s: sizes.get(lastCid)! };
-        const topY = first.p.y;
-        const botY = last.p.y + last.s.height;
-        const laneX = 24;
-        const startX = last.p.x + last.s.width / 2;
-        const endX = first.p.x + first.s.width / 2;
-        loopFrame = {
-          x: 12,
-          y: topY - 16,
-          width: sz.width - 24,
-          height: botY - topY + 32,
-        };
-        loopPath = `M ${startX} ${botY} V ${botY + 14} H ${laneX} V ${topY - 14} H ${endX} V ${topY}`;
+    let loopFrame: ExplorerData['loopFrame'];
+    if (open && item.repeat && !item.repeat.unrolled) {
+      const body = positions.get(item.repeat.bodyId);
+      const lastId = item.repeat.bodyIds?.at(-1) ?? item.repeat.bodyId;
+      const last = positions.get(lastId);
+      const lastSize = sizes.get(lastId);
+      if (body && last && lastSize) {
+        const bodySize = sizes.get(item.repeat.bodyId)!;
+        const x = body.x + bodySize.width / 2;
+        const topY = body.y;
+        const bottomY = last.y + lastSize.height;
+        const lane = item.repeat.leftLoop ? 34 : size.width - 240;
+        if (item.repeat.leftLoop) {
+          const out = positions.get(id + '/out');
+          if (out) {
+            loopFrame = { x: 10, y: topY - 26, width: size.width - 252, height: out.y - topY + 6 };
+          }
+        }
+        if (item.repeat.iteration + (item.repeat.step ?? 1) <= item.repeat.end) {
+          loopPath = `M ${last.x + lastSize.width / 2} ${bottomY} V ${bottomY + 20} H ${lane} V ${topY - 20} H ${x} V ${topY}`;
+        }
       }
     }
 
-    const parentInFlow = item.parent && item.parent !== focusScopeId ? item.parent : undefined;
+    if (!open && !item.children && !exposed.length) {
+      exposed.push({ id: 'out:' + id, name: item.name, tensorId: id });
+    }
+    if (!open && item.children && !exposed.length) {
+      const result = model.items.get(id + '/out');
+      if (result) {
+        exposed.push({ id: 'out:' + result.id, name: result.name, tensorId: result.id });
+      }
+    }
 
     nodes.push({
       id,
-      type: 'dsparkNode',
-      parentId: parentInFlow,
-      position: relPos.get(id)!,
-      width: sz.width,
-      height: sz.height,
-      style: { width: sz.width, height: sz.height },
-      draggable: false,
-      selectable: false,
-      zIndex: open ? 0 : 2,
+      type: 'tensorItem',
+      parentId: item.parent,
+      position: positions.get(id)!,
+      width: size.width,
+      height: size.height,
+      style: { width: size.width, height: size.height },
       data: {
         item,
-        isRootLevel: !parentInFlow && !focusScopeId,
-        group: !!item.children?.length,
         open,
-        width: sz.width,
-        height: sz.height,
-        inputs: inputsMap.get(id) ?? [],
-        outputs: outs,
-        trace: traceState,
+        width: size.width,
+        height: size.height,
+        inputs: inputs.get(id) ?? [],
+        outputs: exposed,
+        trace: 'none',
+        group: !!item.children,
         loopPath,
         loopFrame,
       },
+      draggable: false,
+      selectable: false,
+      zIndex: open ? 0 : 2,
     });
 
     if (open) {
-      for (const child of item.children!) emitNode(child);
+      for (const child of item.children!) render(child);
     }
-  };
+  }
 
-  for (const r of effectiveRoots) emitNode(r);
-  return { nodes, edges: [...edgeMap.values()] };
+  model.roots.forEach(render);
+  return { nodes, edges: [...edgeMap.values()], visibleFor };
+}
+
+const projectionCache = new WeakMap<
+  TensorModel,
+  { key: string; value: ReturnType<typeof layoutTensorModel> }
+>();
+
+export function projectTensorModel(
+  model: TensorModel,
+  expanded: Set<string>,
+  selected: string | null
+) {
+  const key = [...expanded].sort().join('\n');
+  let cached = projectionCache.get(model);
+  if (!cached || cached.key !== key) {
+    cached = { key, value: layoutTensorModel(model, expanded) };
+    projectionCache.set(model, cached);
+  }
+  const base = cached.value;
+  if (!selected || !model.items.has(selected)) return base;
+
+  const trace = traceTensor(model, selected);
+  const members = descendants(model, selected);
+  const linksById = new Map(model.links.map((e) => [e.id, e]));
+
+  const nodes = base.nodes.map((node) => {
+    const inside = descendants(model, node.id);
+    const has = (set: Set<string>) => [...inside].some((id) => set.has(id));
+    const state: ExplorerTrace =
+      members.has(node.id) || inside.has(selected)
+        ? 'selected'
+        : has(trace.upstream)
+          ? 'upstream'
+          : has(trace.downstream)
+            ? 'downstream'
+            : 'muted';
+    return { ...node, data: { ...node.data, trace: state } };
+  });
+
+  const edges = base.edges.map((edge) => {
+    const originals = edge.data!.links.map((id) => linksById.get(id)!).filter(Boolean);
+    const down = originals.some((e) => trace.downstream.has(e.source) || members.has(e.source));
+    const up = originals.some((e) => trace.upstream.has(e.target) || members.has(e.target));
+    const active = originals.some((e) => trace.edges.has(e.id)) && (down || up);
+    const color = edge.data!.phase
+      ? phaseColors[edge.data!.phase]
+      : active
+        ? down
+          ? '#078675'
+          : '#326fcd'
+        : '#a4b4c5';
+    return {
+      ...edge,
+      style: {
+        ...edge.style,
+        stroke: color,
+        strokeWidth: active ? 2.5 : 1.35,
+        opacity: active ? 1 : 0.22,
+      },
+      markerEnd: { type: MarkerType.ArrowClosed, color },
+      className: active ? 'tensor-edge-active' : '',
+    };
+  });
+
+  return { ...base, nodes, edges };
 }

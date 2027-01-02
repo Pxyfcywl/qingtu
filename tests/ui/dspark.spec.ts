@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('DSpark 核心架构画布：清爽顶层张量图、多级原地展开、5层循环与5层串联母线切换、模块聚焦面包屑及源码详情均稳定工作', async ({
+test('DSpark 原版逐变量演化图：无左栏无顶栏全画幅、四级逐变量原地展开、循环切层与5层串联切换、最里层双击不进详情页', async ({
   page,
 }) => {
   const pageErrors: string[] = [];
@@ -10,54 +10,69 @@ test('DSpark 核心架构画布：清爽顶层张量图、多级原地展开、5
   await expect(page.locator('.library-home')).toBeVisible();
   await expect(page.locator('.create-dspark-card')).toHaveCount(1);
 
-  // 1. 进入 DSpark 核心画布：全屏无侧栏挤压，推理架构顶层清爽模块卡全部可见
+  // 1. 进入 DSpark 架构图：无左侧栏、无顶部工具栏，原版 EndpointPreview 与模块卡完整呈现
   await page.getByRole('button', { name: /DSpark 架构图/ }).click();
   await expect(page.locator('.dspark-workspace')).toBeVisible();
-  await expect(page.locator('.document-tab.dspark-tab')).toBeVisible();
-  await expect(page.locator('[data-dspark-node="inf/backbone"]')).toBeVisible();
+  await expect(page.locator('.tensor-outline')).toHaveCount(0);
+  await expect(page.locator('.tensor-stage-toolbar')).toHaveCount(0);
+  await expect(page.locator('[data-tensor-node="inf/draft_tokens"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="inf/layers"]')).toBeVisible();
 
-  // 2. 原地展开 5× Qwen3DSparkDecoderLayer，继续多级展开内部 Qwen3DSparkAttention，切换 L2 与「5层串联母线」对比视图
+  // 2. 四级逐变量展开：5层循环 -> 第 1 层 -> Qwen3DSparkAttention -> qRope 内部 cos/sin/rotate 变量
   await page
-    .locator('[data-dspark-node="inf/backbone"]')
-    .getByRole('button', { name: /展开 5× Qwen3DSparkDecoderLayer/ })
+    .locator('[data-tensor-node="inf/layers"]')
+    .getByRole('button', { name: /展开 第 1–5 层/ })
     .click();
-  await expect(page.locator('[data-dspark-node="inf/backbone/attn"]')).toBeVisible();
-  await expect(page.locator('[data-dspark-node="inf/backbone/draft_crop"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="inf/layers/layer1"]')).toBeVisible();
 
-  await page.getByRole('group', { name: '切换层' }).getByRole('button', { name: 'L2' }).click();
-  await expect(page.locator('[data-dspark-node="inf/backbone/h_in"]')).toContainText('h_2');
+  // 通过原版 RepeatGuide 下拉切换至第 3 层，并继续展开内部双源注意力与尾部切片 RoPE
+  await page.getByLabel('循环查看层').selectOption('3');
+  await expect(page.locator('[data-tensor-node="inf/layers/layer3"]')).toBeVisible();
 
-  // 二级原地展开双源注意力算子
   await page
-    .locator('[data-dspark-node="inf/backbone/attn"]')
+    .locator('[data-tensor-node="inf/layers/layer3"]')
+    .getByRole('button', { name: /展开 第 3 层/ })
+    .click();
+  await page
+    .locator('[data-tensor-node="inf/layers/layer3/attention"]')
     .getByRole('button', { name: /展开 Qwen3DSparkAttention/ })
     .click();
-  await expect(page.locator('[data-dspark-node="inf/backbone/attn/q_rope"]')).toBeVisible();
-  await expect(page.locator('[data-dspark-node="inf/backbone/attn/kv_concat"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="inf/layers/layer3/attention/kCat"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="inf/layers/layer3/attention/kNext"]')).toBeVisible();
 
-  // 一键切换为「5层串联母线」结构对比视图，验证 Layer 0..4 并排串联呈现
-  await page.getByRole('group', { name: '5层结构展示切换' }).getByRole('button', { name: '5层串联母线' }).click();
-  await expect(page.locator('[data-dspark-node="inf/backbone/layer_0"]')).toBeVisible();
-  await expect(page.locator('[data-dspark-node="inf/backbone/layer_4"]')).toBeVisible();
-
-  // 3. 切换到「训练架构」，展开混合损失模块并聚焦子图，验证面包屑返回与源码详情页
-  await page.getByRole('tab', { name: '训练架构' }).click();
   await page
-    .locator('[data-dspark-node="trn/loss"]')
+    .locator('[data-tensor-node="inf/layers/layer3/attention/qRope"]')
+    .getByRole('button', { name: /展开 RoPE/ })
+    .click();
+  await expect(
+    page.locator('[data-tensor-node="inf/layers/layer3/attention/qRope/cos"]')
+  ).toBeVisible();
+
+  // 3. 最里层变量卡双击不跳入详情页（“只是最里面点不进去”）
+  await page.locator('[data-tensor-node="inf/layers/layer3/attention/qRope/cos"]').dblclick();
+  await expect(page.locator('.tensor-detail-page, .dspark-detail-page')).toHaveCount(0);
+  await expect(
+    page.locator('[data-tensor-node="inf/layers/layer3/attention/qRope/cos"]')
+  ).toBeVisible();
+
+  // 4. 切换到训练变量流，展开混合损失并验证 5 层串联展开
+  await page.getByRole('tab', { name: '训练' }).click();
+  await expect(page.locator('[data-tensor-node="trn/tokens"]')).toBeVisible();
+  await page
+    .locator('[data-tensor-node="trn/loss"]')
     .getByRole('button', { name: /展开 位置衰减混合损失/ })
     .click();
-  await expect(page.locator('[data-dspark-node="trn/loss/alpha_sg"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="trn/loss/alpha_detach"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="trn/loss/total"]')).toBeVisible();
 
-  await page.getByRole('button', { name: /聚焦 位置衰减混合损失/ }).click();
-  await expect(page.locator('.dspark-inline-crumbs')).toContainText('位置衰减混合损失');
-
-  await page.locator('[data-dspark-node="trn/loss/alpha_sg"]').dblclick();
-  await expect(page.locator('.dspark-detail-page')).toBeVisible();
-  await expect(page.locator('.dspark-detail-page')).toContainText('accept_rate_3d.detach()');
-
-  await page.locator('.detail-back-btn').click();
-  await page.locator('.dspark-inline-crumbs').getByRole('button', { name: '全局总览' }).click();
-  await expect(page.locator('[data-dspark-node="trn/offline_cache"]')).toBeVisible();
+  await page.getByLabel('收起全部模块').click();
+  await page
+    .locator('[data-tensor-node="trn/layers"]')
+    .getByRole('button', { name: /展开 第 1–5 层/ })
+    .click();
+  await page.getByRole('button', { name: '展开全部 5 层串联' }).click();
+  await expect(page.locator('[data-tensor-node="trn/layers/layer1"]')).toBeVisible();
+  await expect(page.locator('[data-tensor-node="trn/layers/layer5"]')).toBeVisible();
 
   expect(pageErrors).toEqual([]);
 });

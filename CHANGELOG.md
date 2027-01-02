@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.48 · DSpark 原版逐变量演化架构图回归（无左栏无顶栏全画幅 · 四级逐变量展开 · 最里层双击不跳详情页）
+
+2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **迁回原架构分支 `Recipe + TensorNode` 逐变量演化引擎与原版样式**：重构 `src/domain/dspark-graph.ts`、`src/components/dspark/DsparkNode.tsx`、`DsparkEdge.tsx`、`DsparkWorkspace.tsx` 与 `src/styles-dspark.css`（移除 `DsparkInspector.tsx` 独立详情页及左侧栏/顶部工具条，仅左下角保留与右下角缩放控件对称的 `推理 / 训练` 与 `Qwen3-14B / 8B` 胶囊）；完整还原原版 `EndpointPreview`、`RepeatGuide`（支持切层/切步与「展开全部 5 层串联」切换）、`输入引用 / 输出` 模块边界、`20px \displaystyle` KaTeX 公式排版与具体多色整数张量形状，并加入零入度权重/历史节点就近紧缩排布与右侧虚线依赖通道全视野适配。
+- **DSpark 推理与训练四级逐变量配方覆盖 & 最里层防误跳**：按 `DeepSpec` 源码逐变量建模共享冻结 `W_embed / W_lm`、`fc + hidden_norm` 母线、5 层 `Qwen3DSparkDecoderLayer`（可四级下钻至 `RMSNorm` 内部 `W_gamma / rms / X_norm`、Query 尾部切片 `RoPE` 内部 `omega / cos / sin / Q_rot`、双源共享 `W_k / W_v` 序列拼接、草稿缓存即时 `crop(start)` 与 `SwiGLU`）、7 步 `VanillaMarkov` `W1/W2`、`AcceptRatePredictor`、拒绝采样 `sample_residual` 及 `cumprod × exp(-k/4)` 混合损失（含 `.detach()` 停止梯度真值）；最里层叶子节点禁用双击跳转详情页，单击直接高亮上下游依赖流。
+
+156 项前端单元测试（33 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.47 · DSpark 清爽多级张量流架构画布重构（全画幅无侧栏 · 多级原地展开 · 单层循环 ×5 ⇄ 5 层串联母线对比）
 
 2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

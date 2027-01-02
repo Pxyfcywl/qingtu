@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.47](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.47) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.48](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.48) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.47 · DSpark 清爽多级张量流架构画布重构（全画幅无侧栏 · 多级原地展开 · 单层循环 ×5 ⇄ 5 层串联母线对比）（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.48 · DSpark 原版逐变量演化架构图回归（无左栏无顶栏全画幅 · 四级逐变量展开 · 最里层双击不跳详情页）（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.48：DSpark 原版逐变量演化架构图回归（无左栏无顶栏全画幅 · 四级逐变量展开 · 最里层不跳详情页）
+
+按早期模型架构分支经典的 **`Recipe` + `TensorNode` + `20px \displaystyle` 公式卡 + `EndpointPreview` + `RepeatGuide`** 体系重做 DSpark 推理与训练变量流图：
+
+- **每一个权重与每一次张量变化独立成卡**：隐藏左侧目录栏与顶部工具栏（仅左下角保留极简 `推理 / 训练` 与 `Qwen3-14B / 8B` 胶囊），用具体多色整数维度（如 `[1, 7, 5120]`、`[1, 11, 8, 128]`、`[2, 4, 7, 151936]`）逐一呈现共享冻结权重、线性投影、分头、`RMSNorm`（`W_gamma / rms / X_norm`）、Query 尾部切片 `RoPE`（`omega / cos / sin / Q_rot`）、双源 `K/V` 拼接、历史缓存与 `crop(start)`、`VanillaMarkov` `W1/W2` 查表偏置、`AcceptRatePredictor` 通道拼接及 `cumprod × exp(-k/4)` 混合损失。
+- **四级原地展开、`RepeatGuide` 5 层串联对照与最里层防误跳**：支持双击或点击箭头四级原地展开及 5 层主干「展开全部 5 层串联」对照，权重卡与历史缓存卡自动紧缩至消费算子正上方；最里层叶子变量双击不再跳进独立详情页，单击即可在画布直接追踪上下游变量流向。[查看 DSpark 架构图指南](docs/dspark-architecture.md) · [v0.1.48 安装与更新说明](docs/release/0.1.48-install.md)。
 
 ## v0.1.47：DSpark 清爽多级张量流架构画布重构（全画幅无侧栏 · 多级原地展开 · `5层串联母线` 对比）
 

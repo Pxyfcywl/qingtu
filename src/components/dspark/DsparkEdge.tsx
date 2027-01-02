@@ -1,6 +1,5 @@
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type EdgeProps } from '@xyflow/react';
-import Formula from '../Formula';
-import type { DsparkFlowEdge } from '../../domain/dspark-graph';
+import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Position, type EdgeProps } from '@xyflow/react';
+import type { ExplorerFlowEdge } from '../../domain/dspark-graph';
 
 export default function DsparkEdge({
   id,
@@ -14,81 +13,42 @@ export default function DsparkEdge({
   style,
   markerEnd,
   label,
-}: EdgeProps<DsparkFlowEdge>) {
-  let path = '';
-  let labelX = 0;
-  let labelY = 0;
+}: EdgeProps<ExplorerFlowEdge>) {
+  let [path, x, y] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+    sourcePosition,
+    targetPosition,
+    borderRadius: 8,
+    offset: 24,
+  });
 
-  if (data?.laneX !== undefined && data.laneSide === 'left') {
-    const lane = data.laneX;
-    const r = 10;
-    const dirY = targetY < sourceY ? -1 : 1;
-    if (Math.abs(targetY - sourceY) < r * 2) {
-      path = `M ${sourceX} ${sourceY} H ${lane} V ${targetY} H ${targetX}`;
-    } else {
-      path = `M ${sourceX} ${sourceY} H ${lane + r} Q ${lane} ${sourceY} ${lane} ${sourceY + dirY * r} V ${targetY - dirY * r} Q ${lane} ${targetY} ${lane + r} ${targetY} H ${targetX}`;
-    }
-    labelX = data.isCycleBack ? lane : lane - 6;
-    labelY = data.isCycleBack
-      ? (sourceY + targetY) / 2
-      : sourceY + dirY * Math.min(Math.abs(targetY - sourceY) * 0.42, 34 + (data.busLaneIdx ?? 0) * 22);
-  } else if (data?.laneX !== undefined) {
-    const lane = data.laneX;
-    const r = 10;
-    const dirY = targetY >= sourceY ? 1 : -1;
-    if (Math.abs(targetY - sourceY) < r * 2) {
-      path = `M ${sourceX} ${sourceY} H ${lane} V ${targetY} H ${targetX}`;
-    } else {
-      path = `M ${sourceX} ${sourceY} H ${lane - r} Q ${lane} ${sourceY} ${lane} ${sourceY + dirY * r} V ${targetY - dirY * r} Q ${lane} ${targetY} ${lane - r} ${targetY} H ${targetX}`;
-    }
-    labelX = lane + 6;
-    labelY = data.isBus
-      ? sourceY + dirY * Math.min(Math.abs(targetY - sourceY) * 0.5, 28 + (data.busLaneIdx ?? 0) * 24)
-      : (sourceY + targetY) / 2;
-  } else {
-    [path, labelX, labelY] = getSmoothStepPath({
-      sourceX,
-      sourceY,
-      targetX,
-      targetY,
-      sourcePosition,
-      targetPosition,
-      borderRadius: 9,
-      offset: 20,
-    });
+  if (data?.lane !== undefined) {
+    const lane = data.lane;
+    path =
+      targetPosition === Position.Right
+        ? `M ${sourceX} ${sourceY} ${sourcePosition === Position.Right ? '' : `V ${sourceY + 24}`} H ${lane} V ${targetY} H ${targetX}`
+        : `M ${sourceX} ${sourceY} V ${sourceY + 16} Q ${sourceX} ${sourceY + 24} ${sourceX + 8} ${sourceY + 24} H ${lane - 8} Q ${lane} ${sourceY + 24} ${lane} ${sourceY + 32} V ${targetY - 32} Q ${lane} ${targetY - 24} ${lane - 8} ${targetY - 24} H ${targetX + 8} Q ${targetX} ${targetY - 24} ${targetX} ${targetY - 16} V ${targetY}`;
+    x = lane + 8;
+    y = (sourceY + targetY) / 2;
   }
-
-  const labelTransform =
-    data?.laneX !== undefined && data.laneSide === 'right'
-      ? `translate(0%, -50%) translate(${labelX}px, ${labelY}px)`
-      : data?.laneX !== undefined && data.laneSide === 'left' && !data.isCycleBack
-        ? `translate(-100%, -50%) translate(${labelX}px, ${labelY}px)`
-        : `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`;
 
   return (
     <>
-      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={16} />
+      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} interactionWidth={14} />
       {label && (
         <EdgeLabelRenderer>
           <span
-            className={[
-              'dspark-edge-label',
-              data?.active ? 'is-active' : '',
-              data?.isBus ? 'is-bus' : '',
-              data?.isMaskBus ? 'is-mask-bus' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
+            className="tensor-edge-label"
             style={{
-              transform: labelTransform,
+              transform: `translate(-50%,-50%) translate(${x}px,${y}px)`,
               opacity: style?.opacity,
+              color: String(style?.stroke ?? '#607d9c'),
             }}
           >
-            {typeof label === 'string' && label.startsWith('$') && label.endsWith('$') ? (
-              <Formula latex={label.slice(1, -1)} inline />
-            ) : (
-              String(label)
-            )}
+            {String(label)}
           </span>
         </EdgeLabelRenderer>
       )}

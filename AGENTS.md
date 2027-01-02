@@ -21,7 +21,7 @@
 
 ---
 
-## 二、核心架构与功能模块索引（截至 v0.1.47）
+## 二、核心架构与功能模块索引（截至 v0.1.48）
 
 ### 1. 导图画布、多父图结构与资源空间管理
 - **节点类型**（`src/domain/types.ts`、`src/components/MindNode.tsx`）：`text`（文字）、`card`（富媒体 Markdown 卡片，无单卡块数或字数上限）、`image`（无损原图节点）、`pdf`（PDF 论文节点，双击在顶栏打开 `PdfWorkspace.tsx` 独立阅读标签页）、`video`（本地 H.264 MP4 节点）。
@@ -30,7 +30,7 @@
 - **二次确认与引用计数清理**（`src/actions.ts`、`src-tauri/src/documents.rs`）：删除节点前统计子树与卡片内嵌媒体空间，确认后按全库引用计数自动清理无引用的 `assets/` 与 `thumbs/` 磁盘文件（共享媒体安全保留）。
 - **「蜂窝探照灯迷雾」知识网络工作区**（`v0.1.37 ~ v0.1.45`，`src/domain/network.ts`、`src/components/KnowledgeNetwork.tsx`、`src/styles-network.css`、`docs/knowledge-network.md`）：首页「创建新的思维导图」右侧并列「创建新的知识网络」入口（`docKind: 'network'`）；以「我做的核心事项」为起点在**交错蜂窝固定世界坐标**上向外自由延展问题节点并支持允许成环的球网状关联边（`networkEdges`）、绿/橙/红/紫四色视觉分类与 `✕ / ○ / ✓` 每日自测掌握符号；画布采用**视野探照灯跳数迷雾**（中心纯 `✓` 圆形图标无冗余统计文字、与 `1/2` 层 `100%` 清晰不变浅、`3` 层虚线半透明 `42%`、`4` 层微弱 `16%`、`5+` 层隐藏 `0%`，仅将连接上一中心节点的连线本身改为红线而不加遮挡气泡或改变节点四色边框），支持**鼠标拖动视野自动聚焦屏幕中心节点**、**单击节点仅点亮不变浅（`📌 点亮`）**、**双击节点平滑移至视野正中心**，以及点击**「连线」进入全图 100% 可见自由拖动连断模式**；配左上角可折叠/可最小化目录树、右上角全网检索、左下角真实空间雷达与右侧极简「展开全文」悬浮卡片（旧版双版本正文自动无损合并，旧版零点坐标自动展开至蜂窝网格）。
 
-- **「DSpark 架构图」多级张量流架构画布**（`v0.1.46 ~ v0.1.47`，`src/domain/dspark-graph.ts`、`src/domain/dspark-cases.ts`、`src/components/DsparkWorkspace.tsx`、`src/components/dspark/*`、`src/styles-dspark.css`、`docs/dspark-architecture.md`）：首页顶部并列第 3 张独立工作区入口卡片（挂载顶栏持久标签）；严格对齐 `deepseek-ai/DeepSpec` 默认配置（`Qwen3-8B/14B + VanillaMarkov + AcceptRatePredictor`），采用**全画幅纯净中心画布 + 按需分层披露**设计——顶层为无公式噪音的双行无截断浅彩模块卡、底部输出张量胶囊与五色语义维度（`B/H/T/D/V`），支持点击 `›` **多级原地容器展开**（下钻至 `RMSNorm`、`Qwen3DSparkAttention` 尾部切片 RoPE 与双源拼接 KV、`SwiGLU`、圆形 `+`/`⊙` 算子及 `.detach()` 虚线截断梯度卡）、`5× Qwen3DSparkDecoderLayer` 内置 **「单层循环 ×5（`L0..L4`）⇄ 5层串联母线（直观对照草稿流 `h` 串行与右侧 `C_target`/`M_flex` 并联只读广播）」** 一键切换、Sugiyama 四遍重心防交叉自动布局与左右最近外侧母线分流、`⤢` 子图独立聚焦面包屑及双击检视 `DeepSpec` Python 源码与公式绑定详情（`dspark-cases.ts` 保留完整算子数值推演引擎供后续具体 Case 视图扩展）。
+- **「DSpark 架构图」原版逐变量演化画布**（`v0.1.46 ~ v0.1.48`，`src/domain/dspark-graph.ts`、`src/domain/dspark-cases.ts`、`src/components/DsparkWorkspace.tsx`、`src/components/dspark/*`、`src/styles-dspark.css`、`docs/dspark-architecture.md`）：首页顶部并列第 3 张独立工作区入口卡片（挂载顶栏持久标签）；完整沿用早期模型架构分支经典的 **`Recipe` + `TensorNode` + `20px \displaystyle` 公式卡 + `EndpointPreview` + `RepeatGuide`** 逐变量演化体系，隐藏左侧栏与顶部工具栏（仅左下角保留迷你 `推理/训练` 与 `Qwen3-14B/8B` 切换胶囊），将 `deepseek-ai/DeepSpec` 推理与训练的每一个权重、线性投影、四级嵌套 `RMSNorm` / 尾部切片 `RoPE` / 双源 KV 拼接 / `crop(start)` / `VanillaMarkov` `W1/W2` / 置信度拼接与位置衰减混合损失拆解为具体整数形状变量卡，支持 `RepeatGuide` 切层与 5 层串联展开，且最里层叶子节点禁用双击跳入独立详情页。
 
 ### 2. Typora 级 Markdown 编辑、扩展语法与源码双向同步
 - **编辑器内核与无干扰输入**（`src/components/Editor.tsx`、`src/components/TyporaExtensions.ts`、`src/domain/input-hygiene.ts`、`src-tauri/src/lib.rs`）：基于 Tiptap 3 / ProseMirror，行内代码 `RichCodeMark` 解除与加粗/斜体/链接/高亮/评论的互斥（完整兼容 Gemini 网页复合格式粘贴）；全应用输入面与 macOS `WKWebView` 应用域（`disable_macos_webview_autocorrect`）三层关闭系统英文自动拼写更正与智能标点替换（拦截非 IME `insertReplacementText`，杜绝 `dspark` → `Spark` 乱改技术术语，仅公式弹窗保留 LaTeX 中文输入法语法纠错）。
