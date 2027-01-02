@@ -19,6 +19,7 @@ import DefaultNodeKind from './components/DefaultNodeKind';
 import ParentsEditor from './components/ParentsEditor';
 import ImageViewer from './components/ImageViewer';
 import CommentOverlay from './components/CommentPopover';
+import { tryHandleCommentEditorHistory } from './components/CommentExtension';
 import MathPopover from './components/MathPopover';
 import {installMarkdownSelection} from './components/markdown-selection';
 import {installGlobalNoAutocorrectGuard} from './domain/input-hygiene';
@@ -146,6 +147,7 @@ export default function App() {
       void listen<string>('open-project',event=>void importProject(event.payload)).then(fn=>disposeProject=fn);
       void listen<'undo'|'redo'>('qingtu-history',event=>{
         if(compositionActive.current||getState().busy||document.querySelector('dialog[open]'))return;
+        if(tryHandleCommentEditorHistory(event.payload))return;
         const active=document.activeElement;
         if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement){
           if(active.closest('.comment-popover,.math-popover,.search-field,.network-finder-input,.pdf-workspace')||active.getAttribute('data-uncommitted-error')==='true'){

@@ -9,6 +9,11 @@ import {
   updateCommentInBody,
 } from '../src/domain/comment';
 import { validateBody } from '../src/domain/body';
+import {
+  isCommentDocEmpty,
+  parseCommentMarkdown,
+  serializeCommentMarkdown,
+} from '../src/domain/comment-markdown';
 import { parseMarkdownDocument, serializeMarkdownDocument } from '../src/domain/markdown-document';
 import { markdownPaste } from '../src/domain/markdown-paste';
 import { bodyExtensions } from '../src/components/Editor';
@@ -227,5 +232,72 @@ describe('彩虹文字批注（数据模型、源码双向转换与编辑器事�
     queuePendingBodyPaste('node-card-1', '来自剪贴板的段落');
     expect(takePendingBodyPaste('node-card-1')).toBe('来自剪贴板的段落');
     expect(takePendingBodyPaste('node-card-1')).toBeUndefined();
+  });
+
+  it('评论内容支持完整 Markdown（粗体、代码、LaTeX 公式、多级列表、待办、代码块）无损解析与序列化，且绝不残留 qingtu-node-json', () => {
+    const mdComment = [
+      '通常取 $\\frac{2}{3}$ 标准 **FFN** 的 `intermediate_size`（见 ==SwiGLU==）：',
+      '',
+      '- [ ] 核对 $W_{\\mathrm{gate}} \\in \\mathbb{R}^{d \\times I}$ 梯度 $\\nabla x$',
+      '- [x] 验证计算量守恒',
+      '',
+      '```python',
+      'hidden_dim = int(2 * 4 * d / 3)',
+      '```',
+    ].join('\n');
+
+    const parsedComment = parseCommentMarkdown(mdComment);
+    expect(isCommentDocEmpty(parsedComment)).toBe(false);
+
+    const roundTrippedComment = serializeCommentMarkdown(parsedComment);
+    expect(roundTrippedComment).not.toContain('qingtu-node-json');
+    expect(roundTrippedComment).toContain('$\\frac{2}{3}$');
+    expect(roundTrippedComment).toContain('**FFN**');
+    expect(roundTrippedComment).toContain('`intermediate_size`');
+    expect(roundTrippedComment).toContain('==SwiGLU==');
+    expect(roundTrippedComment).toContain('- [ ] 核对');
+    expect(roundTrippedComment).toContain('```python');
+
+    // Embed inside outer document comment mark and round-trip through full document Markdown!
+    const hostDoc: RichNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: '但它的' },
+            {
+              type: 'text',
+              text: '中间维度会被缩小',
+              marks: [{ type: 'comment', attrs: { id: 'cm_md1', text: roundTrippedComment, color: 'green' } }],
+            },
+            { type: 'text', text: '以平衡参数量。' },
+          ],
+        },
+      ],
+    };
+
+    const fullDocMd = serializeMarkdownDocument(hostDoc);
+    expect(fullDocMd).not.toContain('qingtu-node-json');
+    const reparsedHost = parseMarkdownDocument(fullDocMd);
+    const span = reparsedHost.content![0].content!.find(n => n.text === '中间维度会被缩小')!;
+    const mark = span.marks!.find(m => m.type === 'comment')!;
+    expect(mark.attrs?.color).toBe('green');
+    expect(mark.attrs?.text).toBe(roundTrippedComment);
+
+    // Empty paragraphs or edge-spaced bold never emit qingtu-node-json
+    expect(isCommentDocEmpty({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe(true);
+    expect(serializeCommentMarkdown({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe('');
+    const edgeSpaced: RichNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: ' 粗体词 ', marks: [{ type: 'bold' }] }],
+        },
+        { type: 'paragraph' },
+      ],
+    };
+    expect(serializeCommentMarkdown(edgeSpaced)).toBe('**粗体词**');
   });
 });

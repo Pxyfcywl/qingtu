@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.1.51 · 原位文字评论极简 Markdown 升级与 DSpark 严格单向零折返多色连线优化
+
+2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。
+
+- **原位文字评论无图标栏极简 Markdown 编辑与渲染**：新增 `src/domain/comment-markdown.ts` 与按需懒加载的 `src/components/CommentMarkdownEditor.tsx`（保持冷启动零公式包预载不变量），并升级 `CommentPopover.tsx`、`CommentExtension.ts`、`App.tsx`、`MarkdownPresentation.tsx` 与 `styles-comments.css`；保持无繁琐格式图标栏的清爽气泡外观，完整支持 Typora 级即时 Markdown 输入、网页富文本/手动拖选公式 `⌘V` 与右键「粘贴」、浏览态 `<RichContent>` 渲染（含评论内 `- [ ]` 待办直接勾选持久化）、公式编辑浮窗共存及评论框内独立 `⌘Z / ⇧⌘Z` 撤销重做。
+- **DSpark 严格从左往右「零折返连线」与 DSATUR 多色变量布线**：重构 `src/domain/dspark-graph.ts`、`src/components/dspark/DsparkEdge.tsx` 与 `src/styles-dspark.css`；将全部同列依赖拆分为严格向右推进的独立列（推理 `23` 列 `0..22`、训练 `16` 列 `0..15`，编译器级强制 `f.col > sv.col` 并通过全图非回环边 `dx >= 0` 单调不变量单测）；引入最短曼哈顿距离顶/底总线归属、VLSI 跨度嵌套排轨与巷道左出右入分道，并基于 DSATUR 冲突图着色为每个源变量分配互斥高对比连线色与同色总线胶囊（多输入公式所有入线 100% 异色，单击流向高亮时保留各变量专属彩色并淡化无关分支）。
+
+158 项前端单元测试（33 个测试套件）、Playwright 浏览器端到端回归与 34 项 Rust 后端单元测试通过；macOS 构建通过 `codesign --strict` 签名校验、`hdiutil verify` 镜像校验与编译路径脱敏检查。
+
 ## v0.1.50 · DSpark 草稿序列两步拼装拆分与全图公式符号 100% 闭合性对齐
 
 2027-01-02，公开发布（macOS Apple Silicon 原生安装包 + 跨平台源码）。

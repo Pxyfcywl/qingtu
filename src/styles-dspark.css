@@ -418,15 +418,19 @@
 }
 
 .dspark-bus-pill.is-bus {
-  background: #eef4fb;
-  border: 1px solid #bdd0e4;
-  color: #2d5580;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.25px solid #2563eb;
+  color: #2563eb;
+  box-shadow: 0 1px 4px rgba(31, 54, 77, 0.08);
 }
 
 .dspark-bus-pill.is-bus code {
   font-family: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 650;
+  color: inherit;
+  background: transparent;
+  padding: 0;
 }
 
 .dspark-bus-pill.is-loopback {

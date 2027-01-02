@@ -117,13 +117,36 @@ export interface Waypoint {
   y: number;
 }
 
+export const SCHEMATIC_WIRE_PALETTE = [
+  '#2563eb', // Royal Blue
+  '#0d9488', // Teal
+  '#7c3aed', // Vivid Violet
+  '#e11d48', // Crimson Rose
+  '#16a34a', // Emerald Green
+  '#d97706', // Warm Amber
+  '#0284c7', // Cerulean Sky
+  '#c026d3', // Magenta Fuchsia
+  '#4f46e5', // Deep Indigo
+  '#b45309', // Copper Rust
+  '#059669', // Jade
+  '#9333ea', // Amethyst
+] as const;
+
+export interface BusPillAnchor {
+  text: string;
+  x: number;
+  y: number;
+}
+
 export interface DsparkSchematicEdgeData extends Record<string, unknown> {
   waypoints: Waypoint[];
+  wireColor: string;
   isAssignment?: boolean;
   isLoopBack?: boolean;
   isBus?: boolean;
   busLabel?: string;
   busLabelPos?: Waypoint;
+  busPills?: BusPillAnchor[];
   sourceVarId: string;
   targetNodeId: string;
   active?: boolean;
@@ -310,84 +333,22 @@ class SchematicBuilder {
     }
     for (const list of colRows.values()) list.sort((a, b) => a - b);
 
-    // Count inter-column wire density so open vertical alleys never crowd parallel traces
-    const alleyWireCounts = new Array<number>(maxCol + 2).fill(0);
-    const upperBusSources: string[] = [];
-    const lowerBusSources: string[] = [];
-    const intraLoopBottomSkips: { fId: string; srcId: string; loopId: string }[] = [];
-
-    // Estimate preliminary vertical order of vars in their column to decide upper vs lower bus
-    const varNormRow = new Map<string, number>();
-    for (const v of this.vars.values()) {
-      const rows = colRows.get(v.col) ?? [0];
-      const idx = rows.indexOf(v.row);
-      varNormRow.set(v.id, rows.length <= 1 ? 0.3 : idx / (rows.length - 1));
-    }
-
-    const inSameLoop = (colA: number, colB: number): RawLoopDef | undefined =>
-      this.loops.find(
-        (lp) => colA >= lp.startCol && colA <= lp.endCol && colB >= lp.startCol && colB <= lp.endCol
-      );
-
+    // Enforce strict Left-to-Right progression (zero fold-back / U-turn dependencies)
     for (const f of this.formulas.values()) {
       for (const srcId of f.inputs) {
         const sv = this.vars.get(srcId);
-        if (!sv) continue;
-        if (f.col === sv.col + 1) {
-          alleyWireCounts[f.col]++;
-        } else if (f.col > sv.col + 1) {
-          alleyWireCounts[sv.col + 1]++;
-          alleyWireCounts[f.col]++;
-          const sharedLoop = inSameLoop(sv.col, f.col);
-          if (sharedLoop) {
-            intraLoopBottomSkips.push({ fId: f.id, srcId, loopId: sharedLoop.id });
-          } else {
-            const norm = varNormRow.get(srcId) ?? 0.5;
-            if (norm <= 0.48) {
-              if (!upperBusSources.includes(srcId)) upperBusSources.push(srcId);
-            } else {
-              if (!lowerBusSources.includes(srcId)) lowerBusSources.push(srcId);
-            }
-          }
-        } else if (f.col === sv.col) {
-          alleyWireCounts[f.col]++;
-          alleyWireCounts[f.col + 1]++;
+        if (!sv) {
+          throw new Error(`Unknown input variable ${srcId} referenced by formula ${f.id}`);
+        }
+        if (f.col <= sv.col) {
+          throw new Error(
+            `Fold-back dependency forbidden in L->R schematic: ${srcId} (col ${sv.col}) -> ${f.id} (col ${f.col})`
+          );
         }
       }
     }
 
-    const ASSIGN_GAP = 36;
-    const OVAL_Y = 22;
-    const OVAL_H = 40;
-    const UPPER_BUS_START_Y = OVAL_Y + OVAL_H + 22;
-    const upperBusZoneH = upperBusSources.length > 0 ? upperBusSources.length * 18 + 20 : 12;
-    const LOOP_TOP_PAD = this.loops.length > 0 ? 52 : 16;
-    const CARDS_TOP_Y = UPPER_BUS_START_Y + upperBusZoneH + LOOP_TOP_PAD;
-
-    // Horizontal X coordinates of every column & inter-column routing alley
-    const colX = new Array<number>(maxCol + 1).fill(0);
-    const colW = new Array<number>(maxCol + 1).fill(0);
-    const alleyLeftX = new Array<number>(maxCol + 1).fill(0); // Alley before col c
-    const alleyWidth = new Array<number>(maxCol + 1).fill(0);
-
-    let curX = 36;
-    for (let c = 0; c <= maxCol; c++) {
-      if (c > 0) {
-        // Extra margin when crossing a loop frame left/right boundary
-        const crossesLoopBorder = this.loops.some((lp) => lp.startCol === c || lp.endCol === c - 1);
-        const wCount = alleyWireCounts[c];
-        const aW = Math.max(76, 44 + wCount * 15) + (crossesLoopBorder ? 28 : 0);
-        alleyLeftX[c] = curX;
-        alleyWidth[c] = aW;
-        curX += aW;
-      }
-      colX[c] = curX;
-      colW[c] = colFormulaW[c] > 0 ? colFormulaW[c] + ASSIGN_GAP + colVarW[c] : colVarW[c];
-      curX += colW[c];
-    }
-    const totalCanvasWidth = curX + 48;
-
-    // Vertical Y placement of rows in each column (vertically centered & balanced!)
+    // Precompute column row heights & relative Y centers [0..maxBodyH] (independent of CARDS_TOP_Y)
     const ROW_GAP = 32;
     const formulaByColRow = new Map<string, RawFormulaSpec>();
     for (const f of this.formulas.values()) formulaByColRow.set(`${f.col}:${f.row}`, f);
@@ -408,7 +369,10 @@ class SchematicBuilder {
         const f = formulaByColRow.get(k);
         const vs = varsByColRow.get(k) ?? [];
         const fH = f ? formulaSizes.get(f.id)!.height : 0;
-        const vStackH = vs.reduce((s, v, idx) => s + varSizes.get(v.id)!.height + (idx > 0 ? 14 : 0), 0);
+        const vStackH = vs.reduce(
+          (s, v, idx) => s + varSizes.get(v.id)!.height + (idx > 0 ? 14 : 0),
+          0
+        );
         const rH = Math.max(64, fH, vStackH);
         colRowHeights.set(k, rH);
         sumH += rH;
@@ -419,9 +383,156 @@ class SchematicBuilder {
 
     const maxBodyH = Math.max(360, ...colTotalH);
 
-    // Exact node positions & guaranteed-empty inter-row horizontal corridor Y
+    const relCenterY = new Map<string, number>();
+    for (let c = 0; c <= maxCol; c++) {
+      const rows = colRows.get(c) ?? [];
+      let y = (maxBodyH - colTotalH[c]) / 2;
+      for (const r of rows) {
+        const k = `${c}:${r}`;
+        const rH = colRowHeights.get(k)!;
+        const centerY = y + rH / 2;
+        const f = formulaByColRow.get(k);
+        const vs = varsByColRow.get(k) ?? [];
+        if (f) relCenterY.set(f.id, centerY);
+        if (vs.length === 1) {
+          relCenterY.set(vs[0].id, centerY);
+        } else if (vs.length > 1) {
+          const stackH = vs.reduce(
+            (s, v, idx) => s + varSizes.get(v.id)!.height + (idx > 0 ? 14 : 0),
+            0
+          );
+          let vy = centerY - stackH / 2;
+          for (const v of vs) {
+            const vH = varSizes.get(v.id)!.height;
+            relCenterY.set(v.id, vy + vH / 2);
+            vy += vH + 14;
+          }
+        }
+        y += rH + ROW_GAP;
+      }
+    }
+
+    const inSameLoop = (colA: number, colB: number): RawLoopDef | undefined =>
+      this.loops.find(
+        (lp) => colA >= lp.startCol && colA <= lp.endCol && colB >= lp.startCol && colB <= lp.endCol
+      );
+
+    // Partition multi-column skip sources into intra-loop bottom skips vs upper/lower global buses
+    const busTargetsBySrc = new Map<string, RawFormulaSpec[]>();
+    const intraLoopBottomSkips: { fId: string; srcId: string; loopId: string; span: number }[] = [];
+
+    // Track exact distinct vertical lane keys per alley c:
+    // - left group: signals exiting col (c - 1) (adjacent and/or bus-rise share one spine per srcId)
+    // - right group: bus-drop signals entering formulas in col c from col <= (c - 2)
+    const alleyLeftSources = new Map<number, string[]>();
+    const alleyRightDrops = new Map<number, string[]>();
+    const addUnique = (map: Map<number, string[]>, col: number, val: string) => {
+      const list = map.get(col) ?? [];
+      if (!list.includes(val)) list.push(val);
+      map.set(col, list);
+    };
+
+    for (const f of this.formulas.values()) {
+      for (const srcId of f.inputs) {
+        const sv = this.vars.get(srcId)!;
+        if (f.col === sv.col + 1) {
+          addUnique(alleyLeftSources, f.col, srcId);
+        } else {
+          addUnique(alleyLeftSources, sv.col + 1, srcId);
+          addUnique(alleyRightDrops, f.col, srcId);
+          const sharedLoop = inSameLoop(sv.col, f.col);
+          if (sharedLoop) {
+            intraLoopBottomSkips.push({
+              fId: f.id,
+              srcId,
+              loopId: sharedLoop.id,
+              span: f.col - sv.col,
+            });
+          } else {
+            busTargetsBySrc.set(srcId, [...(busTargetsBySrc.get(srcId) ?? []), f]);
+          }
+        }
+      }
+    }
+
+    // Choose upper vs lower bus by minimum vertical Manhattan excursion (avoids full-height cross-canvas drops)
+    const upperBusSources: string[] = [];
+    const lowerBusSources: string[] = [];
+    const busMaxCol = new Map<string, number>();
+
+    for (const [srcId, targets] of busTargetsBySrc) {
+      const maxTCol = Math.max(...targets.map((t) => t.col));
+      busMaxCol.set(srcId, maxTCol);
+      const sY = relCenterY.get(srcId) ?? maxBodyH / 2;
+      const costUpper =
+        sY + targets.reduce((acc, t) => acc + (relCenterY.get(t.id) ?? maxBodyH / 2), 0);
+      const costLower =
+        maxBodyH -
+        sY +
+        targets.reduce((acc, t) => acc + (maxBodyH - (relCenterY.get(t.id) ?? maxBodyH / 2)), 0);
+      if (costUpper <= costLower) {
+        upperBusSources.push(srcId);
+      } else {
+        lowerBusSources.push(srcId);
+      }
+    }
+
+    // Nested VLSI channel ordering:
+    // Upper bus: index 0 is highest (outermost) -> longest spans outside, shortest skips closest to card tops!
+    upperBusSources.sort((a, b) => {
+      const svA = this.vars.get(a)!;
+      const svB = this.vars.get(b)!;
+      const spanDiff = (busMaxCol.get(b)! - svB.col) - (busMaxCol.get(a)! - svA.col);
+      return spanDiff !== 0 ? spanDiff : svA.col - svB.col;
+    });
+    // Lower bus: index 0 is highest (closest to card bottoms) -> shortest skips inside, longest spans lowest!
+    lowerBusSources.sort((a, b) => {
+      const svA = this.vars.get(a)!;
+      const svB = this.vars.get(b)!;
+      const spanDiff = (busMaxCol.get(a)! - svA.col) - (busMaxCol.get(b)! - svB.col);
+      return spanDiff !== 0 ? spanDiff : svA.col - svB.col;
+    });
+    intraLoopBottomSkips.sort((a, b) => a.span - b.span);
+
+    const BUS_TRACK_STEP = 21;
+    const LANE_STEP = 18;
+    const ALLEY_PAD = 22;
+    const ASSIGN_GAP = 36;
+    const OVAL_Y = 22;
+    const OVAL_H = 40;
+    const UPPER_BUS_START_Y = OVAL_Y + OVAL_H + 24;
+    const upperBusZoneH =
+      upperBusSources.length > 0 ? upperBusSources.length * BUS_TRACK_STEP + 20 : 12;
+    const LOOP_TOP_PAD = this.loops.length > 0 ? 52 : 16;
+    const CARDS_TOP_Y = UPPER_BUS_START_Y + upperBusZoneH + LOOP_TOP_PAD;
+
+    // Horizontal X coordinates of every column & inter-column routing alley
+    const colX = new Array<number>(maxCol + 1).fill(0);
+    const colW = new Array<number>(maxCol + 1).fill(0);
+    const alleyLeftX = new Array<number>(maxCol + 1).fill(0); // Alley before col c
+    const alleyWidth = new Array<number>(maxCol + 1).fill(0);
+
+    let curX = 36;
+    for (let c = 0; c <= maxCol; c++) {
+      if (c > 0) {
+        const crossesLoopBorder = this.loops.some((lp) => lp.startCol === c || lp.endCol === c - 1);
+        const laneCount =
+          (alleyLeftSources.get(c)?.length ?? 0) + (alleyRightDrops.get(c)?.length ?? 0);
+        const aW =
+          Math.max(80, ALLEY_PAD * 2 + Math.max(0, laneCount - 1) * LANE_STEP) +
+          (crossesLoopBorder ? 26 : 0);
+        alleyLeftX[c] = curX;
+        alleyWidth[c] = aW;
+        curX += aW;
+      }
+      colX[c] = curX;
+      colW[c] = colFormulaW[c] > 0 ? colFormulaW[c] + ASSIGN_GAP + colVarW[c] : colVarW[c];
+      curX += colW[c];
+    }
+    const totalCanvasWidth = curX + 48;
+
+    // Exact node positions
     const nodePos = new Map<string, { x: number; y: number; width: number; height: number }>();
-    const rowTopBounds = new Map<string, number>();
 
     for (let c = 0; c <= maxCol; c++) {
       const rows = colRows.get(c) ?? [];
@@ -432,7 +543,6 @@ class SchematicBuilder {
 
       for (const r of rows) {
         const k = `${c}:${r}`;
-        rowTopBounds.set(k, y);
         const rH = colRowHeights.get(k)!;
         const centerY = y + rH / 2;
         const f = formulaByColRow.get(k);
@@ -451,7 +561,6 @@ class SchematicBuilder {
         if (vs.length === 1) {
           const v = vs[0];
           const vSz = varSizes.get(v.id)!;
-          // Standalone var in a column that also has formulas sits in the var sub-column
           const vx = hasF ? splitX + ASSIGN_GAP : colX[c] + (colVarW[c] - vSz.width) / 2;
           nodePos.set(v.id, {
             x: vx,
@@ -460,7 +569,10 @@ class SchematicBuilder {
             height: vSz.height,
           });
         } else if (vs.length > 1) {
-          const stackH = vs.reduce((s, v, idx) => s + varSizes.get(v.id)!.height + (idx > 0 ? 14 : 0), 0);
+          const stackH = vs.reduce(
+            (s, v, idx) => s + varSizes.get(v.id)!.height + (idx > 0 ? 14 : 0),
+            0
+          );
           let vy = centerY - stackH / 2;
           for (const v of vs) {
             const vSz = varSizes.get(v.id)!;
@@ -475,24 +587,30 @@ class SchematicBuilder {
     }
 
     const cardsBottomY = CARDS_TOP_Y + maxBodyH;
-    const intraSkipZoneH = intraLoopBottomSkips.length > 0 ? intraLoopBottomSkips.length * 18 + 20 : 0;
+    const intraSkipZoneH =
+      intraLoopBottomSkips.length > 0 ? intraLoopBottomSkips.length * BUS_TRACK_STEP + 20 : 0;
     const LOOP_BOTTOM_Y = cardsBottomY + intraSkipZoneH + 22;
-    const LOWER_BUS_START_Y = LOOP_BOTTOM_Y + 22;
-    const lowerBusZoneH = lowerBusSources.length > 0 ? lowerBusSources.length * 18 + 24 : 20;
+    const LOWER_BUS_START_Y = LOOP_BOTTOM_Y + 24;
+    const lowerBusZoneH =
+      lowerBusSources.length > 0 ? lowerBusSources.length * BUS_TRACK_STEP + 26 : 20;
     const totalCanvasHeight = LOWER_BUS_START_Y + lowerBusZoneH + 24;
 
     // Assign exact bus Y tracks
     const upperBusY = new Map<string, number>();
+    const busTrackIndex = new Map<string, number>();
     upperBusSources.forEach((srcId, i) => {
-      upperBusY.set(srcId, UPPER_BUS_START_Y + i * 18);
+      upperBusY.set(srcId, UPPER_BUS_START_Y + i * BUS_TRACK_STEP);
+      busTrackIndex.set(srcId, i);
     });
     const lowerBusY = new Map<string, number>();
     lowerBusSources.forEach((srcId, i) => {
-      lowerBusY.set(srcId, LOWER_BUS_START_Y + i * 18);
+      lowerBusY.set(srcId, LOWER_BUS_START_Y + i * BUS_TRACK_STEP);
+      busTrackIndex.set(srcId, i);
     });
     const intraSkipY = new Map<string, number>();
     intraLoopBottomSkips.forEach((item, i) => {
-      intraSkipY.set(`${item.srcId}->${item.fId}`, cardsBottomY + 14 + i * 18);
+      intraSkipY.set(`${item.srcId}->${item.fId}`, cardsBottomY + 15 + i * BUS_TRACK_STEP);
+      busTrackIndex.set(item.srcId, i);
     });
 
     // Build dependency maps & modal details
@@ -557,20 +675,134 @@ class SchematicBuilder {
       downstreamOf.set(itemId, walkReach(itemId, directAdj));
     }
 
-    // Allocate distinct X lanes inside each vertical alley so vertical segments never collide
-    const alleyUsedCount = new Array<number>(maxCol + 2).fill(0);
-    const alleySourceRiseLane = new Map<string, number>();
-    const allocAlleyX = (alleyCol: number, sharedKey?: string): number => {
-      if (sharedKey && alleySourceRiseLane.has(`${alleyCol}::${sharedKey}`)) {
-        return alleySourceRiseLane.get(`${alleyCol}::${sharedKey}`)!;
+    // Pre-allocate exact, non-overlapping X lanes in every vertical alley c:
+    // Left half of alley c = signals exiting col (c - 1) (ordered top-to-bottom by source Y);
+    // Right half of alley c = bus-drop signals entering col c (ordered by bus approach Y).
+    const alleyLaneX = new Map<string, number>();
+    for (let c = 1; c <= maxCol; c++) {
+      const leftSrcs = [...(alleyLeftSources.get(c) ?? [])].sort(
+        (a, b) => (nodePos.get(a)?.y ?? 0) - (nodePos.get(b)?.y ?? 0)
+      );
+      const rightDrops = [...(alleyRightDrops.get(c) ?? [])].sort((a, b) => {
+        const yA = upperBusY.get(a) ?? lowerBusY.get(a) ?? (nodePos.get(a)?.y ?? 0);
+        const yB = upperBusY.get(b) ?? lowerBusY.get(b) ?? (nodePos.get(b)?.y ?? 0);
+        return yA - yB;
+      });
+      const base = alleyLeftX[c] + ALLEY_PAD;
+      let laneIdx = 0;
+      for (const srcId of leftSrcs) {
+        alleyLaneX.set(`${c}::left::${srcId}`, base + laneIdx * LANE_STEP);
+        laneIdx++;
       }
-      const idx = alleyUsedCount[alleyCol]++;
-      const base = alleyLeftX[alleyCol] ?? 18;
-      const w = alleyWidth[alleyCol] ?? 76;
-      const x = Math.min(base + w - 14, base + 18 + idx * 14);
-      if (sharedKey) alleySourceRiseLane.set(`${alleyCol}::${sharedKey}`, x);
-      return x;
+      for (const srcId of rightDrops) {
+        alleyLaneX.set(`${c}::drop::${srcId}`, base + laneIdx * LANE_STEP);
+        laneIdx++;
+      }
+    }
+
+    // Conflict-free DSATUR graph coloring over variables so co-occurring wires ALWAYS have distinct colors
+    const allVarIds = [...this.vars.keys()];
+    const conflictWeight = new Map<string, Map<string, number>>();
+    for (const vid of allVarIds) conflictWeight.set(vid, new Map());
+    const addConflict = (a: string, b: string, w: number) => {
+      if (a === b) return;
+      const ma = conflictWeight.get(a)!;
+      const mb = conflictWeight.get(b)!;
+      ma.set(b, Math.max(ma.get(b) ?? 0, w));
+      mb.set(a, Math.max(mb.get(a) ?? 0, w));
     };
+
+    // 1) Hardest constraint (w=100): inputs feeding the same formula MUST have pairwise distinct colors
+    for (const f of this.formulas.values()) {
+      for (let i = 0; i < f.inputs.length; i++) {
+        for (let j = i + 1; j < f.inputs.length; j++) {
+          addConflict(f.inputs[i], f.inputs[j], 100);
+        }
+      }
+      const outs = [f.outputVarId, ...(f.extraOutputVarIds ?? [])];
+      for (let i = 0; i < outs.length; i++) {
+        for (let j = i + 1; j < outs.length; j++) {
+          addConflict(outs[i], outs[j], 80);
+        }
+      }
+    }
+    // 2) Strong constraint (w=30): wires sharing any vertical alley
+    for (let c = 1; c <= maxCol; c++) {
+      const inAlley = [
+        ...(alleyLeftSources.get(c) ?? []),
+        ...(alleyRightDrops.get(c) ?? []),
+      ];
+      for (let i = 0; i < inAlley.length; i++) {
+        for (let j = i + 1; j < inAlley.length; j++) {
+          addConflict(inAlley[i], inAlley[j], 30);
+        }
+      }
+    }
+    // 3) Medium constraint (w=12): wires sharing the upper or lower horizontal bus corridor
+    for (const group of [upperBusSources, lowerBusSources]) {
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length; j++) {
+          addConflict(group[i], group[j], 12);
+        }
+      }
+    }
+    // 4) Soft constraint (w=4): variables residing in the same column
+    for (let i = 0; i < allVarIds.length; i++) {
+      for (let j = i + 1; j < allVarIds.length; j++) {
+        if (this.vars.get(allVarIds[i])!.col === this.vars.get(allVarIds[j])!.col) {
+          addConflict(allVarIds[i], allVarIds[j], 4);
+        }
+      }
+    }
+
+    const varColorIdx = new Map<string, number>();
+    const colorUsageCount = new Array<number>(SCHEMATIC_WIRE_PALETTE.length).fill(0);
+    const uncolored = new Set<string>(allVarIds);
+    while (uncolored.size > 0) {
+      // Pick variable with highest hard-neighbor saturation, then highest total conflict weight
+      let bestVar = '';
+      let bestSat = -1;
+      let bestDeg = -1;
+      for (const vid of uncolored) {
+        const usedNeighborColors = new Set<number>();
+        let weightedDeg = 0;
+        for (const [nb, w] of conflictWeight.get(vid)!) {
+          weightedDeg += w;
+          if (varColorIdx.has(nb) && w >= 30) {
+            usedNeighborColors.add(varColorIdx.get(nb)!);
+          }
+        }
+        if (
+          usedNeighborColors.size > bestSat ||
+          (usedNeighborColors.size === bestSat && weightedDeg > bestDeg)
+        ) {
+          bestVar = vid;
+          bestSat = usedNeighborColors.size;
+          bestDeg = weightedDeg;
+        }
+      }
+
+      let bestColor = 0;
+      let bestPenalty = Number.POSITIVE_INFINITY;
+      for (let cIdx = 0; cIdx < SCHEMATIC_WIRE_PALETTE.length; cIdx++) {
+        let penalty = colorUsageCount[cIdx] * 0.25;
+        for (const [nb, w] of conflictWeight.get(bestVar)!) {
+          if (varColorIdx.get(nb) === cIdx) {
+            penalty += w >= 100 ? 1_000_000 : w * 10;
+          }
+        }
+        if (penalty < bestPenalty) {
+          bestPenalty = penalty;
+          bestColor = cIdx;
+        }
+      }
+      varColorIdx.set(bestVar, bestColor);
+      colorUsageCount[bestColor]++;
+      uncolored.delete(bestVar);
+    }
+
+    const getVarWireColor = (vid: string): string =>
+      SCHEMATIC_WIRE_PALETTE[varColorIdx.get(vid) ?? 0];
 
     // Sort each formula's incoming ports from top to bottom by incoming approach Y!
     const formulaInPorts = new Map<string, string[]>();
@@ -579,13 +811,12 @@ class SchematicBuilder {
     const varOutPorts = new Map<string, string[]>();
 
     const edges: DsparkFlowEdge[] = [];
-    const busTrunkLabeled = new Set<string>();
+    const busLabeledXs = new Map<string, number[]>();
     const loopTargetFormulaMap = new Map<string, RawLoopDef>();
     for (const lp of this.loops) loopTargetFormulaMap.set(lp.toFormulaId, lp);
 
     for (const f of this.formulas.values()) {
       const fBox = nodePos.get(f.id)!;
-      // Determine approach Y for each input so ports don't cross right at the formula's left border
       const sortedInputs = [...f.inputs].sort((a, b) => {
         const approachY = (srcId: string) => {
           const sv = this.vars.get(srcId)!;
@@ -594,9 +825,6 @@ class SchematicBuilder {
             if (intraSkipY.has(`${srcId}->${f.id}`)) return intraSkipY.get(`${srcId}->${f.id}`)!;
             if (upperBusY.has(srcId)) return upperBusY.get(srcId)!;
             if (lowerBusY.has(srcId)) return lowerBusY.get(srcId)!;
-          }
-          if (f.col === sv.col) {
-            return (rowTopBounds.get(`${f.col}:${f.row}`) ?? fBox.y) - ROW_GAP / 2;
           }
           return sBox.y + sBox.height / 2;
         };
@@ -614,6 +842,7 @@ class SchematicBuilder {
         const pIdx = hasLoopPort ? rawIdx + 1 : rawIdx;
         const sv = this.vars.get(srcId)!;
         const sBox = nodePos.get(srcId)!;
+        const wireColor = getVarWireColor(srcId);
         const outPortId = 'out:main';
         if (!(varOutPorts.get(srcId) ?? []).includes(outPortId)) {
           varOutPorts.set(srcId, [...(varOutPorts.get(srcId) ?? []), outPortId]);
@@ -628,30 +857,16 @@ class SchematicBuilder {
         let isBus = false;
         let busLabel: string | undefined;
         let busLabelPos: Waypoint | undefined;
+        const busPills: BusPillAnchor[] = [];
 
         if (f.col === sv.col + 1) {
           // Clean adjacent-column Z-trace / shared vertical fan-out spine in the open alley
-          const lx = allocAlleyX(f.col, `${srcId}->adj`);
+          const lx =
+            alleyLaneX.get(`${f.col}::left::${srcId}`) ?? alleyLeftX[f.col] + ALLEY_PAD;
           waypoints = [
             { x: sx, y: sy },
             { x: lx, y: sy },
             { x: lx, y: ty },
-            { x: tx, y: ty },
-          ];
-        } else if (f.col === sv.col) {
-          // Box-free same-column route: right alley -> empty inter-row gap -> left alley -> formula port
-          const rightX =
-            f.col < maxCol
-              ? allocAlleyX(f.col + 1, `same-r:${srcId}`)
-              : colX[f.col] + colW[f.col] + 18;
-          const leftX = f.col > 0 ? allocAlleyX(f.col, `same-l:${srcId}`) : colX[f.col] - 18;
-          const gapY = (rowTopBounds.get(`${f.col}:${f.row}`) ?? fBox.y) - ROW_GAP / 2 + rawIdx * 4;
-          waypoints = [
-            { x: sx, y: sy },
-            { x: rightX, y: sy },
-            { x: rightX, y: gapY },
-            { x: leftX, y: gapY },
-            { x: leftX, y: ty },
             { x: tx, y: ty },
           ];
         } else {
@@ -659,9 +874,16 @@ class SchematicBuilder {
           isBus = true;
           const skipKey = `${srcId}->${f.id}`;
           const trackY =
-            intraSkipY.get(skipKey) ?? upperBusY.get(srcId) ?? lowerBusY.get(srcId) ?? UPPER_BUS_START_Y;
-          const riseX = allocAlleyX(sv.col + 1, `bus-rise:${srcId}`);
-          const dropX = allocAlleyX(f.col, `bus-drop:${srcId}`);
+            intraSkipY.get(skipKey) ??
+            upperBusY.get(srcId) ??
+            lowerBusY.get(srcId) ??
+            UPPER_BUS_START_Y;
+          const riseX =
+            alleyLaneX.get(`${sv.col + 1}::left::${srcId}`) ??
+            alleyLeftX[sv.col + 1] + ALLEY_PAD;
+          const dropX =
+            alleyLaneX.get(`${f.col}::drop::${srcId}`) ??
+            alleyLeftX[f.col] + alleyWidth[f.col] - ALLEY_PAD;
           waypoints = [
             { x: sx, y: sy },
             { x: riseX, y: sy },
@@ -670,10 +892,34 @@ class SchematicBuilder {
             { x: dropX, y: ty },
             { x: tx, y: ty },
           ];
-          if (!busTrunkLabeled.has(srcId)) {
-            busTrunkLabeled.add(srcId);
-            busLabel = sv.aliasTo ?? sv.name;
-            busLabelPos = { x: riseX + Math.min(140, (dropX - riseX) * 0.35), y: trackY };
+
+          const dispName = sv.aliasTo ?? sv.name;
+          const prevXs = busLabeledXs.get(srcId) ?? [];
+          const trackStagger = ((busTrackIndex.get(srcId) ?? 0) % 3) * 54;
+          const spanPx = dropX - riseX;
+
+          if (prevXs.length === 0 && spanPx > 72) {
+            const firstX = Math.min(
+              dropX - 36,
+              riseX + Math.min(72 + trackStagger, spanPx * 0.42)
+            );
+            prevXs.push(firstX);
+            busPills.push({ text: dispName, x: firstX, y: trackY });
+          }
+          // Repeat a color-matched bus pill only on ultra-long cross-canvas buses (>1.5 viewports)
+          if (
+            spanPx > 2200 &&
+            prevXs.every((px) => Math.abs(dropX - 110 - px) > 1800)
+          ) {
+            const nearDropX = Math.max(riseX + 120, dropX - (76 + trackStagger * 0.6));
+            prevXs.push(nearDropX);
+            busPills.push({ text: dispName, x: nearDropX, y: trackY });
+          }
+          busLabeledXs.set(srcId, prevXs);
+
+          if (busPills.length > 0) {
+            busLabel = busPills[0].text;
+            busLabelPos = { x: busPills[0].x, y: busPills[0].y };
           }
         }
 
@@ -686,33 +932,36 @@ class SchematicBuilder {
           targetHandle: `in:${srcId}`,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: isBus ? '#6482a6' : '#7b93ac',
+            color: wireColor,
             width: 14,
             height: 14,
           },
           style: {
-            stroke: isBus ? '#6482a6' : '#7b93ac',
-            strokeWidth: 1.5,
-            strokeDasharray: isBus ? '5 3' : undefined,
+            stroke: wireColor,
+            strokeWidth: 1.75,
+            strokeDasharray: isBus ? '6 3.5' : undefined,
           },
           data: {
             waypoints,
+            wireColor,
             isBus,
             busLabel,
             busLabelPos,
+            busPills: busPills.length > 0 ? busPills : undefined,
             sourceVarId: srcId,
             targetNodeId: f.id,
           },
         });
       });
 
-      // Assignment output wire(s): Formula ====> Output Variable ("这个线表示赋值")
+      // Assignment output wire(s): Formula ====> Output Variable (colored consistently with Output Variable!)
       const allOuts = [f.outputVarId, ...(f.extraOutputVarIds ?? [])];
       const fOutPortIds = allOuts.map((oid) => `out:${oid}`);
       formulaOutPorts.set(f.id, fOutPortIds);
 
       allOuts.forEach((outId, oIdx) => {
         const oBox = nodePos.get(outId)!;
+        const assignColor = getVarWireColor(outId);
         varInPorts.set(outId, ['in:assign']);
         const sx = fBox.x + fBox.width;
         const sy =
@@ -744,16 +993,17 @@ class SchematicBuilder {
           targetHandle: 'in:assign',
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: '#2c66b8',
+            color: assignColor,
             width: 15,
             height: 15,
           },
           style: {
-            stroke: '#2c66b8',
-            strokeWidth: 1.9,
+            stroke: assignColor,
+            strokeWidth: 2,
           },
           data: {
             waypoints,
+            wireColor: assignColor,
             isAssignment: true,
             sourceVarId: f.id,
             targetNodeId: outId,
@@ -855,6 +1105,7 @@ class SchematicBuilder {
               { x: left + 10, y: ty },
               { x: tx, y: ty },
             ],
+            wireColor: '#c87b20',
             isLoopBack: true,
             busLabel: lp.loopLabelLatex,
             busLabelPos: { x: (left + right) / 2, y: loopTopY },
@@ -1009,7 +1260,7 @@ export function buildDsparkInferenceSchematic(
 
   const sb = new SchematicBuilder();
 
-  // Top Stretched Mechanism Ovals (Image 1 style!)
+  // Top Stretched Mechanism Ovals (Strictly Monotonic Left-to-Right Columns 0..22)
   sb.addStage('s_in', '输入与历史缓存', 'blue', 0, 0);
   sb.addStage('s_prep', '草稿序列拼装 & 母线线性降维', 'amber', 1, 1);
   sb.addStage('s_emb', '词嵌入查表 & 母线 RMSNorm', 'teal', 2, 2);
@@ -1019,10 +1270,10 @@ export function buildDsparkInferenceSchematic(
   sb.addStage('s_attn', 'GQA 双向注意力 & 残差', 'indigo', 6, 7);
   sb.addStage('s_ln2', 'RMSNorm', 'teal', 8, 8);
   sb.addStage('s_mlp', 'SwiGLU 门控前馈 & 残差', 'green', 9, 10);
-  sb.addStage('s_post', '缓存切分 & 冻结 LM Head', 'amber', 11, 11);
-  sb.addStage('s_markov', 'VanillaMarkov 低秩采样', 'purple', 12, 13);
-  sb.addStage('s_conf', 'AcceptRatePredictor 置信截断', 'green', 14, 14);
-  sb.addStage('s_verify', 'Target 并行核验 & 残差采样', 'blue', 15, 16);
+  sb.addStage('s_post', '缓存切分 & 冻结 LM Head', 'amber', 11, 12);
+  sb.addStage('s_markov', 'VanillaMarkov 低秩递推采样', 'purple', 13, 15);
+  sb.addStage('s_conf', 'AcceptRatePredictor 置信度截断', 'green', 16, 18);
+  sb.addStage('s_verify', 'Target 并行核验、残差采样 & 下轮交接', 'blue', 19, 22);
 
   // Column 0: Initial Inputs, History KV Cache & Shared Frozen Weights
   const vXstart = sb.addVar({
@@ -1551,8 +1802,8 @@ export function buildDsparkInferenceSchematic(
 
   const vZbase = sb.addVar({
     id: 'inf/Z_base',
-    col: 11,
-    row: 2,
+    col: 12,
+    row: 0,
     name: 'Z_base',
     axes: [ax('b', B, '批大小'), ax('t', G, '草稿块 7 槽'), ax('v', V, '词表大小 V')],
     summary: '7 个草稿槽位一次性并行乘共享冻结输出头 W_lm 得到的无条件基底词表分数（后续 7 步 Markov 循环无需重跑主干或大矩阵乘，直接按槽切片相加）。',
@@ -1561,8 +1812,8 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_zbase',
-    col: 11,
-    row: 2,
+    col: 12,
+    row: 0,
     inputs: [vHblock, vWlm],
     outputVarId: vZbase,
     upperLatex: `H_{\\mathrm{block}}\\,W_{\\mathrm{lm}}`,
@@ -1573,10 +1824,10 @@ export function buildDsparkInferenceSchematic(
     sourceSymbol: 'model.compute_logits',
   });
 
-  // ==================== [LOOP x7: Columns 12..13 VanillaMarkov] ====================
+  // ==================== [LOOP x7: Columns 13..15 VanillaMarkov] ====================
   const vEk = sb.addVar({
     id: 'inf/e_k',
-    col: 12,
+    col: 13,
     row: 0,
     name: 'e_k',
     aliasTo: 'E_prev',
@@ -1588,7 +1839,7 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_w1',
-    col: 12,
+    col: 13,
     row: 0,
     inputs: [vXstart],
     outputVarId: vEk,
@@ -1602,8 +1853,8 @@ export function buildDsparkInferenceSchematic(
 
   const vQk = sb.addVar({
     id: 'inf/q_k',
-    col: 12,
-    row: 1,
+    col: 14,
+    row: 0,
     name: 'q_k',
     aliasTo: 'Q_draft',
     aliasAxes: [ax('b', B, '批大小'), ax('t', G, '7 步堆叠'), ax('v', V, '词表大小 V')],
@@ -1614,8 +1865,8 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_w2',
-    col: 12,
-    row: 1,
+    col: 14,
+    row: 0,
     inputs: [vEk, vZbase],
     outputVarId: vQk,
     upperLatex: `\\frac{e^{z_{k,v}/T}}{\\sum_{v'=1}^{${V}} e^{z_{k,v'}/T}}`,
@@ -1629,7 +1880,7 @@ export function buildDsparkInferenceSchematic(
 
   const vXk = sb.addVar({
     id: 'inf/x_draft',
-    col: 13,
+    col: 15,
     row: 0,
     name: 'x_k',
     aliasTo: 'x_draft',
@@ -1641,7 +1892,7 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_sample_k',
-    col: 13,
+    col: 15,
     row: 0,
     inputs: [vQk],
     outputVarId: vXk,
@@ -1659,17 +1910,17 @@ export function buildDsparkInferenceSchematic(
     badge: '×7',
     subtitleLatex: 'k = 0,\\dots,6\\;(\\text{共享 } W_1, W_2)',
     tone: 'purple',
-    startCol: 12,
-    endCol: 13,
+    startCol: 13,
+    endCol: 15,
     fromVarId: vXk,
     toFormulaId: 'inf/f_w1',
     loopLabelLatex: 'k = 0..5 \\;\\text{回传 } x_k \\to \\tilde{x}_{k+1}',
   });
 
-  // ==================== [COLUMN 14: AcceptRatePredictor & Truncation] ====================
+  // ==================== [COLUMNS 16..18: AcceptRatePredictor & Truncation] ====================
   const vCprobs = sb.addVar({
     id: 'inf/c_probs',
-    col: 14,
+    col: 16,
     row: 0,
     name: 'c_probs',
     axes: [ax('b', B, '批大小'), ax('t', G, '草稿块 7 槽')],
@@ -1679,7 +1930,7 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_conf',
-    col: 14,
+    col: 16,
     row: 0,
     inputs: [vHblock, vEk],
     outputVarId: vCprobs,
@@ -1694,8 +1945,8 @@ export function buildDsparkInferenceSchematic(
 
   const vM = sb.addVar({
     id: 'inf/m_len',
-    col: 14,
-    row: 1,
+    col: 17,
+    row: 0,
     name: 'm',
     axes: [],
     scalarLatex: `\\text{标量} = ${mVal}`,
@@ -1705,8 +1956,8 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_mlen',
-    col: 14,
-    row: 1,
+    col: 17,
+    row: 0,
     inputs: [vCprobs],
     outputVarId: vM,
     upperLatex: `\\min\\!\\Big(\\{k\\in[0,6] : c_{\\mathrm{probs},k} < \\tau_{\\mathrm{thr}}\\}\\cup\\{7\\}\\Big)`,
@@ -1719,8 +1970,8 @@ export function buildDsparkInferenceSchematic(
 
   const vIverify = sb.addVar({
     id: 'inf/I_verify',
-    col: 14,
-    row: 2,
+    col: 18,
+    row: 0,
     name: 'I_verify',
     axes: [ax('b', B, '批大小'), ax('t', `m\\!+\\!1=${Mver}`, '锚点1 + 保留草稿m')],
     summary: `最终送入 Target 大模型单次并行前向核验的输入序列：由起点锚点词 x_start 与截断保留的前 m=${mVal} 个候选草稿词拼成（总长 m+1=${Mver}）。`,
@@ -1729,8 +1980,8 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_iverify',
-    col: 14,
-    row: 2,
+    col: 18,
+    row: 0,
     inputs: [vXstart, vXk, vM],
     outputVarId: vIverify,
     upperLatex: `\\big[x_{\\mathrm{start}},\\; x_{\\mathrm{draft}}[:,\\,0:m]\\big]`,
@@ -1741,10 +1992,10 @@ export function buildDsparkInferenceSchematic(
     sourceSymbol: 'build_dspark_proposal',
   });
 
-  // ==================== [COLUMNS 15..16: Target Verification & Lossless Residual Resampling] ====================
+  // ==================== [COLUMNS 19..22: Target Verification, Residual Resampling & Handover] ====================
   const vPtarget = sb.addVar({
     id: 'inf/P_target',
-    col: 15,
+    col: 19,
     row: 0,
     name: 'P_target',
     axes: [ax('b', B, '批大小'), ax('t', Mver, '核验窗口长度 m+1'), ax('v', V, '词表大小 V')],
@@ -1754,7 +2005,7 @@ export function buildDsparkInferenceSchematic(
   });
   const vHver = sb.addVar({
     id: 'inf/H_ver',
-    col: 15,
+    col: 19,
     row: 1,
     name: 'H_ver',
     axes: [ax('b', B, '批大小'), ax('t', Mver, '核验窗口长度 m+1'), ax('i', K * D, '5层拼接维 5D')],
@@ -1764,7 +2015,7 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_target_fwd',
-    col: 15,
+    col: 19,
     row: 0,
     inputs: [vIverify, vWlm],
     outputVarId: vPtarget,
@@ -1780,8 +2031,8 @@ export function buildDsparkInferenceSchematic(
 
   const vAlen = sb.addVar({
     id: 'inf/a_len',
-    col: 15,
-    row: 2,
+    col: 20,
+    row: 0,
     name: 'a',
     axes: [],
     scalarLatex: `\\text{标量} = ${aVal}`,
@@ -1791,8 +2042,8 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_accept',
-    col: 15,
-    row: 2,
+    col: 20,
+    row: 0,
     inputs: [vPtarget, vQk, vXk, vM],
     outputVarId: vAlen,
     upperLatex: `\\sum_{k=0}^{m-1}\\prod_{j=0}^{k}\\mathbb{I}\\big[u_j < \\alpha_j\\big]`,
@@ -1804,10 +2055,10 @@ export function buildDsparkInferenceSchematic(
     sourceSymbol: 'verify_draft_tokens (accept_prefix_mask)',
   });
 
-  // Column 16: Piecewise Residual Resampling, Committed Output & Next-Round Slice Handover
+  // Column 21: Piecewise Residual Resampling & Next-Round Slice Handover
   const vXstar = sb.addVar({
     id: 'inf/x_star',
-    col: 16,
+    col: 21,
     row: 0,
     name: 'x_star',
     nextRoundTag: '↪ 下轮 x_start',
@@ -1818,7 +2069,7 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_residual',
-    col: 16,
+    col: 21,
     row: 0,
     inputs: [vPtarget, vQk, vAlen, vM],
     outputVarId: vXstar,
@@ -1831,34 +2082,10 @@ export function buildDsparkInferenceSchematic(
     sourceSymbol: 'sample_residual',
   });
 
-  const vYcommit = sb.addVar({
-    id: 'inf/y_committed',
-    col: 16,
-    row: 1,
-    name: 'y_committed',
-    axes: [ax('b', B, '批大小'), ax('t', `\\tau=${tauVal}`, '本轮正式推进词数 a+1')],
-    summary: `本轮投机解码正式确认写入生成序列的 τ = a + 1 = ${tauVal} 个真实 token（由前 a=${aVal} 个通过验证的草稿词拼上纠偏/Bonus 词 x_star 组成，单轮最多可推进 8 个词）。`,
-    sourceFile: 'deepspec/eval/base_evaluator.py',
-    sourceSymbol: 'committed_tokens',
-  });
-  sb.addFormula({
-    id: 'inf/f_commit',
-    col: 16,
-    row: 1,
-    inputs: [vXstar, vXk, vAlen],
-    outputVarId: vYcommit,
-    upperLatex: `\\big[x_{\\mathrm{draft}}[:,\\,0:a],\\; x_{\\mathrm{star}}\\big]`,
-    lowerLatex: `\\tau = a + 1 = ${tauVal}`,
-    widthHint: 296,
-    summary: '拼接通过前缀与新采出的 x_star，完成本轮输出提交。',
-    sourceFile: 'deepspec/eval/base_evaluator.py',
-    sourceSymbol: 'output_ids[:, start+1 : start+1+tau]',
-  });
-
   const vHctxNext = sb.addVar({
     id: 'inf/H_ctx_next',
-    col: 16,
-    row: 2,
+    col: 21,
+    row: 1,
     name: 'H_ctx_next',
     nextRoundTag: '↪ 下轮 H_ctx',
     axes: [ax('b', B, '批大小'), ax('s', `\\tau=${tauVal}`, '已确认增量词数'), ax('i', K * D, '5层拼接维 5D')],
@@ -1868,8 +2095,8 @@ export function buildDsparkInferenceSchematic(
   });
   sb.addFormula({
     id: 'inf/f_hnext',
-    col: 16,
-    row: 2,
+    col: 21,
+    row: 1,
     inputs: [vHver, vAlen],
     outputVarId: vHctxNext,
     upperLatex: `H_{\\mathrm{ver}}[:,\\,0:a+1,\\,:]`,
@@ -1878,6 +2105,31 @@ export function buildDsparkInferenceSchematic(
     summary: '按真实确认步长 τ=a+1 切分保留有效上下文特征并回退 Target 端多余 KV 缓存。',
     sourceFile: 'deepspec/eval/base_evaluator.py',
     sourceSymbol: 'past_key_values_target.crop(start + tau)',
+  });
+
+  // Column 22: Committed Output Sequence
+  const vYcommit = sb.addVar({
+    id: 'inf/y_committed',
+    col: 22,
+    row: 0,
+    name: 'y_committed',
+    axes: [ax('b', B, '批大小'), ax('t', `\\tau=${tauVal}`, '本轮正式推进词数 a+1')],
+    summary: `本轮投机解码正式确认写入生成序列的 τ = a + 1 = ${tauVal} 个真实 token（由前 a=${aVal} 个通过验证的草稿词拼上纠偏/Bonus 词 x_star 组成，单轮最多可推进 8 个词）。`,
+    sourceFile: 'deepspec/eval/base_evaluator.py',
+    sourceSymbol: 'committed_tokens',
+  });
+  sb.addFormula({
+    id: 'inf/f_commit',
+    col: 22,
+    row: 0,
+    inputs: [vXstar, vXk, vAlen],
+    outputVarId: vYcommit,
+    upperLatex: `\\big[x_{\\mathrm{draft}}[:,\\,0:a],\\; x_{\\mathrm{star}}\\big]`,
+    lowerLatex: `\\tau = a + 1 = ${tauVal}`,
+    widthHint: 296,
+    summary: '拼接通过前缀与新采出的 x_star，完成本轮输出提交。',
+    sourceFile: 'deepspec/eval/base_evaluator.py',
+    sourceSymbol: 'output_ids[:, start+1 : start+1+tau]',
   });
 
   return sb.compile(`dspark-lr-inf-${presetId}`, 'inference');
@@ -1912,17 +2164,17 @@ export function buildDsparkTrainingSchematic(
   const sb = new SchematicBuilder();
 
   sb.addStage('t_in', '离线样本与共享冻结权重', 'blue', 0, 0);
-  sb.addStage('t_prep', '锚点采样、草稿序列拼装 & 块稀疏掩码', 'amber', 1, 1);
-  sb.addStage('t_bus', '词嵌入查表 & 母线降维归一化', 'teal', 2, 2);
-  sb.addStage('t_ln1', 'RMSNorm', 'teal', 3, 3);
-  sb.addStage('t_qkv', '双源 Q / K / V 投影 & QK-Norm', 'purple', 4, 4);
-  sb.addStage('t_rope', 'RoPE 旋转位置编码', 'purple', 5, 5);
-  sb.addStage('t_attn', 'FlexAttention 稀疏注意力 & 残差', 'indigo', 6, 7);
-  sb.addStage('t_ln2', 'RMSNorm', 'teal', 8, 8);
-  sb.addStage('t_mlp', 'SwiGLU 门控前馈 & 残差', 'green', 9, 10);
-  sb.addStage('t_reshape', '末尾 RMSNorm & 四维重塑', 'amber', 11, 11);
-  sb.addStage('t_heads', '教师分布还原 / Markov 偏置 / 置信度头', 'purple', 12, 12);
-  sb.addStage('t_loss', '位置衰减掩码 & 自蒸馏混合损失', 'rose', 13, 14);
+  sb.addStage('t_prep', '锚点采样、草稿序列拼装 & 块稀疏掩码', 'amber', 1, 2);
+  sb.addStage('t_bus', '词嵌入查表 & 母线降维归一化', 'teal', 3, 3);
+  sb.addStage('t_ln1', 'RMSNorm', 'teal', 4, 4);
+  sb.addStage('t_qkv', '双源 Q / K / V 投影 & QK-Norm', 'purple', 5, 5);
+  sb.addStage('t_rope', 'RoPE 旋转位置编码', 'purple', 6, 6);
+  sb.addStage('t_attn', 'FlexAttention 稀疏注意力 & 残差', 'indigo', 7, 8);
+  sb.addStage('t_ln2', 'RMSNorm', 'teal', 9, 9);
+  sb.addStage('t_mlp', 'SwiGLU 门控前馈 & 残差', 'green', 10, 11);
+  sb.addStage('t_reshape', '末尾 RMSNorm & 四维重塑', 'amber', 12, 12);
+  sb.addStage('t_heads', '教师分布还原 / Markov 偏置 / 置信度头', 'purple', 13, 13);
+  sb.addStage('t_loss', '位置衰减掩码 & 自蒸馏混合损失', 'rose', 14, 15);
 
   // Col 0: Offline cached dataset tensors & shared frozen weights
   const vIds = sb.addVar({
@@ -2025,8 +2277,8 @@ export function buildDsparkTrainingSchematic(
 
   const vInoise = sb.addVar({
     id: 'trn/I_noise',
-    col: 1,
-    row: 1,
+    col: 2,
+    row: 0,
     name: 'I_noise',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '展平草稿槽 N×7')],
     summary: `每个采样锚点构造 [锚点真词, c_mask×6] 共 7 个词编号，将 N=${N} 个草稿块展平拼成长度为 ${Q} 的输入词编号序列。`,
@@ -2035,8 +2287,8 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_inoise',
-    col: 1,
-    row: 1,
+    col: 2,
+    row: 0,
     inputs: [vIds, vAnchors],
     outputVarId: vInoise,
     upperLatex: `\\begin{cases} \\mathrm{input\\_ids}_{b,\\,\\mathrm{anchors}_{b,n}}, & k = 0 \\\\ c_{\\mathrm{mask}}, & k \\in \\{1,2,3,4,5,6\\} \\end{cases}`,
@@ -2050,8 +2302,8 @@ export function buildDsparkTrainingSchematic(
 
   const vMflex = sb.addVar({
     id: 'trn/M_flex',
-    col: 1,
-    row: 2,
+    col: 2,
+    row: 1,
     name: 'M_flex',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '草稿查询 N×7'), ax('s', KV, '前文S + 草稿N×7')],
     summary: 'FlexAttention 二维块稀疏加性掩码：每个草稿块对前文严格因果可见（s < anchors[b,n]，防止与块内槽 0 的锚点词重复），块内 7×7 全双向互看，不同锚点块间完全隔离。',
@@ -2060,8 +2312,8 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_mflex',
-    col: 1,
-    row: 2,
+    col: 2,
+    row: 1,
     inputs: [vAnchors],
     outputVarId: vMflex,
     upperLatex: `\\begin{cases} 0, & (s < \\mathrm{anchors}_{b,n(t)}) \\;\\vee\\; \\big(s\\ge ${S}\\wedge n(s-${S})=n(t)\\big) \\\\ -\\infty, & \\text{其余不可见位置} \\end{cases}`,
@@ -2073,10 +2325,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'create_block_mask(dspark_mask_mod)',
   });
 
-  // Col 2: Step 2 of Plan B — Frozen Token Embedding Lookup ([2,28]->[2,28,5120]) & Context Fusion Bus
+  // Col 3: Step 2 of Plan B — Frozen Token Embedding Lookup ([2,28]->[2,28,5120]) & Context Fusion Bus
   const vXnoise = sb.addVar({
     id: 'trn/X_noise',
-    col: 2,
+    col: 3,
     row: 0,
     name: 'X_noise',
     aliasTo: 'h_in',
@@ -2087,7 +2339,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_noise',
-    col: 2,
+    col: 3,
     row: 0,
     inputs: [vInoise, vWE],
     outputVarId: vXnoise,
@@ -2101,7 +2353,7 @@ export function buildDsparkTrainingSchematic(
 
   const vCtarget = sb.addVar({
     id: 'trn/C_target',
-    col: 2,
+    col: 3,
     row: 1,
     name: 'C_target',
     axes: [ax('b', B, '批大小 B'), ax('s', S, '序列长度 S'), ax('i', D, '隐藏维 D')],
@@ -2111,7 +2363,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_bus',
-    col: 2,
+    col: 3,
     row: 1,
     inputs: [vHctx],
     outputVarId: vCtarget,
@@ -2124,10 +2376,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'fc + hidden_norm',
   });
 
-  // ==================== [LOOP x5: Columns 3..9] ====================
+  // ==================== [LOOP x5: Columns 4..11] ====================
   const vHnorm = sb.addVar({
     id: 'trn/h_norm',
-    col: 3,
+    col: 4,
     row: 0,
     name: 'h_norm',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '展平草稿槽 N×7'), ax('i', D, '隐藏维 D')],
@@ -2137,7 +2389,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_ln1',
-    col: 3,
+    col: 4,
     row: 0,
     inputs: [vXnoise],
     outputVarId: vHnorm,
@@ -2152,7 +2404,7 @@ export function buildDsparkTrainingSchematic(
 
   const vQnorm = sb.addVar({
     id: 'trn/Q_norm',
-    col: 4,
+    col: 5,
     row: 0,
     name: 'Q_norm',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '仅草稿槽 N×7'), ax('h', Hq, '查询头 H_q'), ax('i', dh, '每头通道 d_h')],
@@ -2162,7 +2414,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_q',
-    col: 4,
+    col: 5,
     row: 0,
     inputs: [vHnorm],
     outputVarId: vQnorm,
@@ -2177,7 +2429,7 @@ export function buildDsparkTrainingSchematic(
 
   const vKnorm = sb.addVar({
     id: 'trn/K_norm',
-    col: 4,
+    col: 5,
     row: 1,
     name: 'K_norm',
     axes: [ax('b', B, '批大小 B'), ax('s', KV, '上下文S + 草稿N×7'), ax('h', Hkv, 'KV 头 H_kv'), ax('i', dh, '每头通道 d_h')],
@@ -2187,7 +2439,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_k',
-    col: 4,
+    col: 5,
     row: 1,
     inputs: [vCtarget, vHnorm],
     outputVarId: vKnorm,
@@ -2202,7 +2454,7 @@ export function buildDsparkTrainingSchematic(
 
   const vVcat = sb.addVar({
     id: 'trn/V_cat',
-    col: 4,
+    col: 5,
     row: 2,
     name: 'V_cat',
     axes: [ax('b', B, '批大小 B'), ax('s', KV, '上下文S + 草稿N×7'), ax('h', Hkv, 'KV 头 H_kv'), ax('i', dh, '每头通道 d_h')],
@@ -2212,7 +2464,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_v',
-    col: 4,
+    col: 5,
     row: 2,
     inputs: [vCtarget, vHnorm],
     outputVarId: vVcat,
@@ -2224,10 +2476,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'v_proj + cat',
   });
 
-  // Col 5: RoPE
+  // Col 6: RoPE
   const vQrot = sb.addVar({
     id: 'trn/Q_rot',
-    col: 5,
+    col: 6,
     row: 0,
     name: 'Q_rot',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '仅草稿槽 N×7'), ax('h', Hq, '查询头 H_q'), ax('i', dh, '每头通道 d_h')],
@@ -2237,7 +2489,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_qrope',
-    col: 5,
+    col: 6,
     row: 0,
     inputs: [vPos, vQnorm],
     outputVarId: vQrot,
@@ -2252,7 +2504,7 @@ export function buildDsparkTrainingSchematic(
 
   const vKrot = sb.addVar({
     id: 'trn/K_rot',
-    col: 5,
+    col: 6,
     row: 1,
     name: 'K_rot',
     axes: [ax('b', B, '批大小 B'), ax('s', KV, '上下文S + 草稿N×7'), ax('h', Hkv, 'KV 头 H_kv'), ax('i', dh, '每头通道 d_h')],
@@ -2262,7 +2514,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_krope',
-    col: 5,
+    col: 6,
     row: 1,
     inputs: [vPos, vKnorm],
     outputVarId: vKrot,
@@ -2275,10 +2527,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'apply_dspark_rotary_pos_emb',
   });
 
-  // Col 6 & 7: FlexAttention + Residual 1
+  // Col 7 & 8: FlexAttention + Residual 1
   const vAprobs = sb.addVar({
     id: 'trn/A_probs',
-    col: 6,
+    col: 7,
     row: 0,
     name: 'A_probs',
     axes: [ax('b', B, '批大小 B'), ax('h', Hq, '查询头 H_q'), ax('t', Q, '草稿查询 28'), ax('s', KV, '全部键值 44')],
@@ -2288,7 +2540,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_flex_attn',
-    col: 6,
+    col: 7,
     row: 0,
     inputs: [vMflex, vQrot, vKrot],
     outputVarId: vAprobs,
@@ -2303,7 +2555,7 @@ export function buildDsparkTrainingSchematic(
 
   const vHattn = sb.addVar({
     id: 'trn/H_attn',
-    col: 7,
+    col: 8,
     row: 0,
     name: 'H_attn',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '展平草稿槽 N×7'), ax('i', D, '隐藏维 D')],
@@ -2313,7 +2565,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_res1',
-    col: 7,
+    col: 8,
     row: 0,
     inputs: [vAprobs, vVcat, vXnoise],
     outputVarId: vHattn,
@@ -2326,10 +2578,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'o_proj + residual',
   });
 
-  // Col 8: Post-Attention RMSNorm
+  // Col 9: Post-Attention RMSNorm
   const vAnorm = sb.addVar({
     id: 'trn/a_norm',
-    col: 8,
+    col: 9,
     row: 0,
     name: 'a_norm',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '仅草稿槽 N×7'), ax('i', D, '隐藏维 D')],
@@ -2339,7 +2591,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_ln2',
-    col: 8,
+    col: 9,
     row: 0,
     inputs: [vHattn],
     outputVarId: vAnorm,
@@ -2352,10 +2604,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'post_attention_layernorm',
   });
 
-  // Col 9 & 10: SwiGLU + Residual 2
+  // Col 10 & 11: SwiGLU + Residual 2
   const vGmid = sb.addVar({
     id: 'trn/G_mid',
-    col: 9,
+    col: 10,
     row: 0,
     name: 'G_mid',
     axes: [ax('b', B, '批大小 B'), ax('t', Q, '仅草稿槽 N×7'), ax('i', I, '前馈中间维 I')],
@@ -2365,7 +2617,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_mlp_up',
-    col: 9,
+    col: 10,
     row: 0,
     inputs: [vAnorm],
     outputVarId: vGmid,
@@ -2380,7 +2632,7 @@ export function buildDsparkTrainingSchematic(
 
   const vHout = sb.addVar({
     id: 'trn/h_out',
-    col: 10,
+    col: 11,
     row: 0,
     name: 'h_out',
     aliasTo: 'H_5',
@@ -2391,7 +2643,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_res2',
-    col: 10,
+    col: 11,
     row: 0,
     inputs: [vGmid, vHattn],
     outputVarId: vHout,
@@ -2408,17 +2660,17 @@ export function buildDsparkTrainingSchematic(
     badge: '×5',
     subtitleLatex: 'l = 0,\\,1,\\,2,\\,3,\\,4\\;(\\text{共享只读 } C_{\\mathrm{target}}, M_{\\mathrm{flex}})',
     tone: 'purple',
-    startCol: 3,
-    endCol: 10,
+    startCol: 4,
+    endCol: 11,
     fromVarId: vHout,
     toFormulaId: 'trn/f_ln1',
     loopLabelLatex: 'l = 0..3 \\;\\text{回传 } h_{\\mathrm{in}}',
   });
 
-  // Col 11: Final RMSNorm + 4D Block Reshape & Prev Embeddings
+  // Col 12: Final RMSNorm + 4D Block Reshape & Prev Embeddings
   const vHout4d = sb.addVar({
     id: 'trn/H_out_4d',
-    col: 11,
+    col: 12,
     row: 0,
     name: 'H_out_4d',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽'), ax('i', D, '隐藏维 D')],
@@ -2428,7 +2680,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_norm_4d',
-    col: 11,
+    col: 12,
     row: 0,
     inputs: [vHout],
     outputVarId: vHout4d,
@@ -2443,7 +2695,7 @@ export function buildDsparkTrainingSchematic(
 
   const vEprev = sb.addVar({
     id: 'trn/E_prev',
-    col: 11,
+    col: 12,
     row: 1,
     name: 'E_prev',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽'), ax('j', r, '低秩维 r')],
@@ -2453,7 +2705,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_eprev',
-    col: 11,
+    col: 12,
     row: 1,
     inputs: [vIds, vAnchors],
     outputVarId: vEprev,
@@ -2465,10 +2717,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'markov_w1(prev_token_ids)',
   });
 
-  // Col 12: P_draft, P_target, eta_conf
+  // Col 13: P_draft, P_target, eta_conf
   const vPdraft = sb.addVar({
     id: 'trn/P_draft',
-    col: 12,
+    col: 13,
     row: 0,
     name: 'P_draft',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽'), ax('v', V, '词表大小 V')],
@@ -2478,7 +2730,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_pdraft',
-    col: 12,
+    col: 13,
     row: 0,
     inputs: [vHout4d, vEprev, vWlm],
     outputVarId: vPdraft,
@@ -2493,7 +2745,7 @@ export function buildDsparkTrainingSchematic(
 
   const vPtarget = sb.addVar({
     id: 'trn/P_target',
-    col: 12,
+    col: 13,
     row: 1,
     name: 'P_target',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽'), ax('v', V, '词表大小 V')],
@@ -2503,7 +2755,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_ptarget',
-    col: 12,
+    col: 13,
     row: 1,
     inputs: [vHlast, vAnchors, vWlm],
     outputVarId: vPtarget,
@@ -2518,7 +2770,7 @@ export function buildDsparkTrainingSchematic(
 
   const vEta = sb.addVar({
     id: 'trn/eta_conf',
-    col: 12,
+    col: 13,
     row: 2,
     name: 'eta_conf',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽')],
@@ -2528,7 +2780,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_eta',
-    col: 12,
+    col: 13,
     row: 2,
     inputs: [vHout4d, vEprev],
     outputVarId: vEta,
@@ -2540,10 +2792,10 @@ export function buildDsparkTrainingSchematic(
     sourceSymbol: 'AcceptRatePredictor.forward',
   });
 
-  // Col 13 & 14: Position-decayed weight mask, stop-grad alpha_star, and L_total
+  // Col 14 & 15: Position-decayed weight mask, stop-grad alpha_star, and L_total
   const vWloss = sb.addVar({
     id: 'trn/w_loss',
-    col: 13,
+    col: 14,
     row: 0,
     name: 'w_loss',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽')],
@@ -2553,7 +2805,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_wloss',
-    col: 13,
+    col: 14,
     row: 0,
     inputs: [vLossMask, vAnchors],
     outputVarId: vWloss,
@@ -2568,7 +2820,7 @@ export function buildDsparkTrainingSchematic(
 
   const vAlphaStar = sb.addVar({
     id: 'trn/alpha_star',
-    col: 13,
+    col: 14,
     row: 1,
     name: 'alpha_star',
     axes: [ax('b', B, '批大小 B'), ax('n', N, '锚点块数 N'), ax('k', G, '块内 7 槽')],
@@ -2578,7 +2830,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_alphastar',
-    col: 13,
+    col: 14,
     row: 1,
     inputs: [vPdraft, vPtarget],
     outputVarId: vAlphaStar,
@@ -2593,7 +2845,7 @@ export function buildDsparkTrainingSchematic(
 
   const vLtotal = sb.addVar({
     id: 'trn/L_total',
-    col: 14,
+    col: 15,
     row: 0,
     name: 'L_total',
     axes: [],
@@ -2604,7 +2856,7 @@ export function buildDsparkTrainingSchematic(
   });
   sb.addFormula({
     id: 'trn/f_ltotal',
-    col: 14,
+    col: 15,
     row: 0,
     inputs: [vWloss, vPdraft, vPtarget, vIds, vAnchors, vEta, vAlphaStar],
     outputVarId: vLtotal,
@@ -2648,15 +2900,10 @@ export function highlightDsparkSchematic(
   const edges = schematic.edges.map((edge) => {
     const active =
       !edge.data?.isLoopBack && inFocus(edge.source) && inFocus(edge.target);
-    const isDown =
-      edge.source === selectedId || down.has(edge.source) || down.has(edge.target);
+    // Preserve each variable's distinct vivid wireColor during focus trace so parallel inputs stay distinguishable
     const stroke = edge.data?.isLoopBack
       ? '#c87b20'
-      : active
-        ? isDown && !up.has(edge.source)
-          ? '#059669'
-          : '#2563eb'
-        : String(edge.style?.stroke ?? '#7b93ac');
+      : edge.data?.wireColor ?? String(edge.style?.stroke ?? '#2563eb');
     return {
       ...edge,
       markerEnd: {
@@ -2668,8 +2915,8 @@ export function highlightDsparkSchematic(
       style: {
         ...edge.style,
         stroke,
-        strokeWidth: active ? 2.4 : edge.style?.strokeWidth,
-        opacity: edge.data?.isLoopBack ? 0.55 : active ? 1 : 0.18,
+        strokeWidth: active ? 2.5 : edge.style?.strokeWidth,
+        opacity: edge.data?.isLoopBack ? 0.45 : active ? 1 : 0.13,
       },
       data: { ...edge.data!, active },
     };

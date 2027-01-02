@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ClipboardPaste, Copy, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
@@ -18,14 +18,28 @@ import {
   type TextSlice,
 } from '../domain/comment';
 import {
+  parseCommentMarkdown,
+  serializeCommentMarkdown,
+} from '../domain/comment-markdown';
+import {
   applyCommentInEditor,
   getActiveBodyEditor,
+  getActiveCommentEditor,
   measureCommentElementsRects,
   removeCommentInEditor,
   updateCommentInEditor,
   type OpenCommentEventDetail,
 } from './CommentExtension';
+import type { CommentMarkdownEditorHandle } from './CommentMarkdownEditor';
+import { RichContent, toggleBodyTaskAtPath } from './RichContent';
 import { insertClipboardTextIntoEditor, pasteClipboardPayloadIntoEditor } from './FormattedPaste';
+
+const LazyCommentMarkdownEditor = lazy(() => import('./CommentMarkdownEditor'));
+
+function prewarmCommentRuntime() {
+  void import('./Formula');
+  void import('./CommentMarkdownEditor');
+}
 import { recordInternalCodeCopy } from '../domain/code-format';
 import { copyAssetImageToClipboard, pasteSystemClipboardImage, readClipboardHtml, readClipboardText, writeClipboardText } from '../bridge';
 import { commitDrafts, queuePendingBodyNode, queuePendingBodyPaste, recordBodyEditPoint } from '../editing';
@@ -91,6 +105,11 @@ type ContextMenuTarget =
       selectedText: string;
       topRect: RectBox;
       bottomRect: RectBox;
+    }
+  | {
+      kind: 'comment-editor';
+      selectedText: string;
+      inCodeBlock: boolean;
     };
 
 interface ContextMenuState {
@@ -123,6 +142,13 @@ type PreRightClickSnapshot =
       start: number;
       end: number;
       selectedText: string;
+    }
+  | {
+      kind: 'comment-editor';
+      from: number;
+      to: number;
+      selectedText: string;
+      inCodeBlock: boolean;
     };
 
 type PopoverState =
@@ -406,7 +432,8 @@ export default function CommentOverlay() {
   const docId = useAppValue(s => s.doc?.id ?? '');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [popover, setPopover] = useState<PopoverState | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draftEmpty, setDraftEmpty] = useState(true);
+  const [createNonce, setCreateNonce] = useState(0);
   const [layout, setLayout] = useState<{
     top: number;
     left: number;
@@ -416,8 +443,7 @@ export default function CommentOverlay() {
 
   const bubbleRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const composingRef = useRef(false);
+  const commentEditorRef = useRef<CommentMarkdownEditorHandle>(null);
   const lastColorRef = useRef<CommentColor | undefined>(undefined);
   const preRightClickRef = useRef<PreRightClickSnapshot | null>(null);
   const popoverRef = useRef<PopoverState | null>(null);
@@ -427,7 +453,7 @@ export default function CommentOverlay() {
 
   const closePopover = useCallback(() => {
     setPopover(null);
-    setDraft('');
+    setDraftEmpty(true);
     setLayout(null);
     setPendingRangeHighlight(null);
   }, []);
@@ -467,30 +493,32 @@ export default function CommentOverlay() {
     setPendingRangeHighlight(null);
   }, [popover, contextMenu]);
 
-  // Measure bubble & position synchronously before paint.
+  // Prewarm Formula & CommentMarkdownEditor chunks as soon as context menu or comment popover opens.
+  useEffect(() => {
+    if (popover || contextMenu) prewarmCommentRuntime();
+  }, [Boolean(popover), Boolean(contextMenu)]);
+
+  // Measure bubble & keep position anchored when Markdown content or formulas resize dynamically.
   useLayoutEffect(() => {
     if (!popover) {
       setLayout(null);
       return;
     }
+    const updateBubbleLayout = () => {
+      const cur = popoverRef.current;
+      if (!cur) return;
+      const el = bubbleRef.current;
+      const width = el?.offsetWidth || 356;
+      const height = el?.offsetHeight || (cur.mode === 'view' ? 96 : 168);
+      setLayout(computeBubblePosition(cur.topRect, cur.bottomRect, width, height));
+    };
+    updateBubbleLayout();
     const el = bubbleRef.current;
-    const width = el?.offsetWidth || 308;
-    const height = el?.offsetHeight || (popover.mode === 'view' ? 96 : 168);
-    setLayout(computeBubblePosition(popover.topRect, popover.bottomRect, width, height));
-  }, [popover, draft]);
-
-  // Auto-focus textarea when entering create or edit mode.
-  useEffect(() => {
-    if (!popover || popover.mode === 'view') return;
-    const frame = requestAnimationFrame(() => {
-      const field = textareaRef.current;
-      if (!field) return;
-      field.focus({ preventScroll: true });
-      const end = field.value.length;
-      field.setSelectionRange(end, end);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [popover?.mode]);
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => updateBubbleLayout());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [popover]);
 
   // Listen to BodyEditor's Cmd+Shift+M keyboard shortcut event as well.
   useEffect(() => {
@@ -500,7 +528,8 @@ export default function CommentOverlay() {
       if (detail.kind === 'create-editor' && detail.from !== undefined && detail.to !== undefined) {
         const nextColor = randomCommentColor(lastColorRef.current);
         lastColorRef.current = nextColor;
-        setDraft('');
+        setDraftEmpty(true);
+        setCreateNonce(n => n + 1);
         setPopover({
           mode: 'create',
           target: { kind: 'editor', nodeId: detail.nodeId, from: detail.from, to: detail.to },
@@ -511,7 +540,7 @@ export default function CommentOverlay() {
         });
       } else if (detail.kind === 'edit-existing' && detail.commentId) {
         const initialText = detail.text ?? '';
-        setDraft(initialText);
+        setDraftEmpty(!initialText.trim());
         setPopover({
           mode: 'edit',
           nodeId: detail.nodeId,
@@ -535,7 +564,23 @@ export default function CommentOverlay() {
       const isSecondary = event.button === 2 || (event.button === 0 && event.ctrlKey);
       if (!isSecondary) return;
       const target = event.target as Element | null;
-      if (!target || target.closest('.qingtu-context-menu,.comment-popover')) return;
+      if (!target || target.closest('.qingtu-context-menu,.math-popover')) return;
+      if (target.closest('.comment-popover')) {
+        const cmEditor = target.closest('.comment-md-shell') ? getActiveCommentEditor() : null;
+        if (cmEditor && !cmEditor.state.selection.empty) {
+          const { from, to } = cmEditor.state.selection;
+          preRightClickRef.current = {
+            kind: 'comment-editor',
+            from,
+            to,
+            selectedText: cmEditor.state.doc.textBetween(from, to, '\n'),
+            inCodeBlock: cmEditor.isActive('codeBlock'),
+          };
+        } else {
+          preRightClickRef.current = null;
+        }
+        return;
+      }
       const scope = target.closest('.card-body,.markdown-workspace-document,.media-card-body');
       if (!scope) {
         preRightClickRef.current = null;
@@ -617,7 +662,51 @@ export default function CommentOverlay() {
         event.preventDefault();
         return;
       }
-      if (target.closest('.comment-popover')) return;
+      if (target.closest('.math-popover')) return;
+      if (target.closest('.comment-popover')) {
+        const cmEditor = target.closest('.comment-md-shell') ? getActiveCommentEditor() : null;
+        if (!cmEditor) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const snap = preRightClickRef.current;
+        preRightClickRef.current = null;
+        let { from, to, empty } = cmEditor.state.selection;
+        let selectedText = empty ? '' : cmEditor.state.doc.textBetween(from, to, '\n');
+        let inCodeBlock = cmEditor.isActive('codeBlock');
+        if (empty && snap?.kind === 'comment-editor') {
+          const docSize = cmEditor.state.doc.content.size;
+          from = snap.from;
+          to = snap.to;
+          selectedText = snap.selectedText;
+          inCodeBlock = snap.inCodeBlock;
+          if (from >= 0 && to <= docSize && to > from) {
+            cmEditor.view.dispatch(
+              cmEditor.state.tr.setSelection(TextSelection.create(cmEditor.state.doc, from, to))
+            );
+          }
+        } else if (empty) {
+          const hitPos = cmEditor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (hitPos) {
+            cmEditor.view.dispatch(
+              cmEditor.state.tr.setSelection(
+                TextSelection.near(cmEditor.state.doc.resolve(hitPos.pos))
+              )
+            );
+            inCodeBlock = cmEditor.isActive('codeBlock');
+          }
+        }
+        const coords = clampContextMenuCoords(event.clientX, event.clientY, 176, 86);
+        setContextMenu({
+          x: coords.x,
+          y: coords.y,
+          target: {
+            kind: 'comment-editor',
+            selectedText,
+            inCodeBlock,
+          },
+        });
+        return;
+      }
       if (document.querySelector('dialog[open],.modal-backdrop,.parent-connect-hint')) return;
 
       const scope = target.closest('.card-body,.markdown-workspace-document,.media-card-body');
@@ -821,7 +910,7 @@ export default function CommentOverlay() {
       if (contextMenuRef.current && !target.closest('.qingtu-context-menu')) {
         closeContextMenu();
       }
-      if (target.closest('.comment-popover,.qingtu-context-menu')) return;
+      if (target.closest('.comment-popover,.qingtu-context-menu,.math-popover')) return;
       if (popoverRef.current) {
         const clickedComment = target.closest<HTMLElement>('.rich-comment[data-comment-id]');
         const activeId =
@@ -837,7 +926,7 @@ export default function CommentOverlay() {
     const onClick = (event: MouseEvent) => {
       if (event.button !== 0 || event.ctrlKey) return;
       const target = event.target as Element | null;
-      if (!target || target.closest('.comment-popover,.qingtu-context-menu')) return;
+      if (!target || target.closest('.comment-popover,.qingtu-context-menu,.math-popover')) return;
       if (document.querySelector('dialog[open],.modal-backdrop')) return;
       const selection = window.getSelection();
       if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
@@ -885,7 +974,7 @@ export default function CommentOverlay() {
         );
         const measured = measureCommentElementsRects(peers.length ? peers : [span]);
         if (!measured) return;
-        setDraft(text);
+        setDraftEmpty(!text.trim());
         setPopover({
           mode: 'edit',
           nodeId,
@@ -919,7 +1008,8 @@ export default function CommentOverlay() {
         return;
       }
       if (popoverRef.current && event.key === 'Escape') {
-        if (composingRef.current) return;
+        if (document.querySelector('.math-popover')) return;
+        if (commentEditorRef.current?.isComposing()) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         closePopover();
@@ -1002,8 +1092,8 @@ export default function CommentOverlay() {
 
   const handleSave = () => {
     if (!popover || popover.mode === 'view') return;
-    if (composingRef.current) return;
-    const cleaned = draft.replace(/\r\n?/g, '\n').trim();
+    if (commentEditorRef.current?.isComposing()) return;
+    const cleaned = (commentEditorRef.current?.getMarkdown() ?? '').replace(/\r\n?/g, '\n').trim();
     if (!cleaned) {
       if (popover.mode === 'create') closePopover();
       return;
@@ -1141,7 +1231,7 @@ export default function CommentOverlay() {
         return;
       }
       if (!text) return;
-      if ((target.kind === 'editor' || target.kind === 'browse') && target.inCodeBlock) {
+      if ((target.kind === 'editor' || target.kind === 'browse' || target.kind === 'comment-editor') && target.inCodeBlock) {
         recordInternalCodeCopy(text);
       }
       await writeClipboardText(text);
@@ -1160,7 +1250,13 @@ export default function CommentOverlay() {
         target.kind === 'textarea' ? Promise.resolve('') : readClipboardHtml(),
       ]);
       if (text || html) {
-        if (target.kind === 'editor') {
+        if (target.kind === 'comment-editor') {
+          const cmEditor = getActiveCommentEditor();
+          if (cmEditor) {
+            if (html) pasteClipboardPayloadIntoEditor(cmEditor, text, html);
+            else insertClipboardTextIntoEditor(cmEditor, text);
+          }
+        } else if (target.kind === 'editor') {
           const editor = getActiveBodyEditor(target.nodeId);
           if (editor) {
             if (html) pasteClipboardPayloadIntoEditor(editor, text, html);
@@ -1207,7 +1303,8 @@ export default function CommentOverlay() {
     closeContextMenu();
     const nextColor = randomCommentColor(lastColorRef.current);
     lastColorRef.current = nextColor;
-    setDraft('');
+    setDraftEmpty(true);
+    setCreateNonce(n => n + 1);
 
     if (target.kind === 'editor' && target.selectedText.trim() && !target.inCodeBlock) {
       setPopover({
@@ -1262,9 +1359,11 @@ export default function CommentOverlay() {
     const copyingImage = Boolean(imageAssetId) && target.selectedText.length === 0;
     const canCopy = copyingImage || target.selectedText.length > 0;
     const canPaste =
+      target.kind === 'comment-editor' ||
       target.kind === 'editor' ||
       target.kind === 'textarea' ||
       (target.kind === 'browse' && target.canPasteIntoCard);
+    const isCommentInnerMenu = target.kind === 'comment-editor';
     const canCreateComment =
       target.kind === 'editor'
         ? target.selectedText.trim().length > 0 && !target.inCodeBlock
@@ -1312,63 +1411,108 @@ export default function CommentOverlay() {
           <span>粘贴</span>
           <kbd>⌘V</kbd>
         </button>
-        <div className="qingtu-context-divider" role="separator" />
-        {!canCreateComment && existing ? (
+        {!isCommentInnerMenu && (
           <>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                closeContextMenu();
-                setDraft(existing.text);
-                setPopover({
-                  mode: 'edit',
-                  nodeId: existing.nodeId,
-                  commentId: existing.commentId,
-                  initialText: existing.text,
-                  color: existing.color,
-                  topRect: existing.topRect,
-                  bottomRect: existing.bottomRect,
-                });
-              }}
-            >
-              <Pencil size={14} />
-              <span>修改评论</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="is-danger"
-              onClick={() => {
-                closeContextMenu();
-                handleDelete(existing.nodeId, existing.commentId);
-              }}
-            >
-              <Trash2 size={14} />
-              <span>删除评论</span>
-            </button>
+            <div className="qingtu-context-divider" role="separator" />
+            {!canCreateComment && existing ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeContextMenu();
+                    setDraftEmpty(!existing.text.trim());
+                    setPopover({
+                      mode: 'edit',
+                      nodeId: existing.nodeId,
+                      commentId: existing.commentId,
+                      initialText: existing.text,
+                      color: existing.color,
+                      topRect: existing.topRect,
+                      bottomRect: existing.bottomRect,
+                    });
+                  }}
+                >
+                  <Pencil size={14} />
+                  <span>修改评论</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-danger"
+                  onClick={() => {
+                    closeContextMenu();
+                    handleDelete(existing.nodeId, existing.commentId);
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>删除评论</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!canCreateComment}
+                title={!canCreateComment ? '请先选中一段正文文字再添加评论' : undefined}
+                onClick={handleMenuComment}
+              >
+                <MessageSquarePlus size={14} />
+                <span>评论</span>
+                {!canCreateComment && <small>需选文字</small>}
+              </button>
+            )}
           </>
-        ) : (
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!canCreateComment}
-            title={!canCreateComment ? '请先选中一段正文文字再添加评论' : undefined}
-            onClick={handleMenuComment}
-          >
-            <MessageSquarePlus size={14} />
-            <span>评论</span>
-            {!canCreateComment && <small>需选文字</small>}
-          </button>
         )}
       </div>,
       document.body
     );
   };
 
+  const viewBody = useMemo(
+    () => (popover?.mode === 'view' ? parseCommentMarkdown(popover.text) : null),
+    [popover]
+  );
+
+  const handleToggleCommentTask = useCallback(
+    (path: number[], checked: boolean) => {
+      const cur = popoverRef.current;
+      if (!cur || cur.mode !== 'view' || !cur.nodeId) return;
+      try {
+        const nextDoc = structuredClone(parseCommentMarkdown(cur.text));
+        toggleBodyTaskAtPath(nextDoc, path, checked);
+        const nextMarkdown = serializeCommentMarkdown(nextDoc);
+        if (!nextMarkdown) return;
+        const activeEditor = getActiveBodyEditor(cur.nodeId);
+        if (activeEditor) {
+          updateCommentInEditor(activeEditor, cur.commentId, { text: nextMarkdown });
+        } else {
+          const { nodeId: realId, variant } = decodeBodyTargetId(cur.nodeId);
+          editDocument(
+            doc => {
+              if (doc.nodes[realId]) {
+                const prev = getNodeVariantBody(doc.nodes[realId], variant);
+                setNodeVariantBody(
+                  doc.nodes[realId],
+                  variant,
+                  updateCommentInBody(prev, cur.commentId, { text: nextMarkdown })
+                );
+              }
+            },
+            { history: true }
+          );
+        }
+        setPopover(prev => (prev && prev.mode === 'view' ? { ...prev, text: nextMarkdown } : prev));
+      } catch (error) {
+        showError(error);
+      }
+    },
+    []
+  );
+
   if (!popover) return renderContextMenu();
 
-  const pos = layout ?? computeBubblePosition(popover.topRect, popover.bottomRect, 308, 130);
+  const pos = layout ?? computeBubblePosition(popover.topRect, popover.bottomRect, 356, 140);
 
   return (
     <>
@@ -1422,7 +1566,7 @@ export default function CommentOverlay() {
                     title="修改评论"
                     aria-label="修改评论"
                     onClick={() => {
-                      setDraft(popover.text);
+                      setDraftEmpty(!popover.text.trim());
                       setPopover({
                         mode: 'edit',
                         nodeId: popover.nodeId!,
@@ -1482,7 +1626,7 @@ export default function CommentOverlay() {
               title={popover.nodeId ? '双击直接修改评论' : undefined}
               onDoubleClick={() => {
                 if (!popover.nodeId) return;
-                setDraft(popover.text);
+                setDraftEmpty(!popover.text.trim());
                 setPopover({
                   mode: 'edit',
                   nodeId: popover.nodeId,
@@ -1494,42 +1638,27 @@ export default function CommentOverlay() {
                 });
               }}
             >
-              {popover.text}
+              {viewBody && (
+                <RichContent
+                  body={viewBody}
+                  onToggleTask={popover.nodeId ? handleToggleCommentTask : undefined}
+                />
+              )}
             </div>
           ) : (
-            <div className="comment-popover-editor">
-              <textarea
-                ref={textareaRef}
-                aria-label="评论内容"
-                rows={2}
-                spellCheck={false}
-                autoCorrect="off"
-                autoCapitalize="off"
-                placeholder="写下你的评论…（Enter 保存，Shift+Enter 换行）"
-                value={draft}
-                onChange={e => setDraft(e.target.value)}
-                onCompositionStart={() => {
-                  composingRef.current = true;
-                }}
-                onCompositionEnd={() => {
-                  composingRef.current = false;
-                }}
-                onKeyDown={e => {
-                  if (e.key === 'Escape' && !e.nativeEvent.isComposing && !composingRef.current) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    closePopover();
-                    return;
-                  }
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composingRef.current) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handleSave();
-                  }
-                }}
-              />
+            <div className="comment-popover-editor" data-empty={draftEmpty ? 'true' : undefined}>
+              <Suspense fallback={<div className="comment-md-shell comment-md-loading">正在准备编辑器…</div>}>
+                <LazyCommentMarkdownEditor
+                  key={popover.mode === 'create' ? `create:${createNonce}` : `edit:${popover.commentId}`}
+                  ref={commentEditorRef}
+                  initialMarkdown={popover.mode === 'edit' ? popover.initialText : ''}
+                  onSave={handleSave}
+                  onCancel={closePopover}
+                  onChangeState={({ isEmpty }) => setDraftEmpty(isEmpty)}
+                />
+              </Suspense>
               <footer className="comment-popover-footer">
-                <span>Enter 保存 · Shift+Enter 换行</span>
+                <span>⌘Enter 保存 · Enter 换行 · 支持 Markdown</span>
                 <div className="comment-footer-buttons">
                   <button type="button" className="comment-cancel-btn" onClick={closePopover}>
                     取消
@@ -1537,7 +1666,7 @@ export default function CommentOverlay() {
                   <button
                     type="button"
                     className="comment-save-btn"
-                    disabled={popover.mode === 'edit' && !draft.trim()}
+                    disabled={draftEmpty}
                     onClick={handleSave}
                   >
                     保存

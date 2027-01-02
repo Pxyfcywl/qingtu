@@ -6,7 +6,7 @@
 
 本地桌面思维导图 · 富媒体内容卡片 · Windows x64 / macOS Apple Silicon
 
-[下载 v0.1.50](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.50) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
+[下载 v0.1.51](https://github.com/Pxyfcywl/qingtu/releases/tag/v0.1.51) · [观看宣传片](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4) · [反馈问题](https://github.com/pxyfcywl/qingtu/issues)
 
 [![轻图 0.1.18 宣传片：把灵感展开，让知识连接](docs/media/promo-preview.gif)](https://github.com/pxyfcywl/qingtu/releases/download/v0.1.18/qingtu-0.1.18-promo.mp4)
 
@@ -16,7 +16,14 @@
 
 轻图把思维导图、论文阅读和内容笔记放在同一张画布上。用节点梳理结构，用卡片写下推导、代码和详细笔记，把本地 PDF 论文、图片、公式与视频连接到你的思路里。
 
-**当前版本：v0.1.50 · DSpark 草稿序列两步拼装拆分与全图公式符号 100% 闭合性对齐（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+**当前版本：v0.1.51 · 原位文字评论极简 Markdown 升级与 DSpark 严格单向零折返多色连线优化（2027-01-02）。** 本地资料保存在你选择的文件夹中，日常使用无需登录账号。
+
+## v0.1.51：原位文字评论极简 Markdown 升级与 DSpark 严格单向零折返多色连线优化
+
+围绕高频阅读批注的表达力与 DSpark 多输入公式区的布线清爽度，完成两项核心体验升级：
+
+- **原位文字评论升级为无图标栏极简 Markdown**：右键添加或编辑文字评论（`[原文]{>>yellow: 评论<<}`）不再局限于纯文本，在不堆砌顶栏格式图标的前提下直接内置 Typora 级即时 Markdown 编辑与浏览态渲染——原生支持 `**加粗**`、`` `行内代码` ``、`$...$` / `$$...$$` 数学公式（含网页手动拖选公式 `⌘V` / 右键「粘贴」逆向还原）、可点击打钩的 `- [ ]` 待办列表、列表、引用与代码块，并支持评论框内独立 `⌘Z / ⇧⌘Z` 撤销重做与演示模式提词栏富文本展示。
+- **DSpark 架构图严格从左往右「零折返连线」与 DSATUR 多色变量线区分**：全面消除同列上下消费导致的连线向右绕出再折返回左侧的 U 形回折线（推理拆分为严格单向递进的 `23` 列、训练拆分为 `16` 列，所有正向数据边 100% 单调向右）；新增基于冲突图着色的 `12` 色高对比变量连线与同色总线胶囊（确保进入任意多输入公式框与同一垂直巷道的所有连线颜色两两互斥，单击节点追踪高亮时完整保留各输入变量的专属颜色），配合最短曼哈顿距离顶/底总线分流与跨度嵌套排轨，彻底解决尾部核验与混合损失区的连线混杂。[查看全页编辑指南](docs/markdown-workspace.md) · [查看 DSpark 架构图指南](docs/dspark-architecture.md) · [v0.1.51 安装与更新说明](docs/release/0.1.51-install.md)。
 
 ## v0.1.50：DSpark 草稿序列两步拼装拆分与全图公式符号 100% 闭合性对齐
 

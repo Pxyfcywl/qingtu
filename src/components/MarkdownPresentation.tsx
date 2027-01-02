@@ -41,6 +41,7 @@ import {
   type SlideAspect,
 } from '../domain/presentation';
 import { COMMENT_COLOR_META } from '../domain/comment';
+import { parseCommentMarkdown } from '../domain/comment-markdown';
 import {
   getPresentationPageSession,
   setPresentationPageSession,
@@ -1586,7 +1587,9 @@ export default function MarkdownPresentation({
                         />
                         <div>
                           {note.anchor && <q className="notes-anchor-quote">{note.anchor}</q>}
-                          <p>{note.text}</p>
+                          <div className="notes-markdown-body">
+                            <RichContent body={parseCommentMarkdown(note.text)} />
+                          </div>
                         </div>
                       </div>
                     ))}

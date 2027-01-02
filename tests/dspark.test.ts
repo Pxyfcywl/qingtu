@@ -155,15 +155,35 @@ function assertSchematicInvariants(schematic: DsparkSchematicModel) {
     }
   }
 
-  // Every edge must be strictly orthogonal and NEVER slice through any non-endpoint card
+  // Every edge must be strictly orthogonal, strictly Left->Right monotonic (zero fold-backs!),
+  // and NEVER slice through any non-endpoint card
+  const incomingColorsByFormula = new Map<string, string[]>();
   for (const edge of schematic.edges) {
     const wps = edge.data?.waypoints ?? [];
     expect(wps.length).toBeGreaterThanOrEqual(2);
+    expect(typeof edge.data?.wireColor).toBe('string');
+    expect(edge.data?.wireColor.startsWith('#')).toBe(true);
+
+    if (!edge.data?.isLoopBack && !edge.data?.isAssignment) {
+      const list = incomingColorsByFormula.get(edge.target) ?? [];
+      list.push(edge.data!.wireColor);
+      incomingColorsByFormula.set(edge.target, list);
+    }
+
     for (let i = 0; i < wps.length - 1; i++) {
       const a = wps[i];
       const b = wps[i + 1];
       const isOrthogonal = Math.abs(a.x - b.x) < 0.8 || Math.abs(a.y - b.y) < 0.8;
       expect(isOrthogonal).toBe(true);
+
+      // Zero fold-back invariant: every non-loopback segment must advance monotonically Left -> Right
+      if (!edge.data?.isLoopBack) {
+        if (b.x < a.x - 0.5) {
+          throw new Error(
+            `Fold-back segment detected on wire ${edge.id} segment ${i}: (${a.x},${a.y}) -> (${b.x},${b.y})`
+          );
+        }
+      }
 
       for (const card of cards) {
         if (card.id === edge.source && i === 0) continue;
@@ -186,6 +206,16 @@ function assertSchematicInvariants(schematic: DsparkSchematicModel) {
       }
     }
   }
+
+  // Every multi-input formula MUST receive pairwise distinct wire colors across all its inputs!
+  for (const [formulaId, colors] of incomingColorsByFormula) {
+    const unique = new Set(colors);
+    if (unique.size !== colors.length) {
+      throw new Error(
+        `Duplicate wire colors feeding formula ${formulaId}: ${colors.join(', ')}`
+      );
+    }
+  }
 }
 
 describe('DSpark Left-to-Right pure-math schematic & orthogonal non-crossing bus router', () => {
@@ -206,10 +236,15 @@ describe('DSpark Left-to-Right pure-math schematic & orthogonal non-crossing bus
       .map((n) => (n.data as { badge: string }).badge);
     expect(badges).toEqual(['×5', '×7']);
 
-    // Check single-click trace highlights upstream & downstream nodes
-    const traced = highlightDsparkSchematic(inf14, 'inf/C_target');
-    const selected = traced.nodes.find((n) => n.id === 'inf/C_target');
+    // Check single-click trace highlights upstream & downstream nodes while preserving distinct wire colors
+    const traced = highlightDsparkSchematic(inf14, 'inf/a_len');
+    const selected = traced.nodes.find((n) => n.id === 'inf/a_len');
     expect((selected?.data as { trace: string }).trace).toBe('selected');
+    const activeAcceptInputs = traced.edges.filter(
+      (e) => e.target === 'inf/f_accept' && e.data?.active
+    );
+    expect(activeAcceptInputs).toHaveLength(4);
+    expect(new Set(activeAcceptInputs.map((e) => e.style?.stroke)).size).toBe(4);
     expect(inf14.upstreamOf.get('inf/C_target')?.has('inf/H_ctx')).toBe(true);
     expect(inf14.downstreamOf.get('inf/C_target')?.has('inf/K_norm')).toBe(true);
     expect(inf14.downstreamOf.get('inf/C_target')?.has('inf/V_full')).toBe(true);

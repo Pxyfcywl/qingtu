@@ -23,6 +23,27 @@ export interface OpenCommentEventDetail {
 
 const activeEditors = new Map<string, Editor>();
 const editorNodeIds = new WeakMap<Editor, string>();
+let activeCommentEditorInstance: Editor | null = null;
+
+export function setActiveCommentEditor(editor: Editor | null): void {
+  activeCommentEditorInstance = editor;
+}
+
+export function getActiveCommentEditor(): Editor | null {
+  return activeCommentEditorInstance && !activeCommentEditorInstance.isDestroyed
+    ? activeCommentEditorInstance
+    : null;
+}
+
+export function tryHandleCommentEditorHistory(action: 'undo' | 'redo'): boolean {
+  const ed = getActiveCommentEditor();
+  if (!ed) return false;
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!active || !active.closest('.comment-popover')) return false;
+  if (action === 'redo') ed.commands.redo();
+  else ed.commands.undo();
+  return true;
+}
 
 export function registerActiveBodyEditor(nodeId: string, editor: Editor): () => void {
   activeEditors.set(nodeId, editor);
